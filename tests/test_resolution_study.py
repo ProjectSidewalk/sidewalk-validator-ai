@@ -437,6 +437,24 @@ def test_report_on_a_clear_win(synthetic, capsys):
     assert str(synthetic["tmp"]) not in json.dumps(prov)
 
 
+def test_gate_markdown_says_how_many_seeds_precision_rests_on():
+    """Neon review: precision is undefined for a seed that gated nothing, so its mean rests on fewer seeds than the
+    row's; the cell says so. Rows where every seed (or none) has a precision read exactly as before."""
+    def g(verdict, c, n, p, seed):
+        return {"type": "CurbRamp", "res": 448, "split": "test_heldout", "verdict": verdict, "seed": seed,
+                "gate_coverage": c, "gate_n": n, "gate_precision": p}
+    nan = float("nan")
+    rows = ([g("incorrect", c, n, p, s) for s, (c, n, p) in
+             enumerate([(0.05, 25, 0.6), (0.0, 0, nan), (0.06, 35, 0.72), (0.0, 0, nan), (0.0, 0, nan)])]
+            + [g("correct", 0.7, 170, 0.996, s) for s in range(5)]
+            + [{**g("incorrect", 0.0, 0, nan, s), "res": 224} for s in range(5)])
+    lines = {(ln.split(" | ")[1], ln.split(" | ")[3]): ln
+             for ln in rs.gate_markdown(rows).splitlines() if ln.startswith("| CurbRamp")}
+    assert lines[("448", "incorrect")] == "| CurbRamp | 448 | test_heldout | incorrect | 5 | 0.022 | 0.660 (2 of 5 seeds) | 12 |"
+    assert lines[("448", "correct")] == "| CurbRamp | 448 | test_heldout | correct | 5 | 0.700 | 0.996 | 170 |"
+    assert lines[("224", "incorrect")] == "| CurbRamp | 224 | test_heldout | incorrect | 5 | 0.000 |  | 0 |"
+
+
 def test_report_holds_with_a_missing_seed(synthetic):
     import shutil
     shutil.rmtree(synthetic["keep"] / "NoCurbRamp" / "runs" / "res-r448-s44")

@@ -850,6 +850,15 @@ def env_markdown(env):
 
 
 def gate_markdown(gates):
+    """The gate table: seed means per type, size, split and verdict. Coverage and gated n average every seed;
+    precision only the seeds that gated at least one label (it is undefined at none), so where those are fewer than
+    the row's seeds the cell says how many (PR #133, Neon review).
+
+    >>> g = [{"type": "T", "res": 448, "split": "test", "verdict": "incorrect", "gate_coverage": c, "gate_n": n,
+    ...       "gate_precision": p} for c, n, p in ((0.1, 4, 0.75), (0.0, 0, float("nan")), (0.1, 4, 0.25))]
+    >>> gate_markdown(g).splitlines()[-1]
+    '| T | 448 | test | incorrect | 3 | 0.067 | 0.500 (2 of 3 seeds) | 3 |'
+    """
     lines = ["# The 0.92 gate under `majority2` (descriptive)", "",
              "Agree ('correct') and Disagree ('incorrect') coverage and precision at the gate, val-fitted uncapped map "
              "(`prior_rules.gate_rows`), seed means.", "",
@@ -858,11 +867,16 @@ def gate_markdown(gates):
     for g in gates:
         agg.setdefault((g["type"], g["res"], g["split"], g["verdict"]), []).append(g)
     for (t, res, split, v), rows in sorted(agg.items()):
+        def vals(k):
+            return [r.get(k) for r in rows if r.get(k) is not None and not (isinstance(r.get(k), float) and np.isnan(r[k]))]
+
         def m(k):
-            vals = [r.get(k) for r in rows if r.get(k) is not None and not (isinstance(r.get(k), float) and np.isnan(r[k]))]
-            return float(np.mean(vals)) if vals else None
+            got = vals(k)
+            return float(np.mean(got)) if got else None
+        k_prec = len(vals("gate_precision"))
+        prec = bc._f(m("gate_precision")) + (f" ({k_prec} of {len(rows)} seeds)" if 0 < k_prec < len(rows) else "")
         lines.append(f"| {t} | {res} | {split} | {v} | {len(rows)} | {bc._f(m('gate_coverage'))} | "
-                     f"{bc._f(m('gate_precision'))} | {bc._f(m('gate_n'), '{:.0f}')} |")
+                     f"{prec} | {bc._f(m('gate_n'), '{:.0f}')} |")
     return "\n".join(lines) + "\n"
 
 
