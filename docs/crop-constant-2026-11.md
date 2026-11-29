@@ -119,7 +119,9 @@ are logged, dated, in the depth doc's section 7.
   complete.
 
 The read-out also prints, per type and arm, the **MDD** (the Δ that both lower bounds would have needed to clear 0
-at the same widths) and the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one
+at the same widths; added 2026-11-29: this is the interval's lower half-width, so a true effect of that size clears
+0 only about half the time, and it is not an 80 %-power minimum detectable difference, see "Corrections after
+review" in section 8) and the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one
 given seed only (for example the worst), so the hierarchical level is nominal; with five, (1/5)⁵ = 0.032 %.
 
 `rule_readout` implements this and is tested at every boundary named above (`tests/test_crop_constant_sweep.py`).
@@ -143,7 +145,8 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
 - Negative control: stored round-3 6100 predictions against c6100 at seeds 42 to 44. The stored seed-42 run came
   from `fine_tune.slurm` (4 workers) and seeds 43 and 44 from `confident_learning.slurm` (7 workers), so a seed-42
   outlier there is not a pipeline effect.
-- #51's fixed 238 px CurbRamp run as a context row (a different pipeline; context only).
+- #51's fixed 238 px CurbRamp run as a context row (a different pipeline; context only). Not reported for stage 1:
+  `compare` ran without `--fixed238`, so `tables.md` has no such row ("Corrections after review" in section 8).
 
 ## 6. Cost (klone `ckpt-all`, free)
 
@@ -229,12 +232,13 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
    was read from (`read_store`), and G3 is also reported per store read (`by_read_store` in `gates.json`). A chunk
    file written by #127's code (another header) is refused: remove `$W/smoke` and `$W/recrop` from any earlier run.
 
-   Without `SHARED_STORE`, every command the submit script prints is unchanged, and so is `RESTAGE=1`. Not verified
-   from the Mac (no klone connection was made for this change): the marker's contents and change time on the
-   context-arms store, which clock scrubbed's purge uses, and how many of the needed panoramas the store holds.
-   Before the real submission, read on klone `stat -c '%n %x %y %z'` of the marker and of two SurfaceProblem
-   panoramas (expect `%z` on 2026-11-23 and `%y` much older), then the dry run's output and `stage_files.json`'s
-   `to_transfer`.
+   Without `SHARED_STORE`, every command the submit script prints is unchanged, and so is `RESTAGE=1`. When this
+   section was written, three things were not verified from the Mac: the marker's contents and change time on the
+   context-arms store, which clock scrubbed's purge uses, and how many of the needed panoramas the store holds. The
+   plan was to read `stat -c '%n %x %y %z'` on klone for the marker and two SurfaceProblem panoramas before the real
+   submission. That reading was not recorded, in this repository or in its commit messages, and neither was the
+   dry run's output or `stage_files.json`'s `to_transfer`. What is recorded is that the run went ahead with the
+   shared store: preflight and the gates passed, and G3 held for the rows read from both stores (section 8.1).
 4. **The go** (decided 2026-11-25). Given. The run starts after issue #3's Stage 0 (PR #126, merged) has run and
    klone is free. The session that launches it tells Jon before submitting anything.
 5. **The issue's two boxes** (decided 2026-11-25). Jon agreed that the clipping item and the publish-guard backstop
@@ -275,9 +279,13 @@ rows and from both stores read), so the regenerated baseline is round 3's crops 
 | SurfaceProblem | c4000 | −0.0007 | [−0.0084, +0.0066] | [−0.0110, +0.0089] | 2 of 5 | −0.0089 | fail | 0.0103 |
 | SurfaceProblem | c8000 | −0.0041 | [−0.0097, +0.0018] | [−0.0113, +0.0036] | 0 of 5 | −0.0040 | fail | 0.0073 |
 
-Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The MDDs (0.006 to
-0.010) say the sweep could have seen a gain of about 0.01 test AUC; a smaller crop (c4000) is behind for CurbRamp on all
-five seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
+Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The upper ends of
+the 97.5 % intervals bound the gain: on `test`, the data rule out gains above about +0.006 AUC for CurbRamp
+(hierarchical upper end at c8000, +0.0060) and +0.009 for SurfaceProblem (hierarchical upper end at c4000,
++0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The MDD column (0.006 to 0.010)
+is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
+about half the time ("Corrections after review" below). A smaller crop (c4000) is behind for CurbRamp on all five
+seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
 
 ### 8.3 Held-out deployments
 
@@ -298,6 +306,58 @@ AUCs do not support.
 
 Round 3's stored 6100 predictions against the regenerated c6100, seeds 42 to 44: CurbRamp +0.0004 [−0.0028, +0.0039],
 SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces round 3, as G3's identical crops imply.
+
+### 8.6 Limits (added 2026-11-29, after review)
+
+- **The primary `test` statistic is pooled AUC, not within-city AUC.** Per-deployment class rates vary widely
+  (the unseen deployments' incorrect share runs from 15 % to 97 %; [`retrain-2026-10.md`](retrain-2026-10.md),
+  "The city–class confound"), so a pooled Δ can mix a better ranking inside each city with a shift between cities.
+  Held-out SurfaceProblem at c4000 shows the effect: +0.0169 pooled against −0.0089 within-city (section 8.3). It
+  caused no false positive here, since no `test` point estimate is above zero and every held-out within-city Δ is
+  negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. It was not computed for
+  stage 1: the per-seed predictions are on klone only.
+- **The slice tables lack `max_city_share`**, the largest one-deployment share of each slice, which
+  [`decisions.md`](decisions.md) asks every slice table to report. `compare` now records it and `report` adds the
+  column when it is present (see "Corrections after review" below). Stage 1's `tables.md` predates that fix.
+- **GPU models differed across arms.** `ckpt-all` placed the 30 trainings on A40, L40, L40S and A100 nodes
+  (`tables.md`, "GPU per run"). For example, SurfaceProblem's c6100 ran four seeds on A40 and one on L40, and its
+  c4000 two on A100, two on L40S and one on A40. So a seed pair was not trained on one GPU model, which adds training
+  noise to each paired Δ. The negative control (section 8.5) showed no directional bias: +0.0004 and +0.0003, both
+  intervals spanning zero.
+- **The hierarchical interval resamples only five seed pairs**, with replacement and percentile tails, so it
+  understates the seed component of the variance (a bootstrap of a mean over k values has (k − 1)/k of the usual
+  variance, 0.8 at k = 5), and the hierarchical level is nominal, as the few-seeds caveat says.
+
+### Corrections after review (2026-11-29)
+
+From a second-opinion review of PR #134. None of these changes the outcome: stage 1 reads `no_change`, 6100 stays,
+and stage 2 is not run. No committed output was regenerated or edited.
+
+- **MDD.** `mdd = point − min(reg_lo, hier_lo)` is the lower half-width of the wider interval. A true effect of
+  that size clears 0 only about half the time, so the MDD is not an 80 %-power minimum detectable difference, and
+  section 8.2's "could have seen a gain of about 0.01" overstated what the sweep could detect. Section 8.2 now
+  cites the upper ends of the 97.5 % intervals in `tables.md`'s rule read-out instead: gains above +0.0060
+  (CurbRamp) and +0.0089 (SurfaceProblem) on `test` are ruled out. The held-out within-city intervals are wider,
+  with hierarchical upper ends of +0.0214 to +0.0309 (`tables.md`, "Held-out deployments"), so a held-out gain of
+  that size is not ruled out. The `MDD` column and its footnote in `tables.md` are generated and unchanged; the
+  code's docstring now says what the number is.
+- **#51's fixed-238 context row.** Section 5 listed it as reported, but `compare` ran without `--fixed238`, so
+  `tables.md` has no such row. Section 5 now says so.
+- **Section 7's pre-launch paragraph** described a `stat` check to run before submission. It is now in the past
+  tense, and says the check was not recorded.
+- **Code fixes after review that change no committed output:** a recrop chunk file with an older header is refused
+  even when every row is already final (before, the early return skipped the check); `preflight` records a pano
+  store outage (`PanoStoreUnavailable`) in `preflight.json` and still exits non-zero, instead of a traceback before
+  the record is written; the submit script resolves `DEST`'s symlinks with or without `SHARED_STORE`, and refuses
+  a `DEST` holding `,` or a space; and the module docstring's `compare` example no longer passes `--seeds`. Tests
+  were added for these fixes and for the two launch fixes (`02a956c`, `999e15b`).
+- **`max_city_share` (forward fix).** `compare` now records each slice's largest one-deployment share, and
+  `report` adds a `max city share` column only when `compare.json` has it, so the stage-1 `compare.json` renders
+  the same `tables.md`. The committed `tables.md` and `provenance.json`, and `compare.json` (pinned in section 9),
+  predate the fix. Re-running `compare` on the klone copies would add the field to every slice in `compare.json`
+  and the column to `tables.md`, and change both files' sha256. The fix touches no Δ, interval, verdict or
+  outcome.
+  That re-run needs the predictions on klone and is deferred to Jon.
 
 ## 9. Reproduce
 

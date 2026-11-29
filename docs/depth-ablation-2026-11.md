@@ -399,10 +399,13 @@ also reports how many rows each rule was read on; the rules set no minimum (sect
 ## 9. Constant sweep
 
 Designed and pre-registered in [`crop-constant-2026-11.md`](crop-constant-2026-11.md) (code:
-`analysis/crop_constant_sweep.py` and its two klone launchers; not run). It re-cuts CurbRamp and SurfaceProblem at
+`analysis/crop_constant_sweep.py` and its two klone launchers). It re-cuts CurbRamp and SurfaceProblem at
 4000, 6100 and 8000 from one render per label, sizes the arms from the recorded `depth_m`, trains a regenerated
 6100 baseline beside them on every seed, and reads R3 as amended (section 7's change list). Stage 2 covers the other
 three types only after a single-arm pass on both. R1 and R2 may add one arm each.
+
+**Stage 1 ran 2026-11-28 to 11-29 and read `no_change`** (that note, section 8): no arm passed for CurbRamp or
+SurfaceProblem, so 6100 stays and stage 2 was not triggered.
 
 ## 10. Outcome and what was recorded
 
