@@ -401,6 +401,44 @@ def test_a_memorising_model_shows_a_leak_and_a_hurt_model_shows_harm(leak, outco
     assert len(used) and set(used.k) <= {1, 2, 3}
 
 
+def test_the_agree_threshold_needs_the_agree_verdict_and_coverage_is_of_agree_verdicts(tmp_path):
+    # val: unfloored, p_correct 0.3 reaches precision 0.92 at recall 1 (a confident Disagree counted as an Agree);
+    # floored at 0.5, the threshold is 0.8
+    val_pc = [0.9, 0.8, 0.3, 0.2]
+    val_y = ["correct", "correct", "correct", "incorrect"]
+    test_pc = [0.9, 0.7, 0.2, 0.1]
+    test_y = ["correct", "correct", "incorrect", "incorrect"]
+    ho_pc = [0.95, 0.85, 0.6, 0.4, 0.9, 0.3]
+    ho_y = ["correct"] * 4 + ["incorrect"] * 2
+    split = ["val"] * 4 + ["test"] * 4 + ["test_heldout"] * 6
+    rows = pd.DataFrame({"label_uid": [f"alpha-wa:{i}" for i in range(len(split))], "pano_id": [f"p{i}" for i in
+                         range(len(split))], "label_class": val_y + test_y + ho_y, "split": split,
+                         "group": [f"p{i}" for i in range(len(split))]})
+    p = 1 - np.array(val_pc + test_pc + ho_pc)
+    td = sl.TypeData("A", rows)
+    td.add_l(42, rows["split"], sl.exposure_table(rows.assign(split_group=rows.group)), p)
+    td.add_g(42, p)
+    import evaluate
+    assert evaluate.recall_at_precision([1, 1, 1, 0], val_pc, sl.PRECISION_TARGET)[1] == pytest.approx(0.3)
+    sec = sl.secondary(td, str(tmp_path / "data"), str(tmp_path / "runs"), "stored")
+    assert len(sec) == 2 and "heldout_agree_coverage" not in sec.columns
+    for r in sec.itertuples():
+        assert r.agree_threshold == pytest.approx(0.8) and r.agree_threshold >= sl.AGREE_FLOOR
+        # held-out Agrees (p_correct >= 0.8): 0.95, 0.85 (correct) and 0.9 (incorrect)
+        assert r.heldout_agree_precision == pytest.approx(2 / 3)
+        assert r.heldout_agree_recall == pytest.approx(2 / 4)            # of the four correct labels
+        assert r.heldout_agree_gate_coverage == pytest.approx(3 / 4)     # of the four Agree verdicts (>= 0.5)
+    # a val set where no Agree verdict reaches the target: no threshold, every held-out field blank
+    td2 = sl.TypeData("B", rows)
+    p2 = p.copy()
+    p2[:4] = 1 - np.array([0.6, 0.55, 0.3, 0.9])                         # the incorrect row is the most confident
+    td2.add_g(42, p2)
+    r = sl.secondary(td2, str(tmp_path / "data"), str(tmp_path / "runs"), "stored").iloc[0]
+    assert r["agree_threshold"] is None and r["heldout_agree_precision"] is None
+    assert r["heldout_agree_recall"] is None and r["heldout_agree_gate_coverage"] is None
+    assert "held-out Agree recall" in sl.seeds_markdown(sec) and "held-out gate coverage" in sl.seeds_markdown(sec)
+
+
 def test_estimate_point_equals_cmh_over_its_own_strata():
     td = synthetic_type(np.random.default_rng(3), n_groups=1500, seeds=(42,), g_seeds=(42,))
     est = sl.estimate([td], n_boot=20, boot_seed=0, min_unexposed=10)
