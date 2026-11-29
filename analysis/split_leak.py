@@ -1176,8 +1176,9 @@ def secondary(td, data, runs, g_source):
 
 
 def slice_section(td, extra, min_n=slices.MIN_N, n_boot=slices.N_BOOT):
-    """Type x severity and type x tag for each arm on its own test rows (the first seed of each arm) with that arm's
-    training counts, and the paired deltas (L - G) on the identical test_heldout rows."""
+    """Type x severity and type x tag for each arm on its own test rows (the first seed of each arm only) with that
+    arm's training counts, and the paired deltas (L - G) on the identical test_heldout rows. Every heading names the
+    seed it uses; one seed per arm is not a multi-seed result."""
     prod = extra["prod"]
     cols = ["label_uid", "pano_id", "city", "severity", "tags"]
     y_text = prod["label_class"].to_numpy()
@@ -1202,9 +1203,18 @@ def slice_section(td, extra, min_n=slices.MIN_N, n_boot=slices.N_BOOT):
     a, b = frame(td.l_pred[s_l], "test_heldout", ho), frame(td.g_pred[s_g], "test_heldout", ho)
     for by in slices.BY:
         parts.append(slices.delta_markdown(slices.paired_delta_table(a, b, by, min_n, n_boot), by,
-                                           f"{td.name}, test_heldout (identical rows), L - G, by {by}",
+                                           f"{td.name}, test_heldout (identical rows), L seed {s_l} - G seed "
+                                           f"{s_g}, by {by}",
                                            a="L", b="G"))
     return "\n".join(parts)
+
+
+def slices_note(studies):
+    """The line under ``slices.md``'s title: which seed of each arm the slice tables use (the first of each)."""
+    l_seeds = sorted({sorted(td.l_pred)[0] for td in studies})
+    g_seeds = sorted({sorted(td.g_pred)[0] for td in studies})
+    return (f"One seed per arm: label-level (L) seed {', '.join(map(str, l_seeds))}, grouped (G) seed "
+            f"{', '.join(map(str, g_seeds))}. These are single-seed slices, not a result over every seed.\n\n")
 
 
 def _jsonable(obj):
@@ -1322,7 +1332,7 @@ def report(data, runs, types, seeds_l, seeds_g, g_source, out, n_boot=N_BOOT, bo
     with open(os.path.join(out, "seeds.md"), "w") as f:
         f.write(seeds_markdown(sec))
     with open(os.path.join(out, "slices.md"), "w") as f:
-        f.write("# Split leak (issue #3): by severity and tag\n\n" + "\n".join(
+        f.write("# Split leak (issue #3): by severity and tag\n\n" + slices_note(studies) + "\n".join(
             slice_section(td, extras[td.name], n_boot=slice_boot) for td in studies))
     results = {"rule": rule, "g_source": g_source, "constants": constants(), "commit": git_commit(),
                "inputs_sha256": hashes, "secondary": sec, "n_boot": n_boot, "boot_seed": boot_seed,

@@ -534,7 +534,14 @@ def test_bound_and_report_on_the_toy_root_blank_thin_strata_and_name_no_deployme
     tables = (root["out"] / "tables.md").read_text()
     assert "blank" in tables and "fewer than 30 unexposed" in tables
     assert (root["out"] / "slices.md").exists() and (root["out"] / "seeds.md").exists()
-    names = re.compile("|".join(map(re.escape, CITIES)), re.IGNORECASE)
+    # every slice heading names the seed(s) it uses; the held-out deltas name both arms' seeds
+    slices_md = (root["out"] / "slices.md").read_text()
+    headings = re.findall(r"^### (.*)$", slices_md, re.MULTILINE)
+    assert headings and all("seed 42" in h for h in headings), headings
+    heldout = [h for h in headings if "test_heldout" in h]
+    assert len(heldout) == 2 and all("L seed 42 - G seed 42" in h for h in heldout), heldout
+    assert "One seed per arm: label-level (L) seed 42, grouped (G) seed 42." in slices_md
+    names =re.compile("|".join(map(re.escape, CITIES)), re.IGNORECASE)
     written = sorted(p for p in root["out"].iterdir() if p.is_file())
     assert {p.name for p in written} >= {"design.json", "bound.json", "bound.md", "tables.md", "seeds.md",
                                          "slices.md", "results.json"}
