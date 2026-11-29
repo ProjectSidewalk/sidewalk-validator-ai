@@ -16,7 +16,8 @@ This study keeps every crop exactly as it is and changes only **how many pixels 
 ## Status
 
 **Main stage run 2026-11-27 to 11-29; decided by the rule: 448 px NO WIN, keep 224 px.** See [Result](#result-2026-11-29).
-The text below the result is the registration as it stood before any run, unchanged.
+The text below the result is the registration as it stood before any run, unchanged except for the prose fixes
+listed in [Corrections after review](#corrections-after-review-2026-11-29).
 
 **Registration (2026-11-27):** pre-registered, amended before any result. This document, the rule, the power table
 ([`resolution-2026-11/power.md`](resolution-2026-11/power.md)) and the laptop latency measurement
@@ -27,7 +28,8 @@ any job was submitted. Nothing has run on klone. What exists:
   `--gradient-checkpointing` (a memory fallback, off by default).
 - [`backbones.py`](../backbones.py): `input_sizes`, `tokens_at`, and an `input_res` argument to
   `preprocess_spec`, `preprocess_sha256`, `build_image_processor` and `backbone_settings`.
-- `publish_to_hf.py`: `check_backbone` refuses a run whose `input_res` is not 224 (serving reads 224 today).
+- `publish_to_hf.py`: `check_backbone` refuses a run whose `input_res` is not 224, or whose best checkpoint's saved
+  `preprocessor_config.json` does not resize and crop at 224 (serving reads 224 today).
 - [`analysis/resolution_study.py`](../analysis/resolution_study.py) (`power`, `bench`, `report`), the klone pair
   [`analysis/resolution_submit.sh`](../analysis/resolution_submit.sh) and
   [`analysis/resolution.slurm`](../analysis/resolution.slurm), and the pins in
@@ -66,17 +68,111 @@ Reading (descriptive, not part of the rule):
   NO WIN it is a lead, not a decision. Its missing-tactile-warning slice leans the same way (held-out +0.026,
   99% interval crossing zero).
 - **Cost.** 448 trains at about 4× the 224 step time on the same GPU (Obstacle on A40: 6.0 vs 1.4 s/step) and
-  serves at 3.8× on an A40 (66.7 vs 17.7 ms per crop at batch 16).
+  serves at 3.4× on an A40 at batch 1, the API's pattern (84.0 vs 24.9 ms per crop; 1.20 vs 0.35 classifier hours
+  per night at the 800-label cap across 64 cities; [`cost.md`](resolution-2026-11/cost.md)). An earlier version of
+  this line quoted batch 16 (66.7 vs 17.7 ms, 3.8×); that figure is in `bench_nvidia_a40.json`, whose hash is in
+  `provenance.json` but which is not committed.
 - **Power caveat.** As registered, five seeds detect only large effects (+0.05 on every target: 0.86; +0.03: 0.39),
   so this null means "no large gain at 448", not "no gain".
-- **Environment.** The in-env 224 rerun tracks round 3 within about ±0.01 on test; on held-out one seed differs
-  more (Obstacle seed 44: −0.024; NoCurbRamp seed 42: +0.025), within the seed spread the rule's interval carries.
+- **Environment.** The in-env 224 rerun tracks round 3 within about ±0.01 on test; on held-out two of the 15
+  seed × type rows differ by more than 0.02 (Obstacle seed 44: −0.024; NoCurbRamp seed 42: +0.025), within the
+  seed spread the rule's interval carries ([`env.md`](resolution-2026-11/env.md), seeds 42–44).
 
 **J3 (the 518 arm): not run, decided by Jon on 2026-11-29.** 518 costs 245–423 GPU-hours. It would test only the
 position-table argument (point 3 of [Why now](#why-now)) on top of a 448 arm that showed no gain on any target, so
 the chance it wins is low. The open lead is CurbRamp alone at 448. Its five 448 runs already exist, so more runs would
 not settle it: it was a guard, not a hypothesis, and these held-out deployments have been read by five studies
 (threat 5), so confirming it needs a fresh held-out set (round 4). Whether to pursue it is Jon's call.
+
+### Reading after review (2026-11-29)
+
+Added after the second-opinion review on [PR #133](https://github.com/ProjectSidewalk/sidewalk-validator-ai/pull/133).
+Descriptive, not part of the rule; the outcome above does not change. Every figure is from a committed file, named
+in each bullet.
+
+- **SurfaceProblem came within 0.0004 of REGRESSION.** D = −0.036 [−0.0716, +0.0004]; a target is a regression when
+  the upper end is below zero (`decision.json`).
+- **The drop is in one deployment.** On held-out, 448 lost on private city A (outside the US: 0.656 → 0.580,
+  −0.076) and gained on both US deployments (private city B +0.020, tucson-az +0.018; `runs.md`). It also gained on
+  in-distribution test (pooled test AUC +0.007 [+0.0003, +0.0127], all five seeds; `decision.json`). The
+  brick/cobblestone slice on held-out fell −0.080 at 95% [−0.151, −0.009], 0 of 5 seeds above the 224 mean
+  (`slices.md`); the rule's 99% texture screen, [−0.179, +0.019], did not trip (`decision.json`).
+- **One deployment carries most of each type's weight.** The endpoint weights each held-out deployment by
+  n_correct × n_incorrect. On the round-3 held-out rows (`docs/retrain-2026-10/per_city.csv`, the same split and
+  row counts as this study) the largest deployment's share is: NoCurbRamp 98.8% (private city B), CurbRamp 76.3%
+  (private city A), Crosswalk 72.9% (private city B), SurfaceProblem 57.6% (private city A), Obstacle 50.2%
+  (private city B; private city A 44.8%). Weighted equally over the three deployments (from `runs.md`'s rounded
+  per-deployment Δ), SurfaceProblem reads −0.013 and CurbRamp +0.021.
+- **CurbRamp's gain did not reach the gate.** Its held-out Agree coverage at 0.92 did not move (0.714 → 0.712,
+  `gate.md`) despite +0.037 within-city AUC. Most of that +0.037 comes from private city A (+0.044 on 76.3% of the
+  weight).
+- **Against the +0.015 bar.** The 95% upper ends fall below it on SurfaceProblem (+0.0004) and NoCurbRamp (+0.013),
+  not on Obstacle (+0.030; `decision.json`). For those two types the data argue against even a bar-sized gain, not
+  only a large one.
+
+**Methods notes** (the registered rule is unchanged):
+
+- *Seeds are paired, the interval treats them as unpaired.* Both arms use seeds 42–46, so arm and baseline share the
+  head's initialisation and the data order. The registered interval adds the two arms' seed variances, which ignores
+  that pairing and is conservative. Using the same-seed differences instead (`decision.json`, `arm_values` minus
+  `base_values`), the seed term of D's standard error is 0.0098 instead of 0.0130 on SurfaceProblem and 0.0030
+  instead of 0.0107 on CurbRamp. With that term, SurfaceProblem's interval would end at about −0.005, wholly below
+  zero. All five same-seed differences are negative (−0.072 to −0.014, `runs.md`). The arm reads NO WIN either way,
+  because no target type reaches the bar. A future rule should pre-register a paired seed term, or draw independent
+  seeds per arm.
+- *The floors are a harm screen, not non-inferiority.* A3 calls them "interval non-inferiority", but a floor check
+  fails only when the interval lies wholly below −0.005 (`hi < floor`), so it catches clear harm. Classical
+  non-inferiority would need the interval's lower end above −0.005 (`lo > floor`). Here every floor also meets the
+  stricter reading: the lower ends are Obstacle −0.0021, SurfaceProblem +0.0003 and NoCurbRamp −0.0029 on test AUC,
+  and CurbRamp −0.0027 on test AUC and +0.0090 on held-out (`decision.json`).
+- *The bootstrap term's degrees of freedom are taken as infinite* (A2). That suits the type-level endpoint (hundreds
+  of panoramas) but is optimistic on slices of 30 to 80 rows, which are descriptive.
+
+### Next steps
+
+- **SurfaceProblem error analysis (deferred).** A CPU-only look at the errors 448 makes against 224 on private city A
+  and on brick/cobblestone. It needs the per-run predictions, which are on klone (`$KEEP`), not in the repo.
+- **CurbRamp at 448, on round 4's fresh held-out deployments only.** Put the 0.92 gate's coverage and precision in
+  the bar beside within-city AUC, since AUC moved and coverage did not. Note the 3.4× serving cost at batch 1.
+- **Future studies** report the equal-weighted deployment mean beside the n_correct × n_incorrect weighted one, so
+  a single dominant deployment is visible in the headline table.
+
+### Corrections after review (2026-11-29)
+
+Prose fixed in place, each checked against the committed outputs:
+
+- The cost bullet quoted A40 latency at batch 16 (66.7 vs 17.7 ms, 3.8×) from `bench_nvidia_a40.json`, which is not
+  committed. It now cites the committed batch-1 A40 figures in `cost.md` (84.0 vs 24.9 ms, 3.4×; 1.20 vs 0.35 h per
+  night).
+- The environment bullet said "one seed differs more" and listed two. It now says two.
+- The report section and threat 8 said `env.md` compares at seed 42 only. `env.md` has seeds 42–44 for all five
+  types. Of those reference files, `analysis/resolution_inputs.json` pins seeds 43 and 44 only for CurbRamp and
+  SurfaceProblem. The Crosswalk, NoCurbRamp and Obstacle files for seeds 43 and 44 were read unpinned; their hashes
+  are recorded in `provenance.json`. `env.md` is not a gate.
+- Job IDs: the smoke, bench and `resume` jobs' IDs are not recorded in any committed file or commit message, so none
+  are given. The main array (43577377) and the report job (43613558) are above.
+
+Code fixed after the run. None of these changes the outcome:
+
+- `gate_markdown` averages coverage and gated n over every seed, but precision only over the seeds that gated at
+  least one label, while the `seeds` column showed the full count. A precision cell resting on fewer seeds now reads
+  e.g. `0.660 (2 of 5 seeds)`. The committed `gate.md` predates this fix. Its hash is pinned in `provenance.json`, and
+  it keeps only seed means, so which rows are affected cannot be read from the repo. The candidates are the Disagree
+  rows with a small gated n, such as CurbRamp 448 on held-out (gated n 12, precision 0.660). Regenerating it needs
+  `report` on the `$KEEP` copy (deferred, Jon). On regeneration only those precision cells change.
+- `provenance.json` now records `epochs`, `min_boot`, `allow_gc` and `allow_batch`. The committed file predates this
+  and lacks the four keys. Its output hashes stay valid, and `decision.json` (`rule.min_boot` 200) and `cost.md`
+  (full step counts, no gradient checkpointing) show that the registered defaults were used. On regeneration only
+  `provenance.json` gains these keys.
+- `consistency` and the job's pre-scoring check now test the saved processor's shortest-edge resize
+  (`backbones.input_sizes`: 256 / 512 / 592), not only its crop. The 50 committed runs pass. `provenance.json` pins
+  one processor hash per size, and both hashes rebuild from repo files: the hub's processor at 224, and
+  `preprocess_spec` at 448 (`tests/test_resolution_study.py`).
+- `publish_to_hf.check_backbone` now also refuses a best checkpoint whose saved processor does not resize to 256 and
+  crop to 224 × 224, so a 448 model with no `training_run.json` cannot be published. The five published model repos'
+  processor files pass.
+- Deferred: a slice below 30 rows or 8 of a class leaves `n` blank in `slices.md`, which the table's header states.
+  Filling it in would change the committed `slices.md`, whose hash is pinned.
 
 ## Amendments (2026-11-27, before any result)
 
@@ -414,7 +510,8 @@ python analysis/resolution_study.py report --split-dir <retrain-2026-10 copy> --
 ```
 
 It writes `decision.md`/`.json`, `runs.md` (per seed, per held-out deployment, uncounted runs with the reason),
-`slices.md`, `cost.md`, `env.md` (the 224 rerun against round 3's own seed-42 predictions, not a gate), `gate.md`
+`slices.md`, `cost.md`, `env.md` (the 224 rerun against round 3's own predictions at seeds 42–44, where present;
+not a gate), `gate.md`
 and `provenance.json`. Provenance keys are relative (`split-dir/…`, `runs-dir/…`) with no absolute local paths. A run
 is counted only if its records match its tag and the recipe (`consistency`): split hash, seed, `input_res` in the
 run key, in the record, in the recorded preprocessing and in the saved processor that scored it, `dinov2-large`,
@@ -452,7 +549,8 @@ loss divided by the steps. Predictions join the split one to one on
    within-city, and per-deployment Δ is reported.
 7. **Multiplicity in slices.** Many slices, uncorrected; only the three texture slices enter the rule, and only as
    a harm screen.
-8. **Environment.** The 224 arm is rerun in the study env, and `env.md` reports its drift from round 3 at seed 42.
+8. **Environment.** The 224 arm is rerun in the study env, and `env.md` reports its drift from round 3 at seeds
+   42–44.
    The torch-gated tests run in the smoke job and by hand, not in CI (no torch there).
 9. **Preemption and time limit.** Resumes continue from epoch checkpoints under the same run key; `cost.md` reads
    each run's last attempt only, so a resumed run's step time is from a partial attempt. 448 runs resume once or
@@ -471,7 +569,8 @@ This branch edits:
   `TrainingArguments` checkpointing spread, and additive `training_run.json` fields (`input_res`,
   `gradient_checkpointing`, `attn_implementation`; `backbone` carries the size).
 - `backbones.py`: `input_sizes`, `tokens_at`, and an optional `input_res` on four functions. Every default is unchanged.
-- `publish_to_hf.py`: one refusal in `check_backbone`; `tests/test_publish_to_hf.py`: one case.
+- `publish_to_hf.py`: two refusals in `check_backbone` (the record's `input_res`, and the saved processor's resize
+  and crop); `tests/test_publish_to_hf.py`: their cases, and the fixture's processor is now the hub's own file.
 - `analysis/context_arms.py`: `satterthwaite_all_df` and an opt-in `df="all_terms"` on `seed_mean_delta`; the
   default (`df="seed_terms"`) is unchanged, and a test pins its outputs.
 
