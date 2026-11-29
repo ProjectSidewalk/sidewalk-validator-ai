@@ -125,6 +125,9 @@ in each bullet.
   non-inferiority would need the interval's lower end above −0.005 (`lo > floor`). Here every floor also meets the
   stricter reading: the lower ends are Obstacle −0.0021, SurfaceProblem +0.0003 and NoCurbRamp −0.0029 on test AUC,
   and CurbRamp −0.0027 on test AUC and +0.0090 on held-out (`decision.json`).
+- *The interval covers these three deployments, not deployments in general.* The bootstrap resamples panoramas
+  within the three fixed held-out deployments, so a result says how the arm does there. With one deployment carrying
+  most of a type's weight (above), it says little about a new city.
 - *The bootstrap term's degrees of freedom are taken as infinite* (A2). That suits the type-level endpoint (hundreds
   of panoramas) but is optimistic on slices of 30 to 80 rows, which are descriptive.
 
