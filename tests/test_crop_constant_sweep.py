@@ -1113,6 +1113,7 @@ def _dry_run(tmp_path, **env):
         make_round3(root, write_stored=False)
     e = {**os.environ, "DRY_RUN": "1", "USER": "tester", "R3": root, "RAWLABELS": root + "/rawlabels",
          "PYTHON": sys.executable, **env}
+    e = {k: v for k, v in e.items() if v is not None}                       # None: leave the variable unset
     return subprocess.run(["bash", "analysis/crop_constant_submit.sh"], cwd=REPO, env=e, capture_output=True,
                           text=True)
 
@@ -1609,3 +1610,94 @@ def test_an_unreadable_file_is_an_outage_not_a_missing_panorama(tmp_path):
         assert not cc.held(os.path.join(dest, "pub-a", "AA", "AApano1.jpg", "x"))   # NotADirectoryError: absent
     finally:
         os.chmod(locked, 0o755)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Review fixes (2026-11-29): the two launch fixes, the stale-chunk check, preflight on an outage, DEST guards, slices
+# ---------------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_defaults_rawlabels_to_the_snapshot_beside_r3(tmp_path):
+    """999e15b: on klone round 3's rawLabels snapshot sits beside $R3, not inside it."""
+    r = _dry_run(tmp_path, RAWLABELS=None)                   # the fixture's copy is inside R3, the old default
+    assert r.returncode == 2 and "no rawLabels CSVs" in r.stderr and "sbatch" not in r.stdout
+    beside = tmp_path / "rawlabels"
+    shutil.copytree(tmp_path / "round3" / "rawlabels", beside)
+    r = _dry_run(tmp_path, RAWLABELS=None)
+    assert r.returncode == 0, r.stderr
+    pre = [line for line in r.stdout.splitlines() if "STEP=preflight" in line][0]
+    assert f"RAWLABELS={beside}," in pre
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_refuses_a_rawlabels_directory_without_csvs(tmp_path):
+    """999e15b: an empty glob hashes to e3b0c442... and fails G0 in preflight, after the chain is queued."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "notes.txt").write_text("not a csv\n")
+    for path in (empty, tmp_path / "absent"):
+        r = _dry_run(tmp_path, RAWLABELS=str(path))
+        assert r.returncode == 2 and "no rawLabels CSVs" in r.stderr and "sbatch" not in r.stdout
+    text = read_launcher("crop_constant_submit.sh")
+    assert text.index('compgen -G "$RAWLABELS/*.csv"') < text.index("sb --chdir")
+
+
+def test_the_recrop_job_clears_conda_prefix_before_loading_conda():
+    """02a956c: sbatch --export=ALL carries the submitting shell's CONDA_PREFIX, Lmod then refuses `module load
+    conda`, and set -e made that fatal (job 43577059)."""
+    text = read_launcher("crop_constant_recrop.slurm")
+    lines = [line.strip() for line in text.splitlines()]
+    assert "set -euo pipefail" in lines and "unset CONDA_PREFIX" in lines
+    assert lines.index("unset CONDA_PREFIX") < lines.index("module load conda") < lines.index(
+        'eval "$(conda shell.bash hook)"')
+    assert lines.index("set -euo pipefail") < lines.index("unset CONDA_PREFIX")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("dest", ["/gscratch/scrubbed/tester/crop-constant-2026-11/a,b",
+                                  "/gscratch/scrubbed/tester/crop-constant-2026-11/a b"])
+def test_submit_refuses_a_destination_that_sbatch_export_would_split(tmp_path, dest):
+    r = _dry_run(tmp_path, DEST=dest)
+    assert r.returncode == 2 and "',' or a space" in r.stderr and "sbatch" not in r.stdout
+
+
+def fake_realpath_python(tmp_path, mapping):
+    """A ``PYTHON`` for the submit script whose ``os.path.realpath`` answers ``mapping`` first (the script's
+    ``canon``), so a symlink under ``/gscratch`` can be simulated without one; every other call is the real Python."""
+    path = tmp_path / "fakepy"
+    path.write_text(f"""#!{sys.executable}
+import os, sys
+MAP = {mapping!r}
+if sys.argv[1:2] == ["-c"]:
+    _real = os.path.realpath
+    os.path.realpath = lambda p: MAP.get(p, _real(p))
+    code = sys.argv[2]
+    sys.argv = ["-c"] + sys.argv[3:]
+    exec(compile(code, "<string>", "exec"), {{"__name__": "__main__"}})
+else:
+    os.execv(sys.executable, [sys.executable] + sys.argv[1:])
+""")
+    path.chmod(0o755)
+    return str(path)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("dest, resolved", [
+    ("/gscratch/scrubbed/tester/crop-constant-2026-11/store", "/gscratch/makelab/tester/store"),  # $W is a link
+    ("/gscratch/scrubbed/tester/crop-constant-2026-11/sub/store", "/elsewhere/store"),           # $W/sub is a link
+])
+def test_submit_refuses_a_destination_that_resolves_outside_the_working_directory(tmp_path, dest, resolved):
+    """Without SHARED_STORE as well: the resolved DEST must still lie inside $W."""
+    r = _dry_run(tmp_path, DEST=dest, PYTHON=fake_realpath_python(tmp_path, {dest: resolved}))
+    assert r.returncode == 2 and f"resolves to {resolved}, outside" in r.stderr and "sbatch" not in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_accepts_a_destination_under_klones_mmfs1_prefix(tmp_path):
+    """On klone /gscratch resolves under /mmfs1; canon drops the prefix, so the valid default still passes."""
+    W = "/gscratch/scrubbed/tester/crop-constant-2026-11"
+    plain = _dry_run(tmp_path)
+    r = _dry_run(tmp_path, PYTHON=fake_realpath_python(tmp_path, {f"{W}/store": f"/mmfs1{W}/store"}))
+    assert r.returncode == 0, r.stderr
+    strip = lambda out: [x for x in out.splitlines() if sys.executable not in x and "fakepy" not in x]
+    assert strip(r.stdout) == strip(plain.stdout)                          # every printed command unchanged

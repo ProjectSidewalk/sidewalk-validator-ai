@@ -20,7 +20,8 @@
 # 2026-11-25, decision 2), read here through `registered-seeds`, and compare reads the same constant. Changing them is a commit.
 #   ARMS        arms to train (default "4000 6100 8000"; stage 2: "<the passing arm> 6100"; must include 6100)
 #   RESTAGE     1 (default) stages into DEST; 0 reads PANO_STORE as it is (nothing is pulled)
-#   DEST        the stage destination (default $W/store); refused unless it is inside $W
+#   DEST        the stage destination (default $W/store); refused unless it is inside $W, also with every symlink
+#               resolved, and when it holds '..', ':', ',' or a space
 #   SHARED_STORE a store another study staged, read in place and never written (decision 3, 2026-11-25: the
 #               context-arms store, /gscratch/scrubbed/$USER/pano-stage/context-arms). When set: before anything is
 #               submitted, `shared-store-check` refuses a store without its .pano-store marker, one that would be
@@ -65,11 +66,19 @@ canon() {
 # The stage job's own default destination is the lab's durable store, which cannot take this volume: DEST is always
 # passed, and only inside the working directory.
 case "$DEST" in
-  *..*|*:*) echo "refusing: DEST=$DEST contains '..' or ':'" >&2; exit 2 ;;
+  *..*|*:*|*,*|*" "*) echo "refusing: DEST=$DEST contains '..', ':', ',' or a space" >&2; exit 2 ;;
   "$W"/*) ;;
   *) echo "refusing: DEST=$DEST is outside $W" >&2; exit 2 ;;
 esac
 [ ! -L "$DEST" ] || { echo "refusing: DEST=$DEST is a symlink (the stage job would write wherever it points)" >&2; exit 2; }
+# The same containment after resolving every symlink, with or without SHARED_STORE: a symlinked $W or a symlinked
+# directory between $W and DEST would otherwise pass the string test above and send the stage job elsewhere. $W is
+# compared as written, as the recrop job compares its own `pwd -P` (review, 2026-11-29).
+CDEST=$(canon "$DEST")
+case "$CDEST" in
+  "$W"/*) ;;
+  *) echo "refusing: DEST=$DEST resolves to $CDEST, outside $W" >&2; exit 2 ;;
+esac
 # A shared store belongs to another study: it is read in place and never staged into (the stage job removes DEST's
 # marker while it pulls), so DEST may be neither the shared store nor inside it, nor the other way round, after every
 # symlink is resolved.
@@ -81,7 +90,7 @@ if [ -n "$SHARED_STORE" ]; then
   case "$SHARED_STORE" in
     *..*|*:*|*,*|*" "*) echo "refusing: SHARED_STORE=$SHARED_STORE contains '..', ':', ',' or a space" >&2; exit 2 ;;
   esac
-  CDEST=$(canon "$DEST"); CSHARED=$(canon "$SHARED_STORE")
+  CSHARED=$(canon "$SHARED_STORE")
   case "$CDEST/" in
     "$CSHARED"/*) echo "refusing: DEST=$DEST ($CDEST) is the shared store ($CSHARED) or inside it" >&2; exit 2 ;;
   esac
