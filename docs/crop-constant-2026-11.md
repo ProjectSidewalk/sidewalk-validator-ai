@@ -298,9 +298,9 @@ city–class confound the within-city endpoint exists for), not a better ranking
 
 Every type × severity and type × tag slice is in `tables.md`, with training counts and the thin flag. Uncorrected and
 deciding nothing; no slice reverses the read-out. Descriptively, CurbRamp's missing-tactile-warning slice on
-held-out gains +0.011 at c4000 (141 rows), and recall at precision 0.92 for SurfaceProblem's Disagree side is higher
-at c4000 (0.27) and c8000 (0.18) than at c6100 (0.10), a seed-mean of a threshold statistic on a thin tail that the
-AUCs do not support.
+held-out gains +0.011 at c4000 (141 rows), though the same slice on `test` loses −0.0099 at c4000 (303 rows).
+Recall at precision 0.92 for SurfaceProblem's Disagree side is higher at c4000 (0.27) and c8000 (0.18) than at
+c6100 (0.10), a seed-mean of a threshold statistic on a thin tail that the AUCs do not support.
 
 ### 8.5 Negative control
 
@@ -324,6 +324,9 @@ SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces
   c4000 two on A100, two on L40S and one on A40. So a seed pair was not trained on one GPU model, which adds training
   noise to each paired Δ. The negative control (section 8.5) showed no directional bias: +0.0004 and +0.0003, both
   intervals spanning zero.
+- **The held-out intervals resample panoramas within the three held-out deployments**, not the deployments
+  themselves, so they leave out the variation between deployments. Leave-one-deployment-out (section 8.3) shows
+  part of it.
 - **The hierarchical interval resamples only five seed pairs**, with replacement and percentile tails, so it
   understates the seed component of the variance (a bootstrap of a mean over k values has (k − 1)/k of the usual
   variance, 0.8 at k = 5), and the hierarchical level is nominal, as the few-seeds caveat says.
@@ -333,8 +336,8 @@ SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces
 From a second-opinion review of PR #134. None of these changes the outcome: stage 1 reads `no_change`, 6100 stays,
 and stage 2 is not run. No committed output was regenerated or edited.
 
-- **MDD.** `mdd = point − min(reg_lo, hier_lo)` is the lower half-width of the wider interval. A true effect of
-  that size clears 0 only about half the time, so the MDD is not an 80 %-power minimum detectable difference, and
+- **MDD.** `mdd = point − min(reg_lo, hier_lo)` is the distance from the point estimate down to the lower of the
+  two lower bounds, a lower half-width. A true effect of that size clears 0 only about half the time, so the MDD is not an 80 %-power minimum detectable difference, and
   section 8.2's "could have seen a gain of about 0.01" overstated what the sweep could detect. Section 8.2 now
   cites the upper ends of the 97.5 % intervals in `tables.md`'s rule read-out instead: gains above +0.0060
   (CurbRamp) and +0.0089 (SurfaceProblem) on `test` are ruled out. The held-out within-city intervals are wider,
@@ -343,6 +346,8 @@ and stage 2 is not run. No committed output was regenerated or edited.
   code's docstring now says what the number is.
 - **#51's fixed-238 context row.** Section 5 listed it as reported, but `compare` ran without `--fixed238`, so
   `tables.md` has no such row. Section 5 now says so.
+- **Section 8.4** quoted CurbRamp's missing-tactile-warning gain on held-out (+0.0108 at c4000) without the same
+  slice on `test`, −0.0099 at c4000 (`tables.md`, "Slices"). It now gives both.
 - **Section 7's pre-launch paragraph** described a `stat` check to run before submission. It is now in the past
   tense, and says the check was not recorded.
 - **Code fixes after review that change no committed output:** a recrop chunk file with an older header is refused
