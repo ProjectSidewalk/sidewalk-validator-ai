@@ -195,6 +195,10 @@ Rule (reported only; this arm cannot license a training arm): **not met** (gain 
 
 <!-- END GENERATED: primary -->
 
+The round rows above, like the per-type rows below, resample items with each item's out-of-fold verdict held fixed
+(`contrast`), so their intervals leave out the variability of the `kappa` selection. Only the pooled and decisive
+rows redo the selection in every resample (`nested_boot`), as the pre-registration specifies.
+
 ### Brier, the undecided items and every `kappa` (descriptive)
 
 <!-- BEGIN GENERATED: secondary (analysis/joint_vote_model.py) -->
@@ -242,6 +246,9 @@ Every kappa on the primary population (descriptive: this is the grid the nested 
 Descriptive. Each type is fitted on its own; a per-type interval is wide at these sizes.
 
 <!-- END GENERATED: types -->
+
+As with the round rows, these intervals hold each item's out-of-fold verdict fixed and do not redo the `kappa`
+selection.
 
 ### Slices (descriptive)
 
@@ -338,7 +345,7 @@ discordant). Round 1 (-1.1 pts) and round 2 (+1.0 pts) agree within their interv
 **Why nothing moves: the model almost never overrules the majority on these items.** It differs from `majority2`
 on 9 of 282 primary items (3.2%). Over the pool it reverses 2,196 of the 25,134 `majority2` verdicts on AI
 Disagrees (8.7%). So the gold strata, drawn on vote margins, sample the labels where reversals are rare. The fitted
-rates are asymmetric in the direction the model was built for. In every type the population specificity (0.54 to
+rates are asymmetric in the direction the model was built for. In every type the population specificity (0.53 to
 0.76) is well below the sensitivity (0.85 to 0.98), and validators differ (CurbRamp specificity 0.44 to 0.64,
 p10 to p90). But on a label with two or more decisive votes that spread rarely outweighs a majority. Under the model
 an average validator misses about half the wrong CurbRamp and Obstacle labels; that holds only under the model's
@@ -350,38 +357,66 @@ conditional-independence assumption, and no gold number checks it.
 per-validator rates do help the posterior over a one-pair-per-type model; they just do not help it beat the soft
 target or the majority.
 
-**The coverage gain is not validated.** At posterior confidence 0.8 or more, the model gives a verdict to 73.0% of
-the pool's AI Disagrees, against 28.7% for `majority2`. Most of the gain is single-vote labels (16,271 of 25,190
-reach 0.8) and ties (2,930 of 5,435). The gold set cannot score those. Of the 201 gold AI Disagrees `majority2`
-leaves undecided, 188 have no non-expert human vote (there the model's verdict is its deployment prior: it says
-correct on 163, the expert on 80), 12 have one vote and 1 is a tie. The model matches the expert on 107 of the 201
-(53.2%). A training arm that used the model's confident verdicts on one-vote labels would rest on no gold evidence;
-the stratum of [#106](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/106) is what could provide
-it.
+The out-of-fold posterior also does worse than each `kappa` the selection picked, read on all 282 items: 219 agree
+with the expert and Brier is 0.1791 out of fold, against 222 at each of `kappa` 10, 20 and 100 (Brier 0.1698, 0.1713
+and 0.1748; the every-`kappa` table). This is descriptive. Those rows are not estimates, because every one of them is
+read on the items that would choose it. `results.json` has no per-fold scores, so which folds lose the three items is
+not recorded. The nested intervals are what carry the selection's variability.
 
-**Arm `labeler` (secondary, descriptive).** It reaches 224 of 282, +2.1 pts [-0.4, +4.5] (label-level; [-0.4, +4.6]
-by panorama), 9 against 3 discordant, and +1.2 pts on decisive items. It fails the rule's first two parts too. Its
-upper end does not exclude +4, and most of its gain is SurfaceProblem (+8.9 pts, 4 against 0 discordant, 45 items).
-Pre-registration said this can only be a hypothesis for the next gold round, and that is how it stands. A labeler's
-precision used as a prior is what helps there, not the per-validator rates. It also makes the most confident `incorrect` calls
-(32.7% of the pool's AI Disagrees at 0.8, against 24.0% for arm `votes` and 18.1% `incorrect` targets from
-`majority2`). A next-round test of it is therefore worth pre-registering with a stratum that oversamples labels
-where it reverses the majority.
+**The coverage gain is not validated, and much of it is the deployment prior.** At posterior confidence 0.8 or more,
+the model gives a verdict to 73.0% of the pool's AI Disagrees (64,040 of 87,669), against 28.7% for `majority2`
+(25,134). At least 19,705 of the 31,910 AI Disagrees with no kept vote reach 0.8. On those labels the posterior is the
+deployment prior alone. That is more than the single-vote labels (16,271 of 25,190 reach 0.8) and the ties (2,930 of
+5,435) together, 19,201. The 19,705 is a lower bound: 64,040 minus the 25,134 `majority2` decides, minus the
+single-vote labels and ties at 0.8. The committed `results.json` does not record the zero-vote count itself (see the
+corrections below). Per type, the bound is CurbRamp 9,487 of 11,910, NoCurbRamp 3,594 of 4,827, Obstacle 2,208 of
+6,361, SurfaceProblem 642 of 3,651 and Crosswalk 3,774 of 5,161. The gold set holds too few single votes and ties to
+score them (13, below), and on unvoted labels it speaks against the prior. Of the 201 gold AI Disagrees `majority2`
+leaves undecided, 188 have no non-expert human vote. There the model's verdict is its deployment prior: it says
+correct on 163, where the expert says correct on 80, so calling all 188 incorrect would match the expert on 108. Of
+the other 13, 12 have one vote and 1 is a tie. The model matches the expert on 107 of the 201 (53.2%). A training arm
+that used the model's confident verdicts on unvoted labels would rest on the prior that this undecided set
+contradicts. On one-vote labels and ties it would rest on no gold evidence; the stratum of
+[#106](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/106) is what could provide that.
 
-**Convergence.** Several fits stopped at the 1,000-iteration cap (`fit` table; in `results.json`, 8 of 45
-(type, `kappa`) cells in arm `votes` and 11 in arm `labeler`, among them Obstacle at `kappa` 100, which fold 3 used).
-A check after the run continued every capped fit to the 1e-7 tolerance (1,014 to 3,279 iterations). No verdict on
-any primary gold item changed. The largest posterior change on a primary item was 0.011, at a `kappa` never
-selected; elsewhere it was at most 2e-4. The coverage fits (`votes` at 10, `labeler` at 5) flip no pool label. Two
-unselected fits do flip pool labels (192 at `votes` 0.5 Obstacle, 2,996 at `labeler` 0.5 SurfaceProblem); they are
-in no published table. The check is a scratch script, not part of the module, so a rerun should raise
-`max_iter` rather than rely on it.
+**Arm `labeler` (secondary, descriptive).** It reaches 224 of 282, +2.1 pts [-0.4, +4.5] (label-level; [-0.4, +4.6] by
+panorama), 9 against 3 discordant, and +1.2 pts on decisive items. It fails the rule's first two parts too. Its upper
+end does not exclude +4, and most of its gain is SurfaceProblem (+8.9 pts, 4 against 0 discordant, 45 items).
+Pre-registration said this can only be a hypothesis for the next gold round, and that is how it stands. On
+SurfaceProblem, arm `votes` has the per-validator rates but no labeler prior, and it matches `majority2` on all 45
+items (0 against 0 discordant, the per-type table). So the 4 items gained there come with the labeler prior.
+`results.json` has no per-type rows at other `kappa` values that would separate the two further. Pooled over the
+types, the committed numbers do not make the per-validator rates the weaker part (the every-`kappa` table). Going from
+`kappa` 1000, where every validator is close to the population, to the `kappa` the selection picks on all items lowers
+Brier more (`votes` 0.2065 to 0.1698 at 10, `labeler` 0.1963 to 0.1754 at 5) than adding the labeler prior at `kappa`
+1000 does (0.2065 to 0.1963). `votes` at 10 also has a lower Brier than `labeler` at any `kappa` (its best is 0.1754,
+at 5). On agreement, `labeler` is level with `votes` or ahead by up to 5 items at every `kappa` except 100, where it
+is 1 behind. The `labeler` arm also makes the most confident `incorrect` calls (32.7% of the pool's AI Disagrees at
+0.8, against 24.0% for arm `votes` and 18.1% `incorrect` targets from `majority2`). A next-round test of it is
+therefore worth pre-registering with a stratum that oversamples labels where it reverses the majority.
 
-**Leakage and inputs, as checked.** 66,018 votes by the two expert accounts were left out before fitting, and no
-vote by them reached the fit (asserted). 11 decided gold items are not in the 2026-10-18 snapshot, most likely
-labels placed after it. On the 282 primary items, the scoreboard's `majority2` on the 2026-10-27 pool tallies also
-reaches 218 (77.3%), although 47 items' tallies differ between the two pulls, so the baseline here is the
-scoreboard's.
+**Convergence.** Several fits stopped at the 1,000-iteration cap (`fit` table; in `results.json`, 8 of 45 (type,
+`kappa`) cells in arm `votes` and 11 in arm `labeler`, among them Obstacle at `kappa` 100, which fold 3 used). A check
+after the run continued every capped fit to the 1e-7 tolerance (1,014 to 3,279 iterations). No verdict on any primary
+gold item changed. The largest posterior change on a primary item was 0.011, at a `kappa` never selected; elsewhere it
+was at most 2e-4. The coverage fits (`votes` at 10, `labeler` at 5) flip no pool label. Two unselected fits do flip
+pool labels (192 at `votes` 0.5 Obstacle, 2,996 at `labeler` 0.5 SurfaceProblem); they are in no published table. The
+check is a scratch script, not part of the module, so a rerun should raise `max_iter` rather than rely on it. Since
+the review, `fit_ds` stops at 5,000 iterations and warns about any fit that does not converge (see the corrections
+below). The committed `results.json` was fit at the 1,000 cap, and the check above is what covers it.
+
+The fitted population rates also jump across `kappa` on Obstacle (`fit` in `results.json`). In arm `votes`, `mu_p`
+falls from 0.535 at `kappa` 10 to 0.458 at 100 (a capped fit), and it is 0.752 at 1000. In arm `labeler` it is 0.541
+at 100 and 0.675 at 1000. With 2.1 kept votes per voted label (1,107,723 on 524,284), the fit may have more than one
+mode. That was not tested.
+
+**Leakage and inputs, as checked.** 66,018 votes by the two expert accounts were left out before fitting, and no vote
+by them reached the fit (asserted). 11 decided masked-only gold items are not in the 2026-10-18 snapshot.
+[`adjudicator-2026-11.md`](adjudicator-2026-11.md) (under the crops) also finds 11 decided items missing from the
+2026-10-19 rawLabels cache. It gives the causes as a mix of excluded authors, labels deleted since, and labels newer
+than the snapshot. Whether these are the same 11 items was not checked. On the 282 primary items, the scoreboard's
+`majority2` on the 2026-10-27 pool tallies also reaches 218 (77.3%), although 47 items' tallies differ between the two
+pulls, so the baseline here is the scoreboard's.
 
 ### What this means
 
@@ -396,6 +431,57 @@ scoreboard's.
   and the model's verdicts on one-vote labels and ties
   ([#106](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/106)), with items sampled where the model
   reverses or decides what `majority2` cannot.
+- **Recommendations for that round** (under
+  [#106](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/106), from the second-opinion review):
+  1. Gate any posterior verdict on at least one kept vote (`n_votes >= 1`). Without a vote, the posterior is the
+     deployment prior.
+  2. Add a plain labeler-precision baseline: the labeler's smoothed historical Agree rate beside the raw tallies,
+     with no validator EM. That separates the labeler prior from the EM.
+  3. Choose `kappa` per type, with the EM run to convergence. For Obstacle, also run it from more than one start.
+  4. Oversample the items where the model reverses `majority2`. This matters most for arm `labeler` on
+     SurfaceProblem, which had 4 against 0 discordant items here.
+
+### Corrections after review (2026-11-29)
+
+After a second-opinion review of the PR (Gemini 4 Neon), each claim was checked against the code and the committed
+`results.json`. None of these changes the rule, its inputs or its outcome. The rule is not met, and no training arm
+follows.
+
+- **Coverage attribution (fixed in place).** The reading said most of the coverage gain came from single-vote labels
+  and ties. It did not. At least 19,705 zero-vote AI Disagrees reach 0.8, which is more than the 19,201 single-vote
+  labels and ties together. The 19,705 is a lower bound from `arms.votes.coverage` (`kappa` 10) in the committed
+  `results.json`. `coverage()` now records `no_vote_at_0.8`, and the coverage table gets a "no vote / model >= 0.8"
+  column when the field is present. The committed `results.json` predates the field, so the committed table has no
+  such column. A rerun of `score` adds it with the exact counts.
+- **The `labeler` sentence (fixed in place).** "A labeler's precision used as a prior is what helps there, not the
+  per-validator rates" claimed more than the numbers show. It is replaced by what the per-type and every-`kappa`
+  tables do show.
+- **Smaller fixes in place.** The population specificity range now starts at 0.53, not 0.54 (Obstacle `mu_p` is
+  0.5348 at `kappa` 10). The 11 gold items missing from the snapshot are no longer called "most likely" newer labels.
+  Notes now say the per-round and per-type intervals hold the out-of-fold verdicts fixed. The out-of-fold `votes`
+  posterior is now compared with each `kappa` it picked, and the Obstacle `mu_p` jump across `kappa` is reported.
+- **`max_iter` (code).** `fit_ds` now stops at 5,000 iterations instead of 1,000 and warns when a fit does not
+  converge. The committed numbers were fit at 1,000, where 19 of 90 fits stopped (see "Convergence"). A rerun would
+  continue those 19 fits. By the convergence check, no primary verdict would change and no pool verdict in the
+  coverage fits would flip, though a coverage count at a confidence threshold could move. The fit table's
+  iteration counts for `labeler` Obstacle and SurfaceProblem would change, and a Brier score at an unselected
+  `kappa` could move in its last printed digit.
+- **Tag-slice order (code).** `slice_rows` passed tag rows that were already exploded to `slices.slice_names`, which
+  explodes them again. A label with k tags therefore weighed k² when the tag slices were ordered. Counts and rates
+  were right. A rerun reorders some tag rows within a type in `results.json`. The rendered tables do not change: at
+  20 items or more they show only `(none)` rows, which always come last, and the cell totals below them are sums.
+- **Privacy gate in `report` (code).** Without `cityparams.conf`, `report` skipped the whole privacy gate. It now
+  refuses to write the doc, as `target_scoreboard.py` does. `--check` is unchanged.
+- **`labeler` arm with no labeler parameter (code).** With `n_labelers` 0, `fit_ds` raised `IndexError`. Each label
+  now keeps its deployment prior. The run never reached this case.
+- **Known, not changed.** In arm `labeler`, a labeler with no voted label of the type gets the type's mean posterior
+  over voted labels. "The model" says such a labeler is shrunk toward the deployment priors of their labels. This
+  touches only labels without a vote whose labeler has no voted label of that type. Every primary and decisive item
+  has votes, so the rule, the contrasts and the Brier scores are unaffected. Arm `labeler`'s coverage row and its
+  undecided column (119/201) may be affected. Changing the fallback would change those committed numbers, so it waits
+  for a rerun.
+- **Deferred.** Regenerating `results.json` needs the private gold table and the rawLabels snapshot, which only Jon
+  has.
 
 ## Provenance
 
