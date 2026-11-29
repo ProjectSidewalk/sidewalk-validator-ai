@@ -344,3 +344,30 @@ def test_doc_matches_results_json():
     text = open(JSON).read()
     for key in ('"label_uid"', '"user_id"', '"raters"', '"label_id"'):
         assert key not in text
+
+
+@pytest.mark.skipif(not os.path.exists(JSON), reason="results.json is written by the run")
+def test_report_fails_closed_without_cityparams(tmp_path, monkeypatch):
+    """No cityparams.conf: the doc is not written (the whole privacy gate would otherwise be skipped)."""
+    doc = tmp_path / "doc.md"
+    doc.write_text(open(DOC).read().replace("| Count | Value |", "| Count | Stale |", 1))
+    before = doc.read_text()
+    monkeypatch.setattr(jv.ts, "city_lists", lambda: pytest.fail("the gate must refuse before the network"))
+    with pytest.raises(SystemExit, match="privacy gate needs it"):
+        jv.main(["report", "--json", JSON, "--doc", str(doc), "--cityparams", str(tmp_path / "missing.conf")])
+    assert doc.read_text() == before
+
+
+@pytest.mark.skipif(not os.path.exists(JSON), reason="results.json is written by the run")
+def test_report_runs_the_privacy_gate(tmp_path, monkeypatch):
+    conf = tmp_path / "cityparams.conf"
+    conf.write_text('city-params {\n  db-schema {\n    hidden-xx = "sidewalk_hidden"\n  }\n'
+                    '  landing-page-url {\n    prod {\n      hidden-xx = "https://hidden.example.edu"\n    }\n  }\n}\n')
+    doc = tmp_path / "doc.md"
+    doc.write_text(open(DOC).read() + "\nhidden-xx\n")
+    monkeypatch.setattr(jv.ts, "city_lists", lambda: {"public": set(), "non_public_terms": set()})
+    with pytest.raises(SystemExit, match="hidden-xx"):
+        jv.main(["report", "--json", JSON, "--doc", str(doc), "--cityparams", str(conf)])
+    doc.write_text(open(DOC).read())
+    jv.main(["report", "--json", JSON, "--doc", str(doc), "--cityparams", str(conf)])
+    assert doc.read_text() == open(DOC).read()

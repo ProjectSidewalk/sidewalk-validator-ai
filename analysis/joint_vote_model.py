@@ -990,12 +990,16 @@ def cmd_report(args):
             sys.exit(f"{args.doc} differs from what {args.json} renders; run report without --check")
         print("doc matches results.json")
         return
-    if os.path.exists(args.cityparams):
-        all_cities = {c: s for s, c in rl.cityparams(open(args.cityparams).read())[0].items()}
-        try:
-            ts.privacy_gate(new, ts.city_lists(), all_cities)
-        except ValueError as e:
-            sys.exit(f"refusing to write the doc: {e}")
+    # fail closed, as target_scoreboard.cmd_report: no cityparams.conf, no write (the gate's live-API and
+    # forbidden-key checks need no conf, but the private schemas are only in it)
+    if not os.path.exists(args.cityparams):
+        sys.exit(f"refusing to write the doc: {args.cityparams} not found, and the privacy gate needs it "
+                 "(pass --cityparams)")
+    schema_city = adj.schema_city_map(open(args.cityparams).read())
+    try:
+        ts.privacy_gate(new, ts.city_lists(), {c: s for s, c in schema_city.items()})
+    except ValueError as e:
+        sys.exit(f"refusing to write the doc: {e}")
     with open(args.doc, "w") as f:
         f.write(new)
     print(f"spliced {len(BLOCKS)} blocks into {args.doc}")
