@@ -1,6 +1,7 @@
 """Tests for analysis/crop_constant_sweep.py and its two klone launchers (issue #21). CPU only, synthetic data, no
 network: a fake panorama reader and renderer stand in for the store and the torch render, so nothing here needs a
 GPU, torch or the panorama store."""
+import copy
 import datetime
 import doctest
 import json
@@ -1653,6 +1654,50 @@ def test_the_recrop_job_clears_conda_prefix_before_loading_conda():
     assert lines.index("set -euo pipefail") < lines.index("unset CONDA_PREFIX")
 
 
+def test_recrop_refuses_a_complete_chunk_file_with_an_older_header(r3, tmp_path):
+    """A chunk of #127's columns whose every row is final used to return early, before the header check."""
+    root, frame = r3
+    work = str(tmp_path / "w")
+    run_recrop(root, frame, work)
+    path = cc.chunk_path(work, 0)
+    old = pd.read_csv(path, dtype=str, keep_default_na=False).drop(columns=["read_store"])
+    old.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="another header"):
+        run_recrop(root, frame, work)
+    w2 = str(tmp_path / "w2")
+    run_recrop(root, frame, w2)
+    again = cc.recrop(frame, w2, 0, 1000, stored_root=root, pano_reader=FakeReader(), render=FakeRender())
+    assert again["processed"] == 0                                         # a current complete chunk still resumes
+
+
+def _unavailable(*a, **k):
+    raise dg.PanoStoreUnavailable("pano store stat failed for /s/pub-a/AA/AA0000.jpg: [Errno 13] Permission denied")
+
+
+def test_preflight_records_an_unavailable_store_as_a_failure(r3_400, tmp_path, monkeypatch):
+    root, panos = r3_400
+    monkeypatch.setattr(cc, "locate_store", _unavailable)
+    rec = _preflight(root, _store(tmp_path, panos))
+    assert rec["g0"]["passed"] and not rec["store"]["passed"]
+    assert "unavailable" in rec["store"]["failures"][0] and "Permission denied" in rec["store"]["failures"][0]
+    assert rec["store"]["panoramas"] is None and rec["store"]["missing_files"] == []
+
+
+def test_the_preflight_command_writes_its_record_and_fails_on_an_unavailable_store(r3_400, tmp_path, monkeypatch):
+    """preflight.json is written (no traceback first) and the command still exits non-zero: fail closed."""
+    root, panos = r3_400
+    store = _store(tmp_path, panos)
+    monkeypatch.setattr(cc, "locate_store", _unavailable)
+    out = str(tmp_path / "preflight.json")
+    with pytest.raises(SystemExit) as e:
+        cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp", "--pano-store", store, "--out", out])
+    assert e.value.code and "preflight failed" in str(e.value.code)
+    with open(out) as f:
+        rec = json.load(f)
+    assert not rec["store"]["passed"] and any("unavailable" in x for x in rec["store"]["failures"])
+
+
 @pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
 @pytest.mark.parametrize("dest", ["/gscratch/scrubbed/tester/crop-constant-2026-11/a,b",
                                   "/gscratch/scrubbed/tester/crop-constant-2026-11/a b"])
@@ -1701,3 +1746,21 @@ def test_submit_accepts_a_destination_under_klones_mmfs1_prefix(tmp_path):
     assert r.returncode == 0, r.stderr
     strip = lambda out: [x for x in out.splitlines() if sys.executable not in x and "fakepy" not in x]
     assert strip(r.stdout) == strip(plain.stdout)                          # every printed command unchanged
+
+
+def test_slices_record_the_largest_one_deployment_share_and_the_report_shows_it():
+    part = pd.DataFrame({"slice": ["a"] * 4 + ["b"] * 2, "city": ["x", "x", "x", "y", "y", "z"],
+                         "label_class": ["incorrect", "correct"] * 3, "_row": range(6)})
+    rows = cc._slice_rows(part, part, np.zeros((1, 6)), np.zeros((1, 6)), "tag", "test", 4000)
+    assert {r["slice"]: r["max_city_share"] for r in rows} == {"a": 0.75, "b": 0.5}
+    base = {"git_commit": "x", "git_dirty": False, "seeds": [42], "alpha": 0.05, "m": 2,
+            "readout": {"outcome": "no_change", "reading": "", "caveat": None, "verdicts": {}, "why": {}},
+            "types": {"CurbRamp": {"cells": {}, "slices": [dict(r, base_auc=None, arm_auc=None, delta=None)
+                                                           for r in rows]}}}
+    text = cc.report_tables(base, set())
+    assert "| thin | max city share |" in text and "| 75% |" in text
+    old = copy.deepcopy(base)                                              # a compare.json from before the fix
+    for r in old["types"]["CurbRamp"]["slices"]:
+        del r["max_city_share"]
+    old_text = cc.report_tables(old, set())
+    assert "max city share" not in old_text and "| train n | thin |\n" in old_text

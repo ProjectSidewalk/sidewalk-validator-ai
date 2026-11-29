@@ -36,7 +36,7 @@ Example (the doc's "Reproduce" section)::
         --out $D/stage_files.txt
     # klone: analysis/crop_constant_submit.sh (stage -> preflight -> recrop -> gates -> trainings)
     python analysis/crop_constant_sweep.py compare --work $D/w --types CurbRamp,SurfaceProblem \\
-        --seeds 42,43,44,45,46 --control-root $R3 --out $D/compare.json
+        --control-root $R3 --logs-dir $D/w/logs --out $D/compare.json   # seeds: REGISTERED_SEEDS, no option
     python analysis/crop_constant_sweep.py report --compare $D/compare.json --out-dir docs/crop-constant-2026-11
 """
 import argparse
@@ -413,7 +413,9 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
     own (a missing panorama loses its rows; G2 itself is read after the re-cut). For a type of ``complete_types``
     (the types a shared store is meant to cover), any panorama in no store fails the check. ``store.missing_files``
     lists the missing panoramas, store-relative; ``store.read_from`` counts the panoramas each store will serve.
-    With ``shared_store``, :func:`require_fresh_shared_store` runs again here (marker, at most 20 days old)."""
+    With ``shared_store``, :func:`require_fresh_shared_store` runs again here (marker, at most 20 days old). A stat
+    error other than a missing file (:class:`data_generation.PanoStoreUnavailable`) fails the store check and is
+    recorded in ``store.failures``, with ``panoramas`` None and no missing-file list."""
     failures = []
     pins, _ = da.input_pins(root, rawlabels_dir, types)
     bad = da.check_pins(pins, expected_pins)
@@ -437,18 +439,29 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
             markers.append(None)
             store_failures.append(str(e))
     frame = read_splits(root, types)
-    files = {(c, p): locate_store(stores, c, p)
-             for c, p in frame[["city", "pano_id"]].drop_duplicates().itertuples(index=False)}
-    status = pd.Series(["ok" if files[(c, p)] else "no_pano" for c, p in zip(frame.city, frame.pano_id)])
-    g2 = gate_g2(frame, frame[["label_uid"]].assign(status=status.to_numpy()))
-    if not g2["passed"]:
-        store_failures.append("the panoramas missing from the store already break G2")
-    missing_files = sorted(f"{c}/{p[:2]}/{p}.jpg" for (c, p), s in files.items() if s is None)
-    for t in complete_types:
-        sub = frame[frame.label_type == t]
-        n = sum(files[(c, p)] is None for c, p in set(zip(sub.city, sub.pano_id)))
-        if n:
-            store_failures.append(f"{t}: {n} panoramas in no store (it must be complete; see store.missing_files)")
+    try:
+        files = {(c, p): locate_store(stores, c, p)
+                 for c, p in frame[["city", "pano_id"]].drop_duplicates().itertuples(index=False)}
+    except dg.PanoStoreUnavailable as e:
+        # An outage (a stat error other than a missing file), recorded in preflight.json rather than a traceback
+        # before it is written; the check fails, so the command still exits non-zero (review, 2026-11-29).
+        files = None
+        store_failures.append(f"a pano store is unavailable (not a missing panorama): {e}")
+    missing_files, missing_rows, read_from = [], None, {}
+    if files is not None:
+        status = pd.Series(["ok" if files[(c, p)] else "no_pano" for c, p in zip(frame.city, frame.pano_id)])
+        g2 = gate_g2(frame, frame[["label_uid"]].assign(status=status.to_numpy()))
+        if not g2["passed"]:
+            store_failures.append("the panoramas missing from the store already break G2")
+        missing_files = sorted(f"{c}/{p[:2]}/{p}.jpg" for (c, p), s in files.items() if s is None)
+        missing_rows = g2["by_type"]
+        read_from = {s: sum(v == s for v in files.values()) for s in stores}
+        for t in complete_types:
+            sub = frame[frame.label_type == t]
+            n = sum(files[(c, p)] is None for c, p in set(zip(sub.city, sub.pano_id)))
+            if n:
+                store_failures.append(f"{t}: {n} panoramas in no store (it must be complete; see "
+                                      f"store.missing_files)")
     shared_date = None
     if shared_store:
         try:
@@ -460,10 +473,10 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
             "types": list(types), "g0": {"passed": not failures, "failures": failures},
             "store": {"passed": not store_failures, "failures": store_failures, "pano_store": pano_store,
                       "marker": markers[0] if len(markers) == 1 else markers,
-                      "read_from": {s: sum(v == s for v in files.values()) for s in stores},
+                      "read_from": read_from,
                       "complete_types": list(complete_types), "shared_stage_date": shared_date,
-                      "panoramas": len(files), "missing_panoramas": len(missing_files),
-                      "missing_files": missing_files, "missing_rows": g2["by_type"]},
+                      "panoramas": None if files is None else len(files), "missing_panoramas": len(missing_files),
+                      "missing_files": missing_files, "missing_rows": missing_rows},
             "pins": pins, "package_source": {"now": now, "round3": r3}, "versions": vers}
 
 
@@ -538,6 +551,15 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     out = chunk_path(work, chunk)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     done = _final_uids(out)
+    new = not os.path.exists(out) or not os.path.getsize(out)
+    if not new:
+        # Before the early return below, so an older run's chunk that is already complete is refused too, not
+        # passed on to load_recrop with a missing read_store column (review, 2026-11-29).
+        with open(out, newline="") as f:
+            header = next(csv.reader(f), [])
+        if header != list(RECROP_FIELDS):
+            raise ValueError(f"{out} has another header than this version's ({len(header)} vs {len(RECROP_FIELDS)} "
+                             f"columns); remove it (an older run's chunk) before resuming")
     todo = rows[~rows.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="stable")
     if limit:
         todo = todo.head(limit)
@@ -546,13 +568,6 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     if not len(todo):
         return {"processed": 0, "seconds": 0.0, "statuses": {}}
     renderer = "torch" if device is not None else "numpy"
-    new = not os.path.exists(out) or not os.path.getsize(out)
-    if not new:
-        with open(out, newline="") as f:
-            header = next(csv.reader(f), [])
-        if header != list(RECROP_FIELDS):
-            raise ValueError(f"{out} has another header than this version's ({len(header)} vs {len(RECROP_FIELDS)} "
-                             f"columns); remove it (an older run's chunk) before resuming")
     last = (None, None, None, None)
     with open(out, "a", newline="") as f:
         wr = csv.DictWriter(f, fieldnames=RECROP_FIELDS)
@@ -845,7 +860,9 @@ def paired_stats(y, arm, base, clusters, k, m=M_ARMS, n_boot=N_BOOT, seed=SEED, 
     pairs of the paired ΔAUC (``seed_deltas`` lists them); ``reg_lo``/``reg_hi`` the registered panorama-only
     interval (every seed in every replicate) and ``hier_lo``/``hier_hi`` the hierarchical one (seed pairs resampled
     as well), both at level ``1 - 0.05 / m`` from the same replicates (:func:`replicates`). ``mdd`` is the Δ that
-    both lower bounds would have needed to clear 0 with the same interval widths."""
+    both lower bounds would have needed to clear 0 with the same interval widths: the lower half-width, so a true
+    effect of exactly that size clears 0 only about half the time. It is not an 80 %-power minimum detectable
+    difference; the upper bounds (``reg_hi``, ``hier_hi``) say which gains the data rule out."""
     arm, base = np.atleast_2d(np.asarray(arm, float)), np.atleast_2d(np.asarray(base, float))
     y = np.asarray(y, bool)
     make = _scorer(stat, city)
@@ -1046,7 +1063,9 @@ def _quartile_labels(values, ref):
 
 
 def _slice_rows(part, train, A, B, by, split, arm):
-    """One row per slice: n, the baseline's and the arm's seed-mean AUC, the seed-mean Δ, and training counts."""
+    """One row per slice: n, the baseline's and the arm's seed-mean AUC, the seed-mean Δ, training counts, and
+    ``max_city_share``, the largest share of the slice's rows from one deployment (docs/decisions.md's slice rule;
+    added 2026-11-29, so stage 1's ``compare.json`` lacks it)."""
     from sklearn.metrics import roc_auc_score
     rows = []
     for name, idx in part.groupby("slice").indices.items():
@@ -1060,6 +1079,8 @@ def _slice_rows(part, train, A, B, by, split, arm):
             aa = [roc_auc_score(y, A[s, rows_idx]) for s in range(A.shape[0])]
             row.update(base_auc=float(np.mean(ba)), arm_auc=float(np.mean(aa)),
                        delta=float(np.mean(np.subtract(aa, ba))))
+        if "city" in g:
+            row["max_city_share"] = float(g.city.value_counts(normalize=True).iloc[0])
         tn = int((train["slice"] == name).sum()) if train is not None else 0
         row.update(train_n=tn, needs_data=tn < sl.THIN_TRAIN)
         rows.append(row)
@@ -1363,14 +1384,19 @@ def report_tables(out, public):
             for row in rows:
                 lines.append(f"| {t} | c{a} | {names[row['left_out']]} | {row['n_left_out']} | {row['n']} | "
                              f"{_f(row['delta'])} |")
+    # The largest one-deployment share is a column only when compare recorded it (added 2026-11-29), so a
+    # compare.json from before renders exactly as it did.
+    city_col = any("max_city_share" in s for r in out["types"].values() for s in r.get("slices", []))
     lines += ["", "## Slices (seed-mean Δ beside the baseline AUC; training counts from c6100's train rows)", "",
-              "| type | split | by | slice | arm | n | n incorrect | baseline AUC | arm AUC | Δ | train n | thin |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| type | split | by | slice | arm | n | n incorrect | baseline AUC | arm AUC | Δ | train n | thin |"
+              + (" max city share |" if city_col else ""),
+              "|---|---|---|---|---|---|---|---|---|---|---|---|" + ("---|" if city_col else "")]
     for t, r in out["types"].items():
         for s in r.get("slices", []):
             lines.append(f"| {t} | {s['split']} | {s['by']} | {s['slice']} | c{s['arm']} | {s['n']} | "
                          f"{s['n_incorrect']} | {_f(s['base_auc'], '{:.4f}')} | {_f(s['arm_auc'], '{:.4f}')} | "
-                         f"{_f(s['delta'])} | {s['train_n']} | {'yes' if s['needs_data'] else ''} |")
+                         f"{_f(s['delta'])} | {s['train_n']} | {'yes' if s['needs_data'] else ''} |"
+                         + (f" {_f(s.get('max_city_share'), '{:.0%}')} |" if city_col else ""))
     lines += ["", f"## Recall at precision {RECALL_PRECISION} (seed mean, test)", "",
               "| type | arm | incorrect | correct |", "|---|---|---|---|"]
     for t, r in out["types"].items():
