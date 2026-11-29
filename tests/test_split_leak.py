@@ -594,7 +594,17 @@ def test_the_doc_quotes_the_constants_and_the_rule():
     assert f"{sl.CENSUS_MIN_FRACTION:.0%}" in text and f"precision {sl.PRECISION_TARGET}" in text
     assert f"{sl.MERGE_RADIUS_M:g} m" in text and "k = 1, 2, 3+" in text
     assert "three seeds" in text and sl.CONFIRMATORY_SEEDS == 3
-    assert "run held, no result exists" in text.lower() or "Run held, no result exists" in text
+    # The status line, now in its post-run form: it says the stages ran and quotes the rule's labels as the
+    # committed results.json prints them (up to the first parenthesis).
+    status = re.search(r"^\*\*Status \((\d{4}-\d{2}-\d{2})\): (.*?)\*\*", text, re.MULTILINE | re.DOTALL)
+    assert status, "the doc has no status line"
+    line = " ".join(status.group(2).split())
+    assert "Stages 0–2 have run" in line and "run held" not in line.lower()
+    with open(os.path.join(os.path.dirname(DOC), "split-leak-2026-11", "results.json")) as f:
+        rule = json.load(f)["rule"]
+    for key in ("contrast", "inflation"):
+        stem = rule[key].split(" (")[0]
+        assert f'"{stem}"' in line, (key, stem)
     for label in ("leak shown", "exposure hurts", "not shown", "no material inflation", "unresolved",
                   "descriptive: runs from different dates and environments", "(provisional: 1 of 3 seeds)",
                   "(provisional: k of 3 seeds)", "(provisional: no t interval)", "Amendment, 2026-11-23"):
