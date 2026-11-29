@@ -978,7 +978,9 @@ def cmd_report(args):
             "outputs": {n: bc.sha256_of(os.path.join(args.out, n)) for n in sorted([*outputs, "decision.json"])},
             "report_git": git_state(), "n_boot": args.n_boot, "bootstrap_seed": args.seed, "tag_prefix": args.tag_prefix,
             "public_cities_source": os.path.basename(public_source) if args.public_cities else public_source,
-            "label_types": types, "arms": arms}
+            "label_types": types, "arms": arms,
+            # the counting switches and floors (PR #133, Neon review; the committed 2026-11-29 provenance predates them)
+            "epochs": args.epochs, "min_boot": args.min_boot, "allow_gc": args.allow_gc, "allow_batch": args.allow_batch}
     with open(os.path.join(args.out, "provenance.json"), "w") as f:
         json.dump(prov, f, indent=2)
         f.write("\n")

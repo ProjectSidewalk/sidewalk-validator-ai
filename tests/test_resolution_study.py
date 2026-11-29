@@ -430,6 +430,9 @@ def test_report_on_a_clear_win(synthetic, capsys):
     # the env readout compares the 224 rerun with round 3 at seed 42 only (one reference file)
     assert (out / "env.md").read_text().count("| 42 |") == len(rs.TYPES)
     prov = json.loads((out / "provenance.json").read_text())
+    # the counting switches and floors the report ran with (Neon review)
+    assert {k: prov[k] for k in ("epochs", "min_boot", "allow_gc", "allow_batch")} == {
+        "epochs": 25, "min_boot": 20, "allow_gc": False, "allow_batch": False}
     for name, h in prov["outputs"].items():
         assert sha(out / name) == h
     assert "split-dir/CurbRamp/split.csv" in prov["files_read"]
