@@ -545,8 +545,10 @@ def slice_rows(g, ok_a, ok_b, min_n=SLICE_MIN_N):
     for by in sl.BY:
         rows = []
         for t in LABEL_TYPES:
-            x = sl.with_slice(d[d.label_type == t], by)
-            for name in sl.slice_names(x, by, min_n=1):
+            dt = d[d.label_type == t]
+            x = sl.with_slice(dt, by)
+            # slice_names explodes its input itself: pass the unexploded rows, or a label with k tags weighs k^2
+            for name in sl.slice_names(dt, by, min_n=1):
                 c = x[x.slice == name]
                 r = {"label_type": t, "slice": name, "n": int(len(c))}
                 if len(c) >= min_n:
@@ -587,7 +589,7 @@ def coverage(pool, labels, q_uid, q, schema_city):
                      "ties": int(((tot > 0) & (net == 0)).sum()),
                      "ties_at_0.8": int(((tot > 0) & (net == 0) & (conf >= 0.8)).sum()),
                      "one_vote": int((tot == 1).sum()), "one_vote_at_0.8": int(((tot == 1) & (conf >= 0.8)).sum()),
-                     "no_vote": int((tot == 0).sum())})
+                     "no_vote": int((tot == 0).sum()), "no_vote_at_0.8": int(((tot == 0) & (conf >= 0.8)).sum())})
     return {"n_pool_ai_disagree": int(len(p)), "n_in_snapshot": int(len(m)), "rows": rows}
 
 
@@ -832,16 +834,21 @@ def render_coverage(j):
                    f"{cv['n_in_snapshot']:,} of the pool's {cv['n_pool_ai_disagree']:,} AI Disagrees in the fitted "
                    "deployments are in the snapshot)")
         out.append("")
+        # the no-vote column came after the committed 2026-11 results.json, which lacks it; render it only when
+        # present, so that file still renders the committed doc
+        nv = all("no_vote_at_0.8" in r for r in cv["rows"])
         out.append("| Type | AI Disagrees | majority2 decides (incorrect) | model >= 0.8 (incorrect) | model >= 0.9 | "
-                   "model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 |")
-        out.append("|---|---:|---|---|---|---|---:|---|---|")
+                   "model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 |"
+                   + (" no vote / model >= 0.8 |" if nv else ""))
+        out.append("|---|---:|---|---|---|---|---:|---|---|" + ("---|" if nv else ""))
         for r in cv["rows"]:
             n = r["n"]
             pc = lambda k: f"{100 * k / n:.1f}%"  # noqa: E731
             out.append(f"| {r['label_type']} | {n:,} | {pc(r['majority2'])} ({pc(r['majority2_incorrect'])}) | "
                        f"{pc(r['model_at']['0.8'])} ({pc(r['model_incorrect_at']['0.8'])}) | "
                        f"{pc(r['model_at']['0.9'])} | {pc(r['model_at']['0.95'])} | {r['reverses_majority2']:,} | "
-                       f"{r['ties']:,} / {r['ties_at_0.8']:,} | {r['one_vote']:,} / {r['one_vote_at_0.8']:,} |")
+                       f"{r['ties']:,} / {r['ties_at_0.8']:,} | {r['one_vote']:,} / {r['one_vote_at_0.8']:,} |"
+                       + (f" {r['no_vote']:,} / {r['no_vote_at_0.8']:,} |" if nv else ""))
         out.append("")
     out.append("Shares of the type's AI Disagrees; model >= t means max(q, 1 - q) >= t. Exact counts over the pool, "
                "no interval, no gold verdict.")

@@ -271,6 +271,46 @@ def test_score_end_to_end_on_synthetic_gold():
                       | {"gold_matches_pin": False, "n_snapshot_files": 1, "n_experts": 2, "n_public": 1}})
 
 
+def test_slice_rows_order_tags_by_label_count():
+    """A label with k tags counts once per tag, so tag ``a`` (one label with three tags) ranks below ``d`` (two
+    labels); passing already-exploded rows to ``slice_names`` would weigh the first label k^2 = 9 times."""
+    g = pd.DataFrame({"label_type": "CurbRamp", "severity": "1",
+                      "tags": ['["a","b","c"]', '["d"]', '["d"]', "[]"]})
+    rows = jv.slice_rows(g, np.ones(4, bool), np.ones(4, bool), min_n=1)["tag"]
+    assert [(r["slice"], r["n"]) for r in rows] == [("d", 2), ("a", 1), ("b", 1), ("c", 1), ("(none)", 1)]
+
+
+def _coverage_inputs():
+    labels = pd.DataFrame({"label_uid": [f"city-a:{i}" for i in range(6)], "a": [3, 1, 1, 0, 0, 0],
+                           "d": [0, 1, 0, 0, 0, 0]})
+    pool = pd.DataFrame({"schema": "sidewalk_a", "label_id": [str(i) for i in range(6)], "label_type": "CurbRamp",
+                         "ai_vote": "Disagree"})
+    q = np.array([0.99, 0.5, 0.95, 0.9, 0.85, 0.6])
+    return pool, labels, labels.label_uid.to_numpy(), q
+
+
+def test_coverage_counts_zero_vote_labels_at_0_8():
+    pool, labels, uids, q = _coverage_inputs()
+    c = jv.coverage(pool, labels, uids, q, {"sidewalk_a": "city-a"})
+    r = c["rows"][0]
+    assert (r["majority2"], r["ties"], r["one_vote"], r["no_vote"]) == (1, 1, 1, 3)
+    assert (r["model_at"]["0.8"], r["one_vote_at_0.8"], r["ties_at_0.8"], r["no_vote_at_0.8"]) == (4, 1, 0, 2)
+    # the four strata partition the pool, and so do their counts at 0.8
+    assert r["majority2"] + r["ties"] + r["one_vote"] + r["no_vote"] == r["n"]
+
+
+def test_render_coverage_shows_the_no_vote_column_only_when_present():
+    pool, labels, uids, q = _coverage_inputs()
+    cv = {"kappa": 5.0, **jv.coverage(pool, labels, uids, q, {"sidewalk_a": "city-a"})}
+    j = {"arms": {arm: {"coverage": cv} for arm in jv.ARMS}}
+    assert "no vote / model >= 0.8" in jv.render_coverage(j)
+    assert "| 3 / 2 |" in jv.render_coverage(j)
+    old = {**cv, "rows": [{k: v for k, v in r.items() if k != "no_vote_at_0.8"} for r in cv["rows"]]}
+    text = jv.render_coverage({"arms": {arm: {"coverage": old} for arm in jv.ARMS}})
+    assert "no vote" not in text
+    assert all(line.count("|") == 10 for line in text.splitlines() if line.startswith("|"))
+
+
 def test_rule():
     good = {"diff": 0.05, "lo": 0.01, "hi": 0.09, "cluster_lo": 0.005, "cluster_hi": 0.1}
     assert jv.rule_met(good, {"diff": 0.0})["met"]
