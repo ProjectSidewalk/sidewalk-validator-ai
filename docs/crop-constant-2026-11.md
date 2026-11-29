@@ -7,9 +7,9 @@ Code: [`analysis/crop_constant_sweep.py`](../analysis/crop_constant_sweep.py),
 [`analysis/crop_constant_recrop.slurm`](../analysis/crop_constant_recrop.slurm),
 [`analysis/crop_constant_submit.sh`](../analysis/crop_constant_submit.sh).
 
-**Status: designed and pre-registered; nothing has been run.** Jon decided the five open choices on 2026-11-25
-(section 7) and gave the go. The launcher change that decision 3 needed (read SurfaceProblem from the context-arms
-store, restage only the rest) was made on 2026-11-26 (section 7, decision 3), so stage 1 can be launched.
+**Status: stage 1 run 2026-11-28 to 11-29; outcome `no_change`: 6100 stays** (section 8). Neither 4000 nor 8000
+passes for either type, so stage 2 is not triggered. Jon's decisions of 2026-11-25 are in section 7; the design
+sections below are the registration, unchanged.
 
 ## 1. The question
 
@@ -246,13 +246,58 @@ CLI flag, deleting checkpoints after evaluation.
 
 ## 8. Results
 
-*Not run yet. Filled by pasting from `docs/crop-constant-2026-11/tables.md` after `compare` and `report`.*
+Stage 1 (CurbRamp, SurfaceProblem), seeds 42 to 46, all 30 trainings at code `999e15b` (klone jobs 43595783 to
+43595817; `crop_constant_jobs.txt`). Read-out: klone job 43614392, `compare` then `report`. Full generated tables:
+[`crop-constant-2026-11/tables.md`](crop-constant-2026-11/tables.md), the sensitivity curve
+[`crop_constant.png`](crop-constant-2026-11/crop_constant.png), and
+[`provenance.json`](crop-constant-2026-11/provenance.json).
+
+The first launch (2026-11-27) never trained: preflight failed twice, first on an inherited `CONDA_PREFIX` under
+`set -e` and then on a rawLabels default (`$R3/rawlabels`) that does not exist on klone. Both were fixed before any
+re-cut or training ran (`02a956c`, `999e15b`), and the chain was resubmitted unchanged otherwise (`RESTAGE=0`, the 75 GB
+already staged reused, trainings at `--nice=50`).
 
 ### 8.1 Gates (G0, G2, G3)
+
+All passed. **G0**: the split and rawLabels pins match section 9, and `sidewalk-panorama-tools` is round 3's commit.
+**G2**: no row lost (CurbRamp 0 of 10,437; SurfaceProblem 0 of 15,852; none unattempted). **G3**: the c6100 re-cut
+equals round 3's stored crops on every row (mean absolute difference 0.0 grey levels, maximum 0.0, on all 26,289
+rows and from both stores read), so the regenerated baseline is round 3's crops exactly.
+
 ### 8.2 Rule read-out
+
+**Outcome: `no_change`.** No arm passes for every swept type; no arm passes for any type.
+
+| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | MDD |
+|---|---|---|---|---|---|---|---|---|
+| CurbRamp | c4000 | −0.0044 | [−0.0103, +0.0011] | [−0.0112, +0.0021] | 0 of 5 | −0.0095 | fail | 0.0068 |
+| CurbRamp | c8000 | −0.0001 | [−0.0045, +0.0039] | [−0.0064, +0.0060] | 3 of 5 | −0.0134 | fail | 0.0063 |
+| SurfaceProblem | c4000 | −0.0007 | [−0.0084, +0.0066] | [−0.0110, +0.0089] | 2 of 5 | −0.0089 | fail | 0.0103 |
+| SurfaceProblem | c8000 | −0.0041 | [−0.0097, +0.0018] | [−0.0113, +0.0036] | 0 of 5 | −0.0040 | fail | 0.0073 |
+
+Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The MDDs (0.006 to
+0.010) say the sweep could have seen a gain of about 0.01 test AUC; a smaller crop (c4000) is behind for CurbRamp on all
+five seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
+
 ### 8.3 Held-out deployments
+
+Reported, not deciding (`tables.md`, "Held-out deployments"). Within-city Δ is negative for both arms and both types,
+every interval spanning zero. One pooled reading leans the other way: SurfaceProblem at c4000 gains +0.017 pooled on
+held-out [−0.001, +0.037], but its within-city Δ is −0.009, so the pooled gain is a between-deployment offset (the
+city–class confound the within-city endpoint exists for), not a better ranking inside a city.
+
 ### 8.4 Slices
+
+Every type × severity and type × tag slice is in `tables.md`, with training counts and the thin flag. Uncorrected and
+deciding nothing; no slice reverses the read-out. Descriptively, CurbRamp's missing-tactile-warning slice on
+held-out gains +0.011 at c4000 (141 rows), and recall at precision 0.92 for SurfaceProblem's Disagree side is higher
+at c4000 (0.27) and c8000 (0.18) than at c6100 (0.10), a seed-mean of a threshold statistic on a thin tail that the
+AUCs do not support.
+
 ### 8.5 Negative control
+
+Round 3's stored 6100 predictions against the regenerated c6100, seeds 42 to 44: CurbRamp +0.0004 [−0.0028, +0.0039],
+SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces round 3, as G3's identical crops imply.
 
 ## 9. Reproduce
 
@@ -272,8 +317,18 @@ Every later record pins what it read: `stage_files.json` (the list's sha256 and 
 (pins, package source, versions, git commit), `gates.json` (G0 to G3, the sha256 of `recrop_parity.csv`), each arm's
 `generation_run.json` (`derived_from`, `recrop`), each run's `training_run.json` (commit, versions,
 `crop_depth_constant`), `compare.json` (the sha256 of every split, prediction and run record it read, and of the
-stored control predictions) and `provenance.json` (`tables.md`, the figure, the public listing). Record those hashes
-here after the run. `recrop_parity.csv` is per label and stays off the repo.
+stored control predictions) and `provenance.json` (`tables.md`, the figure, the public listing). Recorded after the
+run (2026-11-29):
+
+| record | sha256 |
+|---|---|
+| `compare.json` (kept off the repo; a copy is in `/gscratch/makelab/$USER/crop-constant-2026-11-keep`) | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
+| `gates.json` | `a19dd54920ac4acccd41a73be1254844ae70b97ac01848bde52c91c2d626ad2e` |
+| `preflight.json` | `681eb0ff5c5390ed2fe049b1a134ff7371468a3e63cfcded9724e20dc7cfb1c8` |
+| `recrop_parity.csv` (per label, off the repo) | `a293a0a414e888aa938d270b92f70655ab88814a2194fc40b546f425dc6121e8` |
+| public city listing used by `report` (47 public) | `4d9be911e61f3ed012b6abd272b8a9df0258e91387ec79df14803afe6832337c` |
+
+`recrop_parity.csv` is per label and stays off the repo.
 
 ### klone recipe (Jon or the parent session; needs a live klone master and Jon's go)
 
