@@ -101,7 +101,8 @@ Each model scores its own val, test and `test_heldout` rows.
 - Gap of gaps: (AUC_L,test − AUC_L,heldout) − (AUC_G,test − AUC_G,heldout).
 - Macro-F1 and balanced accuracy at 0.5; best-epoch val macro-F1.
 - Operational: the threshold reaching precision 0.92 for Agree on each arm's own val, and the precision it
-  realises on `test_heldout`.
+  realises on `test_heldout`. (Since the 2026-11-29 review the threshold is taken among Agree verdicts only; see
+  [Corrections](#corrections-after-review-2026-11-29).)
 - Slices: type × severity and type × tag per arm on its own test rows, with each arm's training counts, and the
   paired slice deltas on `test_heldout` (`analysis/slices.py`).
 
@@ -244,15 +245,29 @@ outputs: [`split-leak-2026-11/tables.md`](split-leak-2026-11/tables.md),
 [`results.json`](split-leak-2026-11/results.json); none names a deployment (checked against the live city list on
 2026-11-29).
 
+**The inflation is descriptive, not confirmatory (J1).** There is no fresh grouped arm: G is round 3's stored runs,
+trained on other dates in another environment. Every L − G number below (inflation, held-out, singleton, gap of
+gaps) compares runs that differ in more than the split. Only the exposure contrast, which lives inside the L models,
+is a randomised comparison.
+
 ### The pre-registered reading
 
 - **Exposure contrast: "not shown"** (95% interval [−0.0209, +0.0209]). Exposed minus unexposed error at 0.5 is
-  +0.0007, t [−0.0265, +0.0280]; mean true-class probability +0.0026 [−0.0174, +0.0235]. A test row whose panorama
-  or 3 m neighbour sat in the leaky train split was no easier for the model than one whose companions did not.
+  +0.0007 [−0.0209, +0.0209]; t [−0.0265, +0.0280]; mean true-class probability +0.0026 [−0.0174, +0.0235]; t
+  [−0.0252, +0.0301] (`tables.md`). A test row whose panorama or 3 m neighbour sat in the leaky train split was no
+  easier for the model than one whose companions did not, within what the interval can see: it does not exclude an
+  error difference of about 0.02 either way.
+  - **It covers the k = 1 strata only.** Every k = 2 and k = 3+ stratum is blank (fewer than 30 unexposed rows), and
+    Crosswalk's k = 1 stratum is estimable for seed 44 only (`tables.md`, strata table). The estimable strata hold
+    3,492 of the 7,128 exposed test rows, summed over the three seeds (49%; `results.json`, `strata`). The contrast
+    says nothing about rows with two or more direct companions, where memorisation has the most to work with.
 - **Inflation: "unresolved, upper bound +0.0094"** (descriptive: runs from different dates and environments).
   Pooled AUC(L on its test) − AUC(G on its test) = +0.0031, bootstrap [−0.0024, +0.0094], Welch
   [−0.0025, +0.0088]. As fixed in advance (J3), a null inside the ±0.006 band reads "unresolved", not "no material
   inflation".
+  - The +0.0094 is the pooled (macro) bound. Per type, the 95% upper bounds are wider: CurbRamp +0.0076,
+    NoCurbRamp +0.0092, Obstacle +0.0204, SurfaceProblem +0.0195, Crosswalk +0.0211 (`tables.md`, bootstrap
+    only; per type has no t interval). Per type is descriptive under the rule.
 
 | Type | inflation, test | inflation, val | Δ on the multi-member part × its share of test |
 |---|---:|---:|---:|
@@ -265,25 +280,88 @@ outputs: [`split-leak-2026-11/tables.md`](split-leak-2026-11/tables.md),
 
 ### Reading
 
-- **The leak is small if it exists.** The measured inflation is +0.003 pooled with an upper bound of +0.009, against a
-  memorisation bound of +0.023 (Stage 0). Whatever the file-level split did to round 3's crops, it was well short of
-  full memorisation of scattered companions, and no single type's interval excludes zero (Obstacle comes closest,
+- **The leak is small if it exists.** The measured inflation is +0.003 pooled with an upper bound of +0.009
+  (descriptive, J1). Stage 0 gave two reference points, and they bracket it:
+  - the **oracle memorisation bound** (the Stage 0 table's "memorisation bound"), +0.0227 pooled: every exposed row
+    scored perfectly, even when its train companion has the opposite class. No model that memorises its neighbours
+    can do this, so it is a ceiling, not an expectation;
+  - the **companion bound**, −0.0054 pooled (−0.0162 to +0.0030 per type): every exposed row scored with its train
+    companions' class, so a neighbour of the opposite class drags the score the wrong way.
+
+  The observed +0.003 lies between them. That says the L models did not memorise to the oracle ceiling, and did not
+  simply copy their companions' class either. It does not say how much memorisation happened: the two bounds
+  are Stage 0 scenarios on the grouped model's scores, not models of what training does, and they leave out
+  checkpoint selection on a leaky val. No single type's interval excludes zero (Obstacle comes closest,
   +0.009 [−0.002, +0.020]).
-- **Generalisation was not hurt.** On identical `test_heldout` rows the label-level models score +0.0067
+- **No sign that generalisation was hurt.** On identical `test_heldout` rows the label-level models score +0.0067
   [−0.0054, +0.0182] against the grouped ones, and on identical singleton test rows +0.0001 [−0.0056, +0.0051].
-  The gap of gaps is −0.0036 [−0.0166, +0.0118].
+  The gap of gaps is −0.0036 [−0.0166, +0.0118]. These are pooled AUCs (no within-city AUC was computed), and the
+  held-out interval does not exclude a drop of about 0.005 (bootstrap) or 0.012 (t, −0.0117). Most of the +0.0067
+  comes from seed 42: by seed number, L − G macro held-out AUC is +0.0199, +0.0018 and −0.0016 for seeds 42, 43
+  and 44, because stored G seed 42 has the lowest held-out AUC of the three G runs (0.8615, against 0.8701 and
+  0.8794; `results.json`, `heldout_delta.pooled.per_seed_l` and `per_seed_g`). Seeds with the same number are not
+  pairs (Intervals).
 - **What did matter: the companion's class** (descriptive, not randomised). Against the same unexposed rows, a test
   row with a same-class train companion has 0.039 lower error [−0.060, −0.019], and one whose train companions are
   all of the opposite class has 0.309 higher error [+0.253, +0.366]. Which class a companion has is not randomised
   by the permutation, and rows with an opposite-class neighbour are likely harder or contested to begin with, so
-  this is not a causal leak estimate. It is consistent with Stage 0's companion column, which was near zero or
-  negative: memorising a neighbour helps only when the neighbour shares the label.
+  this is not a causal leak estimate. It is not a like-for-like comparison even descriptively: the comparison rows
+  are the whole unexposed pool, not unexposed rows whose own direct companion has the opposite class, so the +0.31
+  mixes any leak with how much harder such rows are anyway. It is consistent with Stage 0's companion column, which
+  was near zero or negative: memorising a neighbour helps only when the neighbour shares the label.
 - **Answer for [#3](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/3):** with round 3's crops,
   labels and recipe, a file-level split inflated test AUC by at most about 0.01 pooled (95% upper bound), and
-  probably less. The panorama-grouped split stays (it costs nothing and closes the mechanism), but the mechanism
-  itself is small under round 3's conditions. This does not measure the 2025-08 file split, whose crops, labels and
-  tilt correction differ (Limits); and the inflation is descriptive because the grouped arm is round 3's stored
-  runs (J1).
+  probably less; per type the upper bounds reach about 0.02. This is descriptive, because the grouped arm is round
+  3's stored runs (J1). The panorama-grouped split stays (it costs nothing and closes the mechanism), but the
+  mechanism itself is small under round 3's conditions. This does not measure the 2025-08 file split, whose crops,
+  labels and tilt correction differ (Limits).
+
+### Next steps (CPU only, deferred; nothing runs in this PR)
+
+Each would run on klone's CPU from the saved predictions and splits (`/gscratch/makelab/$USER/split-leak-2026-11/`),
+with no GPU. All are **post hoc**: chosen after seeing the results, and to be labelled so wherever they are reported.
+
+- A concordance-stratified k = 1 contrast. For a k = 1 row, whether its one direct companion has the same class is
+  known whether or not that companion landed in train, so exposed and unexposed rows can be compared within
+  same-class and within opposite-class pairs. That turns the companion-class rows above into a randomised
+  comparison. Its control should be every non-exposed k = 1 row, or two-label groups only, to avoid the chain-only
+  attrition in Limits.
+- L − G AUC and error by k (0, 1, 2, 3+), with intervals, to see whether the multi-member deltas (for example
+  Obstacle +0.0245, SurfaceProblem +0.0162 in `tables.md`) sit in the k ≥ 2 rows the contrast could not see.
+- Within-city AUC for L − G on test and `test_heldout`, since pooled AUC mixes the city–class confound
+  ([`retrain-2026-10.md`](retrain-2026-10.md)).
+- Regenerating `seeds.md`, `slices.md` and `results.json` with the fixed code (Corrections, below).
+
+### Corrections after review (2026-11-29)
+
+Made in the Gemini 4 Neon review of this PR. None changes the rule, its outcomes or any number in `tables.md`; the
+rule does not read the corrected columns.
+
+- **`slices.md` is one seed per arm.** The committed `slices.md` uses seed 42 for both arms (`slice_section()` takes
+  the first seed of each), and its `test_heldout` L − G headings did not name the seed. Its held-out deltas are a
+  seed-42 comparison, not a 3-seed result, and seed 42 is the seed with the largest L − G held-out gap
+  (+0.0199 macro, against +0.0018 and −0.0016; see the reading above). Read them as one seed. The code now names
+  the seeds in every heading and opens `slices.md` with a line saying it is one seed per arm; on regeneration only
+  those headings and that line change. Averaging slices over seeds is a separate decision for Jon.
+- **The Agree threshold in `seeds.md` had no Agree floor.** `secondary()` took the precision-0.92 threshold on
+  `p_correct` over all val rows. On a near-separable val that can fall under 0.5, which Agrees labels the model
+  calls Disagree. That happened for Crosswalk: all six committed Crosswalk thresholds are 0.000221 to 0.011899
+  (`seeds.md`), so its committed held-out precisions (0.7901 to 0.8714) describe that threshold. Every other type's
+  committed threshold is 0.844 or higher, and for those the fixed code gives the same threshold and precision. The
+  fix searches only thresholds ≥ 0.5 (Agree verdicts, the API's tie rule), because calibration gates each verdict
+  on its own (`calibration/calibrate.py`, `evaluate_map`). `evaluate.recall_at_precision` itself has no floor; it is
+  a per-class ranking figure, not an Agree gate.
+- **"held-out coverage" in `seeds.md` is recall.** The committed column (`heldout_agree_coverage` in `results.json`)
+  is the share of *correct* labels that the threshold Agrees, not a coverage. The field is now
+  `heldout_agree_recall`, beside a new `heldout_agree_gate_coverage`: the share of Agree verdicts the threshold lets
+  through, as `calibrate.py`'s `gate_coverage`. On regeneration the old field disappears, its values reappear as
+  the recall (unchanged except Crosswalk), and the gate coverage is new.
+- Regenerating these outputs is a CPU `report` job on klone from the saved outputs. It is deferred to Jon. Until
+  then the committed `seeds.md`, `slices.md` and `results.json` predate these fixes, and `results.json`'s sha256
+  in Provenance is the committed file's.
+- **Deferred, no effect here:** when both intervals agree on "unresolved", `rule_outcome()` reports the bootstrap
+  upper bound, not the larger of the bootstrap and t bounds as it does on disagreement. Here that is +0.0094 against
+  a Welch +0.0088, so the label is the same either way. The rule is post-result code and stays as it ran.
 
 ## Limits
 
@@ -305,6 +383,18 @@ outputs: [`split-leak-2026-11/tables.md`](split-leak-2026-11/tables.md),
   `check` writes the share of test rows whose panorama also carries a test row of another type
   (`cross_type_test_share` in `design.json`), which sizes this limit.
 - The minimum detectable difference ignores clustering within merged groups, so the real one is larger.
+- **Control attrition inside k = 1** (added 2026-11-29, from review). `exposure_table()` classes a row as exposed
+  when any direct companion is in train, before it looks at the rest of the merged group. A row with no direct
+  companion in train but another group member further along the chain in train is chain-only, and drops out of the
+  control. So within k = 1, rows in longer chains reach the control less often than the exposed group, while a k = 1
+  row in a two-label group can never be chain-only. The unexposed rows therefore lean towards small groups. The
+  counts fit this: at k = 1 the exposed share of exposed plus unexposed rows is 0.737 to 0.740 for NoCurbRamp,
+  Obstacle and SurfaceProblem over the three seeds, against about 0.7 if no k = 1 row were chain-only (CurbRamp
+  0.702, Crosswalk 0.689; `results.json`, `strata`). If group size tracks difficulty, the contrast is biased by an
+  amount this study does not measure. Comparing exposed rows with every non-exposed k = 1 row (chain-only
+  included), or restricting to two-label groups, would remove it (Next steps).
+- The contrast covers k = 1 only (every k = 2 and 3+ stratum is blank), and the across-arm deltas are pooled AUCs
+  with no within-city figure.
 
 ## Provenance
 
