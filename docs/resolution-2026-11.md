@@ -72,11 +72,11 @@ Reading (descriptive, not part of the rule):
 - **Environment.** The in-env 224 rerun tracks round 3 within about ±0.01 on test; on held-out one seed differs
   more (Obstacle seed 44: −0.024; NoCurbRamp seed 42: +0.025), within the seed spread the rule's interval carries.
 
-**J3 (the 518 arm): recommendation, not submitted.** 518 costs 245–423 GPU-hours. It would test only the
+**J3 (the 518 arm): not run, decided by Jon on 2026-11-29.** 518 costs 245–423 GPU-hours. It would test only the
 position-table argument (point 3 of [Why now](#why-now)) on top of a 448 arm that showed no gain on any target, so
 the chance it wins is low. The open lead is CurbRamp alone at 448. Its five 448 runs already exist, so more runs would
 not settle it: it was a guard, not a hypothesis, and these held-out deployments have been read by five studies
-(threat 5), so confirming it needs a fresh held-out set (round 4). Both that and 518 are Jon's call.
+(threat 5), so confirming it needs a fresh held-out set (round 4). Whether to pursue it is Jon's call.
 
 ## Amendments (2026-11-27, before any result)
 
@@ -484,8 +484,8 @@ Decided on 2026-11-27 unless marked open; none blocks the smoke job.
 - **J2. Job cap. Decided: 92** (2026-11-27): smoke 1 + bench 1 + main 50 + up to 35 resumes (the fifteen 448 rows of
   the three large types twice each, CurbRamp's five once) + 5 spare. The cap counts elements, not hours;
   preemption requeues do not consume it. The 518 stage needs a raise.
-- **J3. The 518 arm. Open.** Default: not submitted (245–423 GPU-h at five seeds). Submit with `ALLOW_518=1` only on
-  Jon's word, ideally after reading 448.
+- **J3. The 518 arm. Decided: not run** (Jon, 2026-11-29, after reading 448: NO WIN on every target). It would have
+  cost 245–423 GPU-h at five seeds.
 - **J4. Crosswalk as a texture guard. Decided: keep** (2026-11-27; 10 runs, about 15–18 GPU-h). At 66–78 evaluation
   rows the paint-fading clause will rarely fire, so its value is the descriptive row, not the guard; its type-level
   numbers are descriptive too.
