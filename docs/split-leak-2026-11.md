@@ -1,11 +1,12 @@
 # The panorama leak in isolation (November 2026)
 
-**Status (2026-11-26): Stage 0 has run; Stages 1 and 2 are submitted after this page records its figures.** This
+**Status (2026-11-29): Stages 0–2 have run; the rule reads "not shown" for the leak and "unresolved, upper
+bound +0.0094" for the inflation** ([Results](#results)). This
 page is the design and the pre-registered rule for the remaining item of
 [#3](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/3). It went in with the code
 (`analysis/split_leak.py`, its job files and tests) before any job ran. Stage 0's three planning figures are below
 ([Stage 0 figures](#stage-0-figures)), committed before any Stage 1 job starts. Jon decided J1–J3 on 2026-11-26
-([Decisions](#decisions-jon-2026-11-26)). Results, with sha256s, job ids and the commit, come in a later PR.
+([Decisions](#decisions-jon-2026-11-26)). Results, with sha256s, job ids and the commit, are below.
 
 ## Question
 
@@ -235,7 +236,54 @@ Reading, fixed before Stage 1:
 
 ## Results
 
-Run held, no result exists.
+Stage 1 (seed 42) and Stage 2 (seeds 43, 44) ran 2026-11-26 to 11-27 at commit `ee2f046`, clean tree: L-arm arrays
+`43571338` (5 runs) and `43571340` (10 runs), report jobs `43571339` and `43571341`, keep jobs `43571342` and
+`43571343`, all exit 0. The report reads all three seeds in both arms, so neither label is provisional. Generated
+outputs: [`split-leak-2026-11/tables.md`](split-leak-2026-11/tables.md),
+[`seeds.md`](split-leak-2026-11/seeds.md), [`slices.md`](split-leak-2026-11/slices.md) and
+[`results.json`](split-leak-2026-11/results.json); none names a deployment (checked against the live city list on
+2026-11-29).
+
+### The pre-registered reading
+
+- **Exposure contrast: "not shown"** (95% interval [−0.0209, +0.0209]). Exposed minus unexposed error at 0.5 is
+  +0.0007, t [−0.0265, +0.0280]; mean true-class probability +0.0026 [−0.0174, +0.0235]. A test row whose panorama
+  or 3 m neighbour sat in the leaky train split was no easier for the model than one whose companions did not.
+- **Inflation: "unresolved, upper bound +0.0094"** (descriptive: runs from different dates and environments).
+  Pooled AUC(L on its test) − AUC(G on its test) = +0.0031, bootstrap [−0.0024, +0.0094], Welch
+  [−0.0025, +0.0088]. As fixed in advance (J3), a null inside the ±0.006 band reads "unresolved", not "no material
+  inflation".
+
+| Type | inflation, test | inflation, val | Δ on the multi-member part × its share of test |
+|---|---:|---:|---:|
+| CurbRamp | +0.0008 [−0.0055, +0.0076] | −0.0035 | +0.0026 |
+| NoCurbRamp | −0.0021 [−0.0124, +0.0092] | +0.0054 | −0.0039 |
+| Obstacle | +0.0094 [−0.0015, +0.0204] | +0.0062 | +0.0065 |
+| SurfaceProblem | +0.0033 [−0.0128, +0.0195] | +0.0017 | +0.0041 |
+| Crosswalk | +0.0042 [−0.0087, +0.0211] | +0.0019 | +0.0033 |
+| pooled (macro) | +0.0031 [−0.0024, +0.0094] | +0.0023 | |
+
+### Reading
+
+- **The leak is small if it exists.** The measured inflation is +0.003 pooled with an upper bound of +0.009, against a
+  memorisation bound of +0.023 (Stage 0). Whatever the file-level split did to round 3's crops, it was well short of
+  full memorisation of scattered companions, and no single type's interval excludes zero (Obstacle comes closest,
+  +0.009 [−0.002, +0.020]).
+- **Generalisation was not hurt.** On identical `test_heldout` rows the label-level models score +0.0067
+  [−0.0054, +0.0182] against the grouped ones, and on identical singleton test rows +0.0001 [−0.0056, +0.0051].
+  The gap of gaps is −0.0036 [−0.0166, +0.0118].
+- **What did matter: the companion's class** (descriptive, not randomised). Against the same unexposed rows, a test
+  row with a same-class train companion has 0.039 lower error [−0.060, −0.019], and one whose train companions are
+  all of the opposite class has 0.309 higher error [+0.253, +0.366]. Which class a companion has is not randomised
+  by the permutation, and rows with an opposite-class neighbour are likely harder or contested to begin with, so
+  this is not a causal leak estimate. It is consistent with Stage 0's companion column, which was near zero or
+  negative: memorising a neighbour helps only when the neighbour shares the label.
+- **Answer for [#3](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/3):** with round 3's crops,
+  labels and recipe, a file-level split inflated test AUC by at most about 0.01 pooled (95% upper bound), and
+  probably less. The panorama-grouped split stays (it costs nothing and closes the mechanism), but the mechanism
+  itself is small under round 3's conditions. This does not measure the 2025-08 file split, whose crops, labels and
+  tilt correction differ (Limits); and the inflation is descriptive because the grouped arm is round 3's stored
+  runs (J1).
 
 ## Limits
 
@@ -258,12 +306,19 @@ Run held, no result exists.
   (`cross_type_test_share` in `design.json`), which sizes this limit.
 - The minimum detectable difference ignores clustering within merged groups, so the real one is larger.
 
-## Provenance (to be filled by the results PR)
+## Provenance
 
-- Commit of the run, `design.json` (sha256 of every manifest, production split, leaky split and hard-example list;
-  the sha256 of each rawLabels file used, without names; the held-out deployments as a count only), `bound.json`,
-  `results.json`.
-- Job ids (from `split_leak_jobs.txt`) and the sha256 of every predictions file.
+- Commit of every Stage 0–2 job: `ee2f046`, clean tree.
+- `design.json` `2c6202de20fe4de9bca6346b71f59d751c437f36d4240b0eced3c71080a90d0a`, `bound.json`
+  `897bff44eb56cd8914d0d3c5297fee157f16c0034840f32282ed1083ad01410b`, `results.json`
+  `d335021375c88dfa3ba323b0382f6f797b97010a0108d6c80e6107e96b0a6899` (committed beside this page; it also lists
+  the sha256 of every input it read).
+- The 15 L-arm predictions files: sha256 of their sorted per-file `sha256sum` listing
+  `2d88d83b6fa0245d76dabfee7d0e7f4f44967499b9e0ca7a1e97c7d9a9b26e8f`.
+- Job ids: Stage 0 `43570213`; Stage 1 `43571338` (array), report `43571339`, keep `43571342`; Stage 2 `43571340`
+  (array), report `43571341`, keep `43571343`.
+- Durable copy of the small outputs (predictions, training records, logs, report):
+  `/gscratch/makelab/$USER/split-leak-2026-11/` (175 MB).
 
 ## Reproduce
 
