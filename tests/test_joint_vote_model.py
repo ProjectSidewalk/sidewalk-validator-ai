@@ -108,6 +108,32 @@ def test_unvoted_label_keeps_its_prior_and_labeler_arm_runs():
     assert g["converged"] and np.isfinite(g["q"]).all()
 
 
+def test_unconverged_fit_warns():
+    d = jv.synthetic(n_labels=800, n_validators=30, seed=7)
+    with pytest.warns(RuntimeWarning, match="not converged"):
+        f = _fit(d, 3, max_iter=2)
+    assert not f["converged"] and f["iters"] == 2
+
+
+def test_converged_fit_does_not_warn():
+    import warnings
+    d = jv.synthetic(n_labels=800, n_validators=30, seed=7)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert _fit(d, 3)["converged"]
+
+
+def test_labeler_arm_with_no_labeler_is_the_votes_arm():
+    """Every label's labeler left out (an expert, say) with ``n_labelers`` 0: the labels keep their deployment
+    priors instead of indexing an empty array."""
+    d = jv.synthetic(n_labels=600, n_validators=20, seed=6)
+    f = _fit(d, 5)
+    g = _fit(d, 5, labeler=np.full(d["n_labels"], -1), n_labelers=0)
+    assert np.array_equal(f["q"], g["q"])
+    with pytest.raises(ValueError, match="n_labelers is 0"):
+        _fit(d, 5, labeler=np.zeros(d["n_labels"], int), n_labelers=0)
+
+
 def test_deterministic():
     d = jv.synthetic(n_labels=800, n_validators=30, seed=7)
     assert np.array_equal(_fit(d, 3)["q"], _fit(d, 3)["q"])

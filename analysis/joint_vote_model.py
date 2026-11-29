@@ -73,6 +73,7 @@ import os
 import platform
 import re
 import sys
+import warnings
 from datetime import datetime, timezone
 
 import numpy as np
@@ -124,7 +125,7 @@ def _logit(x):
 
 def fit_ds(label, validator, agree, n_labels, n_validators, group, n_groups, kappa,
            deploy_strength=DEPLOY_PRIOR_STRENGTH, labeler=None, n_labelers=0, labeler_strength=LABELER_PRIOR_STRENGTH,
-           max_iter=1000, tol=1e-7):
+           max_iter=5000, tol=1e-7):
     """Fit the asymmetric Dawid-Skene model by EM; returns a dict of arrays and population rates.
 
     ``label``, ``validator`` and ``agree`` are one entry per vote (``agree`` 1 for Agree, 0 for Disagree); ``group``
@@ -133,6 +134,12 @@ def fit_ds(label, validator, agree, n_labels, n_validators, group, n_groups, kap
 
     Returned: ``q`` (posterior P(correct) per label), ``prior`` (per label), ``s`` / ``p`` (per validator),
     ``n_votes`` (per validator), ``mu_s`` / ``mu_p``, ``pi`` (per group), ``iters``, ``converged``.
+
+    A fit that reaches ``max_iter`` before every posterior moves less than ``tol`` emits a ``RuntimeWarning`` and
+    returns ``converged`` False. The default cap was 1,000 for the committed 2026-11 run, where 19 of 90 fits reached
+    it; the slowest of them needed 3,279 iterations to converge (the doc's "Convergence"), so the cap is now 5,000.
+    With ``labeler`` given and ``n_labelers`` 0 (no label has a labeler parameter) every label keeps its deployment
+    prior, as in arm ``votes``.
 
     >>> f = fit_ds(np.array([0, 0, 1]), np.array([0, 1, 0]), np.array([1, 1, 0]), 2, 2, np.array([0, 0]), 1, 10)
     >>> bool(f["q"][0] > 0.5 > f["q"][1]), f["converged"]
@@ -155,6 +162,9 @@ def fit_ds(label, validator, agree, n_labels, n_validators, group, n_groups, kap
     if use_labeler:
         labeler = np.asarray(labeler, int)
         has_l = labeler >= 0
+        if n_labelers == 0 and has_l.any():
+            raise ValueError("labeler codes given but n_labelers is 0")
+        use_labeler = n_labelers > 0
     converged, it = False, 0
     for it in range(1, max_iter + 1):
         qv = q[label]
@@ -186,6 +196,9 @@ def fit_ds(label, validator, agree, n_labels, n_validators, group, n_groups, kap
         if delta < tol:
             converged = True
             break
+    if not converged:
+        warnings.warn(f"EM stopped at max_iter={max_iter} (kappa {kappa:g}) with the largest posterior change "
+                      f"{delta:.2g} >= tol {tol:g}; the fit is not converged", RuntimeWarning, stacklevel=2)
     if mu_s + mu_p <= 1:
         raise ValueError(f"label-switched fit: mu_s {mu_s:.3f} + mu_p {mu_p:.3f} <= 1")
     return {"q": q, "prior": prior, "s": s, "p": p, "n_votes": np.bincount(validator, minlength=n_validators),
