@@ -64,10 +64,13 @@ if [ "$1" = -u ] && [ "$2" = fine_tune_classifier.py ]; then
   out=$(echo "$*" | sed -E 's/.*--output-dir ([^ ]+).*/\1/')
   res=$(echo "$*" | sed -E 's/.*--input-res ([^ ]+).*/\1/')
   [ -z "${WRONG_RES:-}" ] || res="$WRONG_RES"
+  edge=$(( res * 256 / 224 )); [ "$res" = 518 ] && edge=592   # backbones.input_sizes, rounded
+  [ -z "${WRONG_EDGE:-}" ] || edge="$WRONG_EDGE"
   mkdir -p "$out/checkpoint-10" "$out/checkpoint-20"
   for c in 10 20; do
     for f in model.safetensors config.json trainer_state.json; do echo "$f" > "$out/checkpoint-$c/$f"; done
-    echo "{\"crop_size\": {\"height\": $res, \"width\": $res}}" > "$out/checkpoint-$c/preprocessor_config.json"
+    echo "{\"crop_size\": {\"height\": $res, \"width\": $res}, \"size\": {\"shortest_edge\": $edge}}" \
+      > "$out/checkpoint-$c/preprocessor_config.json"
   done
   [ -z "${DROP:-}" ] || rm "$out/checkpoint-20/$DROP"
   echo '{}' > "$out/training_run.json"; echo '{}' > "$out/run_key.json"
@@ -153,6 +156,21 @@ def test_a_processor_at_the_wrong_size_is_never_scored(job):
     run = tmp / "runs" / "Obstacle" / "res-r448"
     assert len(list(run.glob("checkpoint-*"))) == 2
     assert not (tmp / "keep" / "Obstacle" / "runs" / "res-r448" / "done").exists()
+
+
+def test_a_processor_with_the_wrong_resize_is_never_scored(job):
+    """Neon review: the right crop after the wrong resize changes the field of view, so the shortest edge is checked
+    against backbones.input_sizes too, before evaluate.py."""
+    call, tmp = job
+    r = call("Obstacle", "448", "42", "res-r448", WRONG_EDGE="448")
+    assert r.returncode != 0 and "does not crop 448" in r.stderr and "shortest_edge 448" in r.stderr
+    assert not [ln for ln in calls(tmp) if "evaluate.py" in ln]
+    assert len(list((tmp / "runs" / "Obstacle" / "res-r448").glob("checkpoint-*"))) == 2
+
+
+def test_the_fake_processor_sizes_are_the_registry_s():
+    import backbones as bb
+    assert [bb.input_sizes(bb.DEFAULT, r)[0] for r in (224, 448, 518)] == [224 * 256 // 224, 448 * 256 // 224, 592]
 
 
 def test_a_failed_copy_leaves_every_checkpoint(job):

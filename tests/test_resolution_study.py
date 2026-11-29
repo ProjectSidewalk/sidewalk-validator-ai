@@ -278,7 +278,7 @@ def write_run(keep, lt, tag, split_sha, seed, res, pred, saved_res=None, **edits
     (d / "trainer_state.json").write_text(json.dumps({"max_steps": 600, "log_history": []}))
     (d / "gpu.txt").write_text("NVIDIA L40S, 46068 MiB\n")
     sr = res if saved_res is None else saved_res   # the scoring checkpoint's processor, as the job copies it
-    (d / "preprocessor_config.json").write_text(json.dumps({"crop_size": {"height": sr, "width": sr}}))
+    (d / "preprocessor_config.json").write_text(json.dumps(preprocess_spec("dinov2-large", sr)))
     return d
 
 
@@ -337,12 +337,43 @@ def test_consistency_flags_size_hash_and_recipe(synthetic):
         assert len(got) == 1 and got[0].startswith(reason), (reason, got)
     # PR #133 review S2: the processor that scored the run is checked, and its absence is a missing record
     proc = run_dir / "preprocessor_config.json"
-    proc.write_text(json.dumps({"crop_size": {"height": 224, "width": 224}}))
+    good = proc.read_text()
+    proc.write_text(json.dumps({**json.loads(good), "crop_size": {"height": 224, "width": 224}}))
     got = rs.consistency(run_dir, "res-r448-s44", rs.parse_tag("res-r448-s44"), s["CurbRamp"])
     assert got == ["the saved processor that scored the run crops 224x224, not 448"]
+    # Neon review: the resize is checked too (a wrong shortest edge changes the field of view at the same crop)
+    proc.write_text(json.dumps({**json.loads(good), "size": {"shortest_edge": 448}}))
+    got = rs.consistency(run_dir, "res-r448-s44", rs.parse_tag("res-r448-s44"), s["CurbRamp"])
+    assert got == ["the saved processor that scored the run resizes to shortest edge 448, not 512"]
+    proc.write_text(json.dumps({"crop_size": {"height": 448, "width": 448}}))
+    got = rs.consistency(run_dir, "res-r448-s44", rs.parse_tag("res-r448-s44"), s["CurbRamp"])
+    assert got == ["the saved processor that scored the run resizes to shortest edge None, not 512"]
+    proc.write_text(good)
+    assert rs.consistency(run_dir, "res-r448-s44", rs.parse_tag("res-r448-s44"), s["CurbRamp"]) == []
     proc.unlink()
     assert rs.consistency(run_dir, "res-r448-s44", rs.parse_tag("res-r448-s44"),
                           s["CurbRamp"]) == ["missing preprocessor_config.json"]
+
+
+def test_the_committed_runs_processors_pass_the_resize_check(tmp_path):
+    """The shortest-edge check came after the run (Neon review), so it must not uncount a committed run. Each run's
+    saved processor is pinned by hash in provenance.json; both hashes are rebuilt here from files in the repo (the
+    hub's processor at 224, ``preprocess_spec`` as transformers saves it at 448) and pass ``consistency``'s reading."""
+    import backbones as bb
+    prov = json.load(open(os.path.join(REPO, "docs", "resolution-2026-11", "provenance.json")))
+    by_res = {}
+    for k, h in prov["files_read"].items():
+        if k.endswith("/preprocessor_config.json"):
+            by_res.setdefault(rs.parse_tag(k.split("/")[-2])["res"], set()).add(h)
+    hub = os.path.join(REPO, "tests", "fixtures", "backbones", "dinov2_large_preprocessor_config.json")
+    saved_448 = json.dumps({**bb.preprocess_spec(bb.DEFAULT, 448), "image_processor_type": "BitImageProcessor"},
+                           indent=2, sort_keys=True) + "\n"
+    files = {224: open(hub).read(), 448: saved_448}
+    assert by_res == {res: {hashlib.sha256(t.encode()).hexdigest()} for res, t in files.items()}
+    for res, text in files.items():
+        proc = json.loads(text)
+        assert proc["crop_size"] == {"height": res, "width": res}
+        assert proc["size"]["shortest_edge"] == bb.input_sizes(bb.DEFAULT, res)[0]
 
 
 def test_a_checkpointed_run_counts_only_with_allow_gc(synthetic):

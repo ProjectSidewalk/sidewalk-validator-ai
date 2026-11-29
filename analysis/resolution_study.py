@@ -140,7 +140,8 @@ def parse_tag(tag, prefix=PREFIX):
 def consistency(run_dir, tag, parsed, split_sha, epochs=RECIPE["epochs"]):
     """Reasons a run cannot be counted (empty when it can): files missing; ``run_key.json``'s split hash is not the
     pinned one; the recorded seed, input size (run key, record, the processor the record describes, and the saved
-    ``preprocessor_config.json`` of the checkpoint that scored the run), backbone, learning rate, epochs, best metric,
+    ``preprocessor_config.json`` of the checkpoint that scored the run: its crop and its shortest-edge resize,
+    ``backbones.input_sizes``), backbone, learning rate, epochs, best metric,
     target, per-device batch or gradient checkpointing differ from the tag and the round-3 recipe; the study env's
     package versions differ; random weights; loss not divided by the accumulation steps."""
     missing = [n.format(tag=tag) for n in KEEP_FILES if not os.path.isfile(os.path.join(run_dir, n.format(tag=tag)))]
@@ -148,7 +149,8 @@ def consistency(run_dir, tag, parsed, split_sha, epochs=RECIPE["epochs"]):
         return [f"missing {', '.join(missing)}"]
     key = bc._read_json(os.path.join(run_dir, "run_key.json"))
     run = bc._read_json(os.path.join(run_dir, "training_run.json"))
-    saved = (bc._read_json(os.path.join(run_dir, "preprocessor_config.json")) or {}).get("crop_size") or {}
+    proc = bc._read_json(os.path.join(run_dir, "preprocessor_config.json")) or {}
+    saved = proc.get("crop_size") or {}
     why = []
     if key.get("split_sha256") != split_sha:
         why.append(f"split_sha256 {str(key.get('split_sha256'))[:12]} is not the pinned {str(split_sha)[:12]}")
@@ -164,6 +166,10 @@ def consistency(run_dir, tag, parsed, split_sha, epochs=RECIPE["epochs"]):
         why.append(f"recorded preprocessing crops {crop}, not {res}")
     if not (saved.get("height") == res == saved.get("width")):
         why.append(f"the saved processor that scored the run crops {saved.get('height')}x{saved.get('width')}, not {res}")
+    # the resize too, so the field of view is the study's (PR #133, Neon review): 256 / 512 / 592 for 224 / 448 / 518
+    edge, want_edge = (proc.get("size") or {}).get("shortest_edge"), bb.input_sizes(bb.DEFAULT, res)[0]
+    if edge != want_edge:
+        why.append(f"the saved processor that scored the run resizes to shortest edge {edge}, not {want_edge}")
     if backbone.get("key") != bb.DEFAULT:
         why.append(f"backbone {backbone.get('key')} is not {bb.DEFAULT}")
     lr = run.get("learning_rate")

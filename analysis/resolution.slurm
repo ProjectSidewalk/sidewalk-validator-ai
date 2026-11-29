@@ -108,11 +108,15 @@ run_one() {
         || { echo "no best checkpoint in $RUN" >&2; return 1; }
     [ -n "$BEST" ] && [ -d "$BEST" ] || { echo "no best checkpoint in $RUN" >&2; return 1; }
     # The processor evaluate.py will score with (and export_onnx.py and serving read): checked before scoring, and
-    # kept beside the records so the report checks it too (PR #133 review S2).
+    # kept beside the records so the report checks it too (PR #133 review S2). Its crop and its shortest-edge resize
+    # (backbones.input_sizes: 256 / 512 / 592), so the field of view is the study's too (Neon review).
     "$PY" - "$BEST/preprocessor_config.json" "$RES" <<'PYRES' || { echo "saved processor does not crop $RES" >&2; return 1; }
 import json, sys
-c = json.load(open(sys.argv[1]))["crop_size"]
-sys.exit(0 if c.get("height") == int(sys.argv[2]) == c.get("width") else f"crop_size {c}")
+import backbones as bb
+p, res = json.load(open(sys.argv[1])), int(sys.argv[2])
+c, edge, want = p.get("crop_size") or {}, (p.get("size") or {}).get("shortest_edge"), bb.input_sizes(bb.DEFAULT, res)[0]
+sys.exit(0 if c.get("height") == res == c.get("width") and edge == want
+         else f"crop_size {c}, shortest_edge {edge} (want {res}x{res}, {want})")
 PYRES
     cp "$BEST/preprocessor_config.json" "$K/preprocessor_config.json" || return 1
     "$PY" -u evaluate.py --label_type "$LT" --data-dir "$DATA" --checkpoint "$BEST" --tag "$TAG" \
