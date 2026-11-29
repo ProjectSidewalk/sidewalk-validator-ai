@@ -15,7 +15,10 @@ This study keeps every crop exactly as it is and changes only **how many pixels 
 
 ## Status
 
-**Pre-registered, amended 2026-11-27 before any result; no GPU result exists.** This document, the rule, the power table
+**Main stage run 2026-11-27 to 11-29; decided by the rule: 448 px NO WIN, keep 224 px.** See [Result](#result-2026-11-29).
+The text below the result is the registration as it stood before any run, unchanged.
+
+**Registration (2026-11-27):** pre-registered, amended before any result. This document, the rule, the power table
 ([`resolution-2026-11/power.md`](resolution-2026-11/power.md)) and the laptop latency measurement
 ([`resolution-2026-11/latency_laptop_cpu.json`](resolution-2026-11/latency_laptop_cpu.json)) were committed before
 any job was submitted. Nothing has run on klone. What exists:
@@ -30,6 +33,50 @@ any job was submitted. Nothing has run on klone. What exists:
   [`analysis/resolution.slurm`](../analysis/resolution.slurm), and the pins in
   [`analysis/resolution_inputs.json`](../analysis/resolution_inputs.json).
 - Tests: `tests/test_input_resolution.py`, `tests/test_resolution_study.py`, `tests/test_resolution_slurm.py`.
+
+## Result (2026-11-29)
+
+All 50 main-stage runs (5 types × {224, 448} × seeds 42–46, klone array 43577377) finished and every one passed
+`consistency`, so all count. Report: klone job 43613558 at `9daf84d`, outputs in
+[`resolution-2026-11/`](resolution-2026-11/) ([`decision.md`](resolution-2026-11/decision.md),
+[`runs.md`](resolution-2026-11/runs.md), [`slices.md`](resolution-2026-11/slices.md),
+[`cost.md`](resolution-2026-11/cost.md), [`gate.md`](resolution-2026-11/gate.md), [`env.md`](resolution-2026-11/env.md)).
+
+**448 px: NO WIN (0 of 3 target types win; 2 needed). Keep 224 px.**
+
+| type | role | D within-city held-out [95%] | seeds above the 224 mean | Δ test AUC [95%] | verdict |
+|---|---|---|---|---|---|
+| Obstacle | target | +0.008 [−0.013, +0.030] | 3 of 5 | +0.004 [−0.002, +0.010] | NO GAIN |
+| SurfaceProblem | target | −0.036 [−0.072, +0.000] | 1 of 5 | +0.007 [+0.000, +0.013] | NO GAIN |
+| NoCurbRamp | target | −0.004 [−0.021, +0.013] | 3 of 5 | +0.002 [−0.003, +0.006] | NO GAIN |
+| CurbRamp | guard | +0.037 [+0.009, +0.065] | 5 of 5 | +0.002 [−0.003, +0.008] | pass |
+| Crosswalk | texture guard | −0.001 [−0.016, +0.015] | 3 of 5 | +0.001 [−0.008, +0.009] | descriptive |
+
+No texture slice falls at 99%, and all six slice × split checks were evaluable.
+
+Reading (descriptive, not part of the rule):
+
+- **The texture hypothesis did not hold.** The slices it was built on did not improve: brick/cobblestone held-out
+  D = −0.080 [99%: −0.179, +0.019], and SurfaceProblem as a whole leans the wrong way on held-out (1 of 5 seeds
+  above the 224 mean), while its in-distribution test AUC rose slightly (+0.007). That pattern, better on the
+  training cities and worse on new ones, is consistent with a larger input fitting city-specific texture, though
+  this study cannot tell that apart from noise.
+- **CurbRamp, the guard, gained**: +0.037 within-city held-out, all five seeds above the 224 mean, interval clear of
+  zero. It is not a target and the rule does not act on it. On a WIN it would have been adopted with the rest; on
+  NO WIN it is a lead, not a decision. Its missing-tactile-warning slice leans the same way (held-out +0.026,
+  99% interval crossing zero).
+- **Cost.** 448 trains at about 4× the 224 step time on the same GPU (Obstacle on A40: 6.0 vs 1.4 s/step) and
+  serves at 3.8× on an A40 (66.7 vs 17.7 ms per crop at batch 16).
+- **Power caveat.** As registered, five seeds detect only large effects (+0.05 on every target: 0.86; +0.03: 0.39),
+  so this null means "no large gain at 448", not "no gain".
+- **Environment.** The in-env 224 rerun tracks round 3 within about ±0.01 on test; on held-out one seed differs
+  more (Obstacle seed 44: −0.024; NoCurbRamp seed 42: +0.025), within the seed spread the rule's interval carries.
+
+**J3 (the 518 arm): recommendation, not submitted.** 518 costs 245–423 GPU-hours. It would test only the
+position-table argument (point 3 of [Why now](#why-now)) on top of a 448 arm that showed no gain on any target, so
+the chance it wins is low. The open lead is CurbRamp alone at 448. Its five 448 runs already exist, so more runs would
+not settle it: it was a guard, not a hypothesis, and these held-out deployments have been read by five studies
+(threat 5), so confirming it needs a fresh held-out set (round 4). Both that and 518 are Jon's call.
 
 ## Amendments (2026-11-27, before any result)
 
