@@ -16,6 +16,8 @@ import publish_to_hf as pub
 from calibration import calibrate as cal
 
 T = "CurbRamp"
+HUB_PROCESSOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "backbones",
+                             "dinov2_large_preprocessor_config.json")
 # (city, label_id, class, split, capture date); label_id 7 repeats across cities on purpose
 ROWS = [("teaneck", 7, "correct", "train", "2019-08"), ("teaneck", 8, "incorrect", "train", "2020-05"),
         ("chicago", 7, "correct", "train", "2021-06"), ("chicago", 9, "incorrect", "train", "2018-07"),
@@ -74,7 +76,8 @@ def make_root(tmp_path, label_type=T, rows=ROWS, max_steps=2, epochs=2, pano_sou
         (ck / "model.safetensors").write_bytes(f"weights-{step}".encode())
         (ck / "config.json").write_text(json.dumps({"architectures": ["Dinov2ForImageClassification"], "model_type": "dinov2",
                                                     "id2label": {"0": "correct", "1": "incorrect"}}))
-        (ck / "preprocessor_config.json").write_text(json.dumps({"image_processor_type": "BitImageProcessor"}))
+        # the hub's own processor file, as a 224 px run saves it (check_backbone reads its sizes)
+        shutil.copy(HUB_PROCESSOR, ck / "preprocessor_config.json")
         for junk in ("optimizer.pt", "scheduler.pt", "rng_state.pth", "training_args.bin", "scaler.pt"):
             (ck / junk).write_bytes(b"training residue")
         (ck / "trainer_state.json").write_text(json.dumps({
@@ -2216,6 +2219,47 @@ def test_check_backbone_refuses_a_comparison_run(tmp_path, record, match):
     with pytest.raises(pub.PublishError, match=match):
         pub.stage(root, T)
     assert not os.path.exists(os.path.join(root, T, "publish"))
+
+
+@pytest.mark.parametrize("edit, match", [
+    ({"crop_size": {"height": 448, "width": 448}, "size": {"shortest_edge": 512}}, "crop 448x448, shortest edge 512"),
+    ({"crop_size": {"height": 224, "width": 224}, "size": {"shortest_edge": 512}}, "shortest edge 512"),
+    ({"crop_size": {"height": 224, "width": 448}}, "crop 224x448"),
+    ({"crop_size": None}, "crop NonexNone"),
+    ({"size": None}, "shortest edge None"),
+])
+def test_check_backbone_refuses_a_non_224_processor_without_a_record(tmp_path, edit, match):
+    """PR #133 (Neon review): DINOv2-L's config.json is the same at every training size, so a 448 px checkpoint
+    with no training_run.json is caught by the processor it saved."""
+    root, *_ = make_root(tmp_path)
+    os.remove(os.path.join(root, T, "dinov2", "training_run.json"))
+    _edit_json(tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json", **edit)
+    with pytest.raises(pub.PublishError, match=re.escape(match)):
+        pub.check_backbone(root, T)
+    with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
+        pub.stage(root, T)
+
+
+def test_check_backbone_needs_the_processor_and_derives_its_sizes(tmp_path):
+    import backbones
+    from fine_tune_classifier import DEFAULT_INPUT_RES
+    # the sizes come from the registry, and they are the hub's (the fixture is the hub's own file)
+    hub = json.load(open(HUB_PROCESSOR))
+    assert backbones.input_sizes(backbones.DEFAULT, DEFAULT_INPUT_RES) == (
+        hub["size"]["shortest_edge"], hub["crop_size"]["height"]) == (256, 224)
+    # a 448 px run's processor, as fine_tune_classifier builds it, is refused
+    root, *_ = make_root(tmp_path)
+    p = tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json"
+    p.write_text(json.dumps(backbones.preprocess_spec(backbones.DEFAULT, 448)))
+    with pytest.raises(pub.PublishError, match="crop 448x448, shortest edge 512"):
+        pub.check_backbone(root, T)
+    # the 224 spec (the same transform, other keys) passes
+    p.write_text(json.dumps(backbones.preprocess_spec(backbones.DEFAULT, DEFAULT_INPUT_RES)))
+    pub.check_backbone(root, T)
+    # missing, like a missing config.json, is refused
+    p.unlink()
+    with pytest.raises(pub.PublishError, match="preprocessor_config.json: crop NonexNone"):
+        pub.check_backbone(root, T)
 
 
 def test_check_backbone_refuses_a_non_dinov2_checkpoint_without_a_record(tmp_path):

@@ -725,11 +725,13 @@ def check_grouped_split(root, label_type):
 def check_backbone(root, label_type):
     """Raise ``PublishError`` if the model under ``<root>/<label_type>/dinov2/`` is not the round-3 recipe on
     ``facebook/dinov2-large`` (issue #119): ``training_run.json`` records a non-default ``backbone.key`` or
-    ``learning_rate``, or the best checkpoint's ``config.json`` has a ``model_type`` other than ``dinov2``. The run
-    record is optional (older runs have none of these fields); the checkpoint's config is not. The model cards,
-    ``explain.py`` and sidewalk-ai-api assume DINOv2-L at 1e-5 (docs/backbone-2026-11.md)."""
+    ``learning_rate`` or an ``input_res`` other than 224; the best checkpoint's ``config.json`` has a ``model_type``
+    other than ``dinov2``; or its ``preprocessor_config.json`` does not resize and crop as the published recipe
+    (``backbones.input_sizes`` at 224: shortest edge 256, crop 224 x 224). The run record is optional (older runs
+    have none of these fields); the checkpoint's two configs are not. The model cards, ``explain.py`` and
+    sidewalk-ai-api assume DINOv2-L at 1e-5 and 224 px (docs/backbone-2026-11.md, docs/resolution-2026-11.md)."""
     import backbones
-    from fine_tune_classifier import DEFAULT_LEARNING_RATE
+    from fine_tune_classifier import DEFAULT_INPUT_RES, DEFAULT_LEARNING_RATE
     base = os.path.join(root, label_type, "dinov2")
     run = _read_json(os.path.join(base, "training_run.json")) or {}
     key = (run.get("backbone") or {}).get("key", backbones.DEFAULT)
@@ -740,7 +742,6 @@ def check_backbone(root, label_type):
     if lr != DEFAULT_LEARNING_RATE:
         raise PublishError(f"{base}/training_run.json: learning_rate {lr} is not the published recipe's "
                            f"{DEFAULT_LEARNING_RATE} (issue #119)")
-    from fine_tune_classifier import DEFAULT_INPUT_RES
     res = run.get("input_res", DEFAULT_INPUT_RES)
     if res != DEFAULT_INPUT_RES:
         raise PublishError(f"{base}/training_run.json: input_res {res} is a resolution-study run "
@@ -752,6 +753,18 @@ def check_backbone(root, label_type):
     if model_type != "dinov2":
         raise PublishError(f"{best_dir}/config.json: model_type {model_type!r}, not 'dinov2'; only DINOv2 "
                            "checkpoints are published (issue #119)")
+    # DINOv2-L's config.json reads the same at every training size, so the size itself is checked on the processor
+    # the checkpoint saved (which evaluate.py, export_onnx.py and serving read), not only on the optional record
+    # (PR #133, Neon review). Like config.json, the file is required: a missing one fails here.
+    resize_px, crop_px = backbones.input_sizes(backbones.DEFAULT, DEFAULT_INPUT_RES)
+    proc = _read_json(os.path.join(best_dir, "preprocessor_config.json")) or {}
+    crop = proc.get("crop_size") or {}
+    edge = (proc.get("size") or {}).get("shortest_edge")
+    if not (crop.get("height") == crop_px == crop.get("width") and edge == resize_px):
+        raise PublishError(f"{best_dir}/preprocessor_config.json: crop {crop.get('height')}x{crop.get('width')}, "
+                           f"shortest edge {edge}; the published recipe resizes to {resize_px} and crops "
+                           f"{crop_px}x{crop_px} (docs/resolution-2026-11.md), which the cards, explain.py and "
+                           f"serving parity assume")
 
 
 NOT_SERVED = (f"Serving sizes every crop by int({SERVED_CROP_DEPTH_CONSTANT} / depth_m) with the {SERVED_DEPTH_ENCODER}/"
