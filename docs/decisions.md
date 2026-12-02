@@ -3,6 +3,25 @@
 Choices about the training data that are deliberate, not oversights, with the evidence behind each one and
 what would change it. One section per decision, newest first.
 
+## Input size: DINOv2-L stays at 224 px (November 2026)
+
+**Decision.** Validators train and serve at 224 × 224 px (resize to 256, centre-crop 224), as every model since
+2025-08. `fine_tune_classifier.py --input-res` defaults to 224, and `publish_to_hf.check_backbone` refuses any other
+size.
+
+**Why.** The pre-registered resolution study retrained the round-3 recipe at 448 px against an in-env 224 px rerun,
+five seeds per type, and read **NO WIN**: none of the three target types (Obstacle, SurfaceProblem, NoCurbRamp)
+gained at least +0.015 within-city held-out AUC, and SurfaceProblem leaned the wrong way (−0.036 [−0.072, +0.000]).
+The fine-texture slices that motivated it did not improve. 448 also serves at 3.4× the 224 cost on the API's A40
+([`resolution-2026-11.md`](resolution-2026-11.md)). The 518 px arm was not run (Jon, 2026-11-29).
+
+**What would change it.** CurbRamp, a guard and not a target, gained at 448 (+0.037 [+0.009, +0.065], five of five
+seeds). That is a lead for round 4's fresh held-out deployments only, judged on gated volume at fixed precision
+beside within-city AUC, with the serving cost weighed by Jon.
+
+**Outcome (2026-11-29).** 448 read NO WIN (0 of 3 target types win, 2 needed), so 224 stays
+([`resolution-2026-11.md`](resolution-2026-11.md), Result).
+
 ## Issue #9's data-generation robustness items: where each was resolved (November 2026)
 
 Issue [#9](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/9) collected six gaps in
