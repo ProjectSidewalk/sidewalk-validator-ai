@@ -2044,6 +2044,7 @@ def test_compare_records_the_within_city_test_delta_and_prints_the_upper_ends(tm
     res = cc.compare_type(work, "CurbRamp", seeds=(42, 43, 44, 45, 46), n_boot=50)
     for c in (4000, 8000):                                                    # a planted gain shows within city
         assert res["cells"][c]["test_within"] is not None and res["cells"][c]["test_within"] > 0
+        assert res["cells"][c]["heldout_within"] is not None and res["cells"][c]["heldout_within"] > 0   # R3 input
     cc.main(["compare", "--work", work, "--types", "CurbRamp", "--n-boot", "20", "--out", str(tmp_path / "c.json")])
     out = capsys.readouterr().out
     assert "MDD" not in out and "lower half-width" in out and "within-city Δ test +" in out
@@ -2081,14 +2082,102 @@ def test_submit_drops_trailing_slashes_from_a_hand_set_pano_store(tmp_path):
 
 
 def test_every_set_e_job_file_clears_conda_prefix_before_loading_conda():
-    """Nit 18: 02a956c fixed one file; the six siblings with set -e had the same fatal `module load conda`."""
-    names = sorted(f for f in os.listdir(os.path.join(REPO, "analysis")) if f.endswith(".slurm"))
+    """Nit 18: 02a956c fixed one file; the six siblings with set -e had the same fatal `module load conda`. Every
+    .slurm and .sh file here and under analysis/ that loads conda under set -e either unsets CONDA_PREFIX first or
+    makes the load non-fatal (`|| true`, as round4_submit.sh does)."""
+    paths = sorted(os.path.join(d, f) for d in (REPO, os.path.join(REPO, "analysis")) for f in os.listdir(d)
+                   if f.endswith((".slurm", ".sh")))
     checked = []
-    for name in names:
-        lines = [x.strip() for x in read_launcher(name).splitlines()]
-        if "module load conda" not in lines or not any(x.startswith("set -e") for x in lines):
+    for path in paths:
+        with open(path) as f:
+            lines = [x.strip() for x in f.read().splitlines()]
+        loads = [i for i, x in enumerate(lines) if x.startswith("module load conda")]
+        if not loads or not any(x.startswith("set -e") for x in lines):
             continue
-        assert "unset CONDA_PREFIX" in lines, name
-        assert lines.index("unset CONDA_PREFIX") < lines.index("module load conda"), name
-        checked.append(name)
-    assert len(checked) >= 7, checked
+        for i in loads:
+            assert lines[i].endswith("|| true") or "unset CONDA_PREFIX" in lines[:i], (path, lines[i])
+        checked.append(os.path.basename(path))
+    assert len(checked) >= 8 and "round4_submit.sh" in checked, checked
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Review 2 of #135 (2026-12-02): the held-out sign, the unestimable row, the guards, the unmarked stores
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_within_delta_is_arm_minus_baseline_and_none_without_a_reading():
+    """Should-fix 1: the sign of the held-out within-city Δ (an R3 input) and the None guard."""
+    y = np.array([0, 1] * 10, bool)
+    city = np.array(["a"] * 10 + ["b"] * 10)
+    good = np.tile(np.where(y, 0.9, 0.1), (2, 1))                            # 2 seeds, perfect ranking
+    flat = np.tile(np.where(y, 0.4, 0.6) * np.linspace(1, 1.1, 20), (2, 1))  # wrong way round
+    assert cc._within_delta(y, good, flat, city) > 0 and cc._within_delta(y, flat, good, city) < 0
+    small = np.array(["a"] * 9 + ["b"] * 11)                                   # a has 9 rows; b still qualifies
+    assert cc._within_delta(y, good, flat, small) is not None
+    assert cc._within_delta(y, good, flat, np.array([f"c{i}" for i in range(20)])) is None   # none qualifies
+    assert cc._within_delta(y, good[:0], flat[:0], city) is None               # no seed (nit 7)
+
+
+def test_an_unestimable_row_has_every_cell_with_and_without_the_within_city_column():
+    """Nit 1: with the within-city test column the unestimable row was one cell short."""
+    for tw in (True, False):
+        rec = _readout_record(test_within=tw)
+        rec["types"]["CurbRamp"]["cells"][8000] = {"unestimable": "c8000 has 4 of the 5 registered seeds", "k": 5}
+        if tw:
+            rec["types"]["CurbRamp"]["cells"][8000]["test_within"] = None
+        text = cc.report_tables(rec, set())
+        head = [x for x in text.splitlines() if x.startswith("| type | arm | Δ test")][0]
+        row = [x for x in text.splitlines() if x.startswith("| CurbRamp | c8000 |")][0]
+        assert head.count("|") == row.count("|") and "| unestimable | c8000 has 4" in row
+        if not tw:                                                            # an old record renders as before
+            assert row == "| CurbRamp | c8000 | | | | | | unestimable | c8000 has 4 of the 5 registered seeds | |"
+
+
+def test_shared_store_check_skips_every_unmarked_store_it_searches(r3, tmp_path):
+    """Nit 5: an unmarked own store holding the panorama the shared store lacks passed, then preflight refused it."""
+    root, frame = r3
+    sp = files_of(frame, "SurfaceProblem")
+    shared = mkstore(tmp_path / "shared", sp[1:])
+    own = mkstore(tmp_path / "own", sp[:1], marker=False)
+    rec = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), search_stores=f"{own}:{shared}")
+    assert rec["missing"] == [sp[0]] and rec["unmarked_search_stores"] == ["own"] and rec["search_stores"] == ["shared"]
+    mkstore(tmp_path / "own")                                                 # its marker back: found there
+    assert cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), search_stores=f"{own}:{shared}")[
+        "missing"] == []
+
+
+def test_pano_stores_splits_a_single_path_like_a_string_and_keeps_sequence_members_whole():
+    """Nit 8: the docstring now says so."""
+    import pathlib
+    assert cc.pano_stores(pathlib.Path("/a/run-12:30/store")) == ("/a/run-12", "30/store")
+    assert cc.pano_stores([pathlib.Path("/a/run-12:30/store")]) == ("/a/run-12:30/store",)
+    assert "split on ``:``" in " ".join(cc.pano_stores.__doc__.split())
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("env, word", [
+    ({"RESTAGE": "0", "PANO_STORE": ":"}, "lists no store"),
+    ({"RESTAGE": "0", "PANO_STORE": "./store"}, "must be an absolute path"),
+    ({"RESTAGE": "0", "PANO_STORE": "/a/store:rel"}, "must be an absolute path"),
+    ({"RESTAGE": "0", "PANO_STORE": "/a/store\t/b"}, "',' or a space"),
+    ({"RESTAGE": "0", "PANO_STORE": "/a/store\n/b/store"}, "',' or a space"),
+    ({"DEST": "/gscratch/scrubbed/tester/crop-constant-2026-11/a\tb"}, "',' or a space"),
+    ({"DEST": "/gscratch/scrubbed/tester/crop-constant-2026-11/a\nb"}, "',' or a space"),
+    ({"RAWLABELS": "/x/raw\tlabels"}, "',' or a space"),
+    ({"R3": "/x/round\n3"}, "',' or a space"),
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester/pano\tstage"}, "',' or a space"),
+    ({"SHARED_STORE": "/."}, "file system root"),
+])
+def test_submit_refuses_an_empty_or_relative_pano_store_and_any_whitespace(tmp_path, env, word):
+    """Nit 4: one whitespace pattern (tab and newline too) for every path that goes through sbatch --export, and
+    PANO_STORE refused when it lists no store or a relative one."""
+    r = _dry_run(tmp_path, **env)
+    assert r.returncode == 2 and word in r.stderr and "sbatch" not in r.stdout, (r.returncode, r.stderr)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_refuses_a_shared_store_that_resolves_to_the_root(tmp_path):
+    """Nit 6: the root guard on the resolved path too."""
+    link = tmp_path / "looks-like-a-store"
+    os.symlink("/", link)
+    r = _dry_run(tmp_path, SHARED_STORE=str(link))
+    assert r.returncode == 2 and "resolves to /, the file system root" in r.stderr and "sbatch" not in r.stdout

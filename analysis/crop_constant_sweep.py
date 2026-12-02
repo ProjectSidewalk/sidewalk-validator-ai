@@ -232,7 +232,8 @@ age: the stage job's 24 h ``--time``, the preflight's 2 h, the recrop array's 8 
 
 def pano_stores(value):
     """The store search path: ``--pano-store A:B`` (a colon passes through ``sbatch --export``, a comma does not), a
-    sequence, or None / empty for none.
+    sequence, or None / empty for none. A single ``str`` or path object is split on ``:`` (so a store path cannot
+    contain one); the members of a sequence are kept whole.
 
     >>> pano_stores("/w/store:/s/context-arms"), pano_stores(None), pano_stores(("/a",))
     (('/w/store', '/s/context-arms'), (), ('/a',))
@@ -334,8 +335,8 @@ def shared_store_check(root, types, shared_store, shared_types, search_stores=No
     stage date (:func:`store_stage_date`) plus ``chain_days`` (the chain's worst case through the re-cut,
     :data:`CHAIN_DAYS`) is more than ``max_age_days`` after it was staged, or when a type of ``shared_types`` is not
     in ``types``. ``missing`` lists the panoramas of ``shared_types`` found in none of ``search_stores`` (default: the
-    shared store alone; never the shared store when it has no marker), store-relative and sorted; the launcher refuses
-    when it is not empty. Never writes into the shared store. ``per_type`` counts, for every type, its panoramas and how many the shared store already holds.
+    shared store alone; a store without its marker is not searched, and is listed in ``unmarked_search_stores``),
+    store-relative and sorted; the launcher refuses when it is not empty. Never writes into the shared store. ``per_type`` counts, for every type, its panoramas and how many the shared store already holds.
     """
     today = today or datetime.date.today()
     failures = []
@@ -366,9 +367,10 @@ def shared_store_check(root, types, shared_store, shared_types, search_stores=No
                             f"would be read at {age + chain_days} days, more than {max_age_days} (scrubbed purges "
                             f"after {SCRUBBED_PURGE_DAYS} days, around {purge})")
     search = pano_stores(search_stores) or (shared_store,)
-    if marker is None:                 # an unmarked shared store holds nothing, as in_shared_store already says
-        unmarked = os.path.realpath(shared_store)
-        search = tuple(s for s in search if os.path.realpath(s) != unmarked)
+    # A store without its marker holds nothing (in_shared_store already says so for the shared one, and preflight
+    # refuses an unmarked store): it is not searched, whichever store it is.
+    unmarked = [s for s in search if not os.path.isfile(os.path.join(s, dg.PANO_STORE_MARKER))]
+    search = tuple(s for s in search if s not in unmarked)
     missing = sorted({f for t in shared_types if t in wanted for f in wanted[t]
                       if not any(held(os.path.join(s, f)) for s in search)})
     lost = set(missing)
@@ -380,6 +382,7 @@ def shared_store_check(root, types, shared_store, shared_types, search_stores=No
             "marker": marker, "stage_date": stage_date.isoformat() if stage_date else None, "age_days": age,
             "max_age_days": max_age_days, "chain_days": chain_days, "purge_around": purge, "per_type": per_type,
             "search_stores": [os.path.basename(os.path.normpath(s)) for s in search],
+            "unmarked_search_stores": [os.path.basename(os.path.normpath(s)) for s in unmarked],
             "missing": missing, "passed": not failures, "failures": failures}
 
 
@@ -1097,7 +1100,7 @@ def _slice_rows(part, train, A, B, by, split, arm):
             aa = [roc_auc_score(y, A[s, rows_idx]) for s in range(A.shape[0])]
             row.update(base_auc=float(np.mean(ba)), arm_auc=float(np.mean(aa)),
                        delta=float(np.mean(np.subtract(aa, ba))))
-        if "city" in g:                # of all the slice's rows; a row without a city counts for no deployment
+        if "city" in g:                # of all the slice's rows (analysis/slices.py: of the rows with a city)
             counts = g.city.value_counts()
             row["max_city_share"] = float(counts.iloc[0] / len(g)) if len(counts) else None
         tn = int((train["slice"] == name).sum()) if train is not None else 0
@@ -1272,10 +1275,10 @@ def _score_arm(data, c, t, seeds, k, n_boot, seed, res):
 
 def _within_delta(y, A, B, city):
     """The seed-mean within-city ΔAUC (arm minus baseline, :class:`WithinCityScores`, unweighted rows), or None when
-    a seed has no deployment that qualifies. ``A`` and ``B`` are ``k x n`` score arrays aligned with ``y``."""
+    a seed has no deployment that qualifies, or there is no seed. ``A`` and ``B`` are ``k x n`` score arrays aligned with ``y``."""
     ones = np.ones(len(y))
     w = [WithinCityScores(a, city).auc(y, ones) - WithinCityScores(b, city).auc(y, ones) for a, b in zip(A, B)]
-    return float(np.mean(w)) if np.all(np.isfinite(w)) else None
+    return float(np.mean(w)) if len(w) and np.all(np.isfinite(w)) else None
 
 
 def _lodo(held, y, A, B):
@@ -1369,7 +1372,8 @@ def report_tables(out, public):
             v = ro["verdicts"].get(t, {}).get(str(a), ro["verdicts"].get(t, {}).get(a, ""))
             w = ro["why"].get(t, {}).get(str(a), ro["why"].get(t, {}).get(a, ""))
             if c.get("unestimable"):
-                lines.append(f"| {t} | c{a} | | | | | {'| ' if tw else ''}| unestimable | {c['unestimable']} | |")
+                blanks = 5 + (1 if tw else 0)  # Δ, both intervals, seed Δs, [within test,] held-out within
+                lines.append(f"| {t} | c{a} |" + " |" * blanks + f" unestimable | {c['unestimable']} | |")
                 continue
             lines.append(f"| {t} | c{a} | {_f(c['point'])} | {_ci(c['reg_lo'], c['reg_hi'])} | "
                          f"{_ci(c['hier_lo'], c['hier_hi'])} | {', '.join(_f(d) for d in c['seed_deltas'])} | "

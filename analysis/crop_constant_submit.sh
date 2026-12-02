@@ -1,6 +1,7 @@
 #!/bin/bash
 # Submit the crop-constant sweep (issue #21; docs/crop-constant-2026-11.md) on klone, from the repo root of the clone
-# the run uses ($W/sidewalk-validator-ai), with the conda env active. Stage 1 ran 2026-11-28 to 11-29 (jobs in
+# the run uses (any clone on scrubbed; stage 1's was /gscratch/scrubbed/$USER/sva-crop-constant, and the trainings
+# write their logs to its logs/), with the conda env active. Stage 1 ran 2026-11-28 to 11-29 (jobs in
 # $W/crop_constant_jobs.txt; result: docs/crop-constant-2026-11.md, section 8).
 #
 #   R3=/gscratch/makelab/$USER/sidewalk-validator-ai/retrain-2026-10 analysis/crop_constant_submit.sh
@@ -58,7 +59,7 @@ for V in R3 RAWLABELS; do
     *) echo "refusing: $V=${!V} must be an absolute path (the jobs run in $W)" >&2; exit 2 ;;
   esac
   case "${!V}" in
-    *,*|*" "*) echo "refusing: $V=${!V} contains ',' or a space (sbatch --export would split it)" >&2; exit 2 ;;
+    *,*|*[[:space:]]*) echo "refusing: $V=${!V} contains ',' or a space (or other whitespace; sbatch --export would split it)" >&2; exit 2 ;;
   esac
 done
 # Fail here, not in preflight after the chain is queued: an empty glob hashes to e3b0c442... and fails G0 (2026-11-28).
@@ -76,11 +77,19 @@ strip_slashes() { local p="$1"; while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ];
 DEST=$(strip_slashes "$DEST"); SHARED_STORE=$(strip_slashes "$SHARED_STORE")   # before PANO_STORE is built from them
 if [ -n "$SHARED_STORE" ]; then PANO_STORE="${PANO_STORE:-$DEST:$SHARED_STORE}"; else PANO_STORE="${PANO_STORE:-$DEST}"; fi
 case "$PANO_STORE" in
-  *,*|*" "*) echo "refusing: PANO_STORE=$PANO_STORE contains ',' or a space (sbatch --export would split it)" >&2; exit 2 ;;
+  *,*|*[[:space:]]*) echo "refusing: PANO_STORE=$PANO_STORE contains ',' or a space (or other whitespace; sbatch --export would split it)" >&2; exit 2 ;;
 esac
 # Each entry without trailing slashes, as DEST and SHARED_STORE, so a hand-set PANO_STORE still lists the shared store.
 IFS=: read -ra PANO_PARTS <<< "$PANO_STORE"; PANO_STORE=""
-for P in "${PANO_PARTS[@]}"; do [ -z "$P" ] || PANO_STORE="${PANO_STORE:+$PANO_STORE:}$(strip_slashes "$P")"; done
+for P in ${PANO_PARTS[@]+"${PANO_PARTS[@]}"}; do
+  [ -n "$P" ] || continue
+  case "$P" in
+    /*) ;;
+    *) echo "refusing: PANO_STORE entry $P must be an absolute path (the jobs run in $W)" >&2; exit 2 ;;
+  esac
+  PANO_STORE="${PANO_STORE:+$PANO_STORE:}$(strip_slashes "$P")"
+done
+[ -n "$PANO_STORE" ] || { echo "refusing: PANO_STORE lists no store" >&2; exit 2; }
 STAGE_TIME="${STAGE_TIME:-24:00:00}"; RECROP_TIME="${RECROP_TIME:-8:00:00}"; PARTITION_ARGS="${PARTITION_ARGS:-}"
 # A path with every symlink resolved, without klone's /mmfs1 prefix (/gscratch and /mmfs1/gscratch are one tree), so
 # an alias, a doubled slash or a symlink cannot get past the containment guards below. Missing parts are kept as
@@ -91,7 +100,7 @@ canon() {
 # The stage job's own default destination is the lab's durable store, which cannot take this volume: DEST is always
 # passed, and only inside the working directory.
 case "$DEST" in
-  *..*|*:*|*,*|*" "*) echo "refusing: DEST=$DEST contains '..', ':', ',' or a space" >&2; exit 2 ;;
+  *..*|*:*|*,*|*[[:space:]]*) echo "refusing: DEST=$DEST contains '..', ':', ',' or a space (or other whitespace)" >&2; exit 2 ;;
   "$W"/*) ;;
   *) echo "refusing: DEST=$DEST is outside $W" >&2; exit 2 ;;
 esac
@@ -114,9 +123,10 @@ if [ -n "$SHARED_STORE" ]; then
     *) echo "refusing: SHARED_STORE=$SHARED_STORE must be an absolute path" >&2; exit 2 ;;
   esac
   case "$SHARED_STORE" in
-    *..*|*:*|*,*|*" "*) echo "refusing: SHARED_STORE=$SHARED_STORE contains '..', ':', ',' or a space" >&2; exit 2 ;;
+    *..*|*:*|*,*|*[[:space:]]*) echo "refusing: SHARED_STORE=$SHARED_STORE contains '..', ':', ',' or a space (or other whitespace)" >&2; exit 2 ;;
   esac
   CSHARED=$(canon "$SHARED_STORE")
+  [ "$CSHARED" != / ] || { echo "refusing: SHARED_STORE=$SHARED_STORE resolves to /, the file system root" >&2; exit 2; }
   case "$CDEST/" in
     "$CSHARED"/*) echo "refusing: DEST=$DEST ($CDEST) is the shared store ($CSHARED) or inside it" >&2; exit 2 ;;
   esac
