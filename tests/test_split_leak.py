@@ -408,9 +408,11 @@ def test_the_agree_threshold_needs_the_agree_verdict_and_coverage_is_of_agree_ve
     val_y = ["correct", "correct", "correct", "incorrect"]
     test_pc = [0.9, 0.7, 0.2, 0.1]
     test_y = ["correct", "correct", "incorrect", "incorrect"]
-    ho_pc = [0.95, 0.85, 0.6, 0.4, 0.9, 0.3]
-    ho_y = ["correct"] * 4 + ["incorrect"] * 2
-    split = ["val"] * 4 + ["test"] * 4 + ["test_heldout"] * 6
+    # held out: four correct, three incorrect; the incorrect 0.2 sits under the threshold, so the share of correct
+    # labels Agreed (2 of 4) differs from the share of all rows Agreed (3 of 7)
+    ho_pc = [0.95, 0.85, 0.6, 0.4, 0.9, 0.3, 0.2]
+    ho_y = ["correct"] * 4 + ["incorrect"] * 3
+    split = ["val"] * 4 + ["test"] * 4 + ["test_heldout"] * 7
     rows = pd.DataFrame({"label_uid": [f"alpha-wa:{i}" for i in range(len(split))], "pano_id": [f"p{i}" for i in
                          range(len(split))], "label_class": val_y + test_y + ho_y, "split": split,
                          "group": [f"p{i}" for i in range(len(split))]})
@@ -426,7 +428,7 @@ def test_the_agree_threshold_needs_the_agree_verdict_and_coverage_is_of_agree_ve
         assert r.agree_threshold == pytest.approx(0.8) and r.agree_threshold >= sl.AGREE_FLOOR
         # held-out Agrees (p_correct >= 0.8): 0.95, 0.85 (correct) and 0.9 (incorrect)
         assert r.heldout_agree_precision == pytest.approx(2 / 3)
-        assert r.heldout_agree_recall == pytest.approx(2 / 4)            # of the four correct labels
+        assert r.heldout_agree_recall == pytest.approx(2 / 4)            # of the four correct labels, not 3 / 7
         assert r.heldout_agree_gate_coverage == pytest.approx(3 / 4)     # of the four Agree verdicts (>= 0.5)
     # a val set where no Agree verdict reaches the target: no threshold, every held-out field blank
     td2 = sl.TypeData("B", rows)
@@ -437,6 +439,41 @@ def test_the_agree_threshold_needs_the_agree_verdict_and_coverage_is_of_agree_ve
     assert r["agree_threshold"] is None and r["heldout_agree_precision"] is None
     assert r["heldout_agree_recall"] is None and r["heldout_agree_gate_coverage"] is None
     assert "held-out Agree recall" in sl.seeds_markdown(sec) and "held-out gate coverage" in sl.seeds_markdown(sec)
+
+
+def one_seed(name, val, test, heldout):
+    """A ``TypeData`` with one seed per arm (the same scores in both) from ``(p_correct, label_class)`` lists for
+    val, test and test_heldout."""
+    parts = (("val", val), ("test", test), ("test_heldout", heldout))
+    split = [s for s, rows in parts for _ in rows]
+    y = [c for _, rows in parts for _, c in rows]
+    n = len(split)
+    rows = pd.DataFrame({"label_uid": [f"alpha-wa:{i}" for i in range(n)], "pano_id": [f"p{i}" for i in range(n)],
+                         "label_class": y, "split": split, "group": [f"p{i}" for i in range(n)]})
+    p = 1 - np.array([pc for _, part in parts for pc, _ in part])
+    td = sl.TypeData(name, rows)
+    td.add_l(42, rows["split"], sl.exposure_table(rows.assign(split_group=rows.group)), p)
+    td.add_g(42, p)
+    return td
+
+
+def test_agree_tie_rules():
+    """The floor is inclusive, a recall tie goes to the highest threshold (``evaluate.recall_at_precision``'s rule),
+    and a held-out row at p_correct = p_incorrect = 0.5 is an Agree verdict (``predict_verdicts``' tie rule)."""
+    import evaluate
+    # a score of exactly the floor is an Agree threshold: 0.5 reaches precision 1 at recall 1
+    assert sl.agree_threshold([1, 1, 0], [0.9, 0.5, 0.3], 0.9) == (1.0, sl.AGREE_FLOOR)
+    # 0.6 and 0.9 both reach recall 1 at precision >= 0.92 (12 of 13 at 0.6): the highest wins
+    y, pc = [1] * 12 + [0], [0.9] * 12 + [0.6]
+    assert sl.agree_threshold(y, pc, 0.92) == (1.0, 0.9)
+    assert evaluate.recall_at_precision(y, pc, 0.92)[1] == pytest.approx(0.9)
+    # held out: 0.95 (correct, Agreed), 0.5 (correct, an Agree verdict on the tie, not Agreed), 0.2 (incorrect)
+    td = one_seed("T", val=[(0.9, "correct"), (0.8, "correct"), (0.2, "incorrect")],
+                  test=[(0.9, "correct"), (0.1, "incorrect")],
+                  heldout=[(0.95, "correct"), (0.5, "correct"), (0.2, "incorrect")])
+    for r in sl.secondary(td, "unused", "unused", "stored").itertuples():
+        assert r.agree_threshold == pytest.approx(0.8)
+        assert r.heldout_agree_gate_coverage == pytest.approx(1 / 2)    # of the two Agree verdicts, 0.5 included
 
 
 def test_estimate_point_equals_cmh_over_its_own_strata():
@@ -579,12 +616,36 @@ def test_bound_and_report_on_the_toy_root_blank_thin_strata_and_name_no_deployme
     heldout = [h for h in headings if "test_heldout" in h]
     assert len(heldout) == 2 and all("L seed 42 - G seed 42" in h for h in heldout), heldout
     assert "One seed per arm: label-level (L) seed 42, grouped (G) seed 42." in slices_md
-    names =re.compile("|".join(map(re.escape, CITIES)), re.IGNORECASE)
+    names = re.compile("|".join(map(re.escape, CITIES)), re.IGNORECASE)
     written = sorted(p for p in root["out"].iterdir() if p.is_file())
     assert {p.name for p in written} >= {"design.json", "bound.json", "bound.md", "tables.md", "seeds.md",
                                          "slices.md", "results.json"}
     for p in written:
         assert not names.search(p.read_text()), p.name
+
+
+def test_slices_use_the_first_seed_of_each_arm_on_a_two_seed_run(root):
+    """With two seeds per arm, every slice table (and the held-out deltas) is computed from seed 42 of each arm, the
+    seed its heading names: the section equals the one built from seed 42 alone."""
+    rng = np.random.default_rng(1)
+    for s in (42, 43):
+        make(root, s)
+    sl.check(root["data"], root["runs"], [T], [42, 43], root["raw"], root["out"])
+    prod = read(root["split"])
+    fake_predictions(prod, rng, root["data"] / T / "predictions.csv")
+    fake_predictions(prod, rng, root["data"] / T / "predictions_baseline-s43.csv")
+    for s in (42, 43):
+        fake_predictions(read(sl.leaky_split_path(root["runs"], T, s)), rng,
+                         sl.run_dir(root["runs"], T, "L", s) / "predictions.csv")
+    both, extras = sl.load_study(root["data"], root["runs"], [T], [43, 42], [43, 42], "stored")
+    first, extras1 = sl.load_study(root["data"], root["runs"], [T], [42], [42], "stored")
+    assert not np.array_equal(both[0].l_pred[42], both[0].l_pred[43])       # the seeds differ, so the test bites
+    assert not np.array_equal(both[0].g_pred[42], both[0].g_pred[43])
+    section = sl.slice_section(both[0], extras[T], n_boot=20)
+    assert section == sl.slice_section(first[0], extras1[T], n_boot=20)
+    headings = re.findall(r"^### (.*)$", section, re.MULTILINE)
+    assert headings and all("seed 42" in h and "seed 43" not in h for h in headings), headings
+    assert sl.slices_note(both).startswith("One seed per arm: label-level (L) seed 42, grouped (G) seed 42.")
 
 
 def test_report_refuses_predictions_that_do_not_cover_the_arm(root):
