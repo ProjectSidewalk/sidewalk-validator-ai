@@ -26,6 +26,8 @@ CL_TYPES="${CL_TYPES:-Crosswalk:CurbRamp:NoCurbRamp:Obstacle}"
 WHICH="${WHICH:-cl-drop}"; SEEDS="${SEEDS:-42:43:44}"; CROPS="${CROPS:-r3crops}"
 # Never /tmp (node-local on klone) and never the makelab fileset for the mirror (no room): scrubbed only.
 case "$R4" in /tmp*|/gscratch/makelab*) echo "refusing R4=$R4 (use /gscratch/scrubbed)" >&2; exit 2 ;; esac
+# An inherited CONDA_PREFIX makes Lmod refuse the next line, fatal under set -e (crop_constant_recrop.slurm).
+unset CONDA_PREFIX
 module load conda
 eval "$(conda shell.bash hook)"
 conda activate "$ENV"

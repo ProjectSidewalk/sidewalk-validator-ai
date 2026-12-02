@@ -32,6 +32,8 @@ case "$W/" in /gscratch/scrubbed/*/seg-prior-2026-10/*|/mmfs1/gscratch/scrubbed/
 SEG_REV=4772b6bf101d91f2534c106dc524d906aeb3c68a
 RAWLABELS=${RAWLABELS:-/gscratch/makelab/$USER/sidewalk-validator-ai/rawlabels}
 EXTRA=${EXTRA:-/gscratch/makelab/$USER/pano-extra}
+# An inherited CONDA_PREFIX makes Lmod refuse the next line, fatal under set -e (crop_constant_recrop.slurm).
+unset CONDA_PREFIX
 module load conda
 eval "$(conda shell.bash hook)"
 conda activate /gscratch/makelab/$USER/envs/sidewalk-validator-ai

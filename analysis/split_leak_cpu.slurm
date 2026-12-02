@@ -24,6 +24,8 @@ ENV="${ENV:-/gscratch/makelab/$USER/envs/sidewalk-validator-ai}"
 TYPES="${TYPES:-CurbRamp:NoCurbRamp:Obstacle:SurfaceProblem:Crosswalk}"
 SEEDS="${SEEDS:-42:43:44}"; G_SEEDS="${G_SEEDS:-42:43:44}"; G_SOURCE="${G_SOURCE:-stored}"
 REPORT="$RUNS/report"
+# An inherited CONDA_PREFIX makes Lmod refuse the next line, fatal under set -e (crop_constant_recrop.slurm).
+unset CONDA_PREFIX
 module load conda
 eval "$(conda shell.bash hook)"
 conda activate "$ENV"
