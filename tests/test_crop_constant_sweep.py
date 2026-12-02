@@ -1,6 +1,8 @@
 """Tests for analysis/crop_constant_sweep.py and its two klone launchers (issue #21). CPU only, synthetic data, no
 network: a fake panorama reader and renderer stand in for the store and the torch render, so nothing here needs a
 GPU, torch or the panorama store."""
+import copy
+import datetime
 import doctest
 import json
 import os
@@ -1112,6 +1114,7 @@ def _dry_run(tmp_path, **env):
         make_round3(root, write_stored=False)
     e = {**os.environ, "DRY_RUN": "1", "USER": "tester", "R3": root, "RAWLABELS": root + "/rawlabels",
          "PYTHON": sys.executable, **env}
+    e = {k: v for k, v in e.items() if v is not None}                       # None: leave the variable unset
     return subprocess.run(["bash", "analysis/crop_constant_submit.sh"], cwd=REPO, env=e, capture_output=True,
                           text=True)
 
@@ -1179,3 +1182,585 @@ def test_submit_takes_no_seed_setting_and_tests_a_real_write_first(tmp_path):
     assert "dd if=/dev/zero" in text and "bs=1M count=8" in text
     assert text.index("dd if=/dev/zero") < text.index("sb --chdir")        # before the first submission
     assert 'JOB=$("${SBATCH[@]}" "$@")' in text and 'echo "${SBATCH[*]} $*"' in text   # one argument list
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Decision 3: SurfaceProblem read in place from a store another study staged, only the rest restaged (doc section 7)
+# ---------------------------------------------------------------------------------------------------------------------
+
+def mkstore(path, files=(), marker=True):
+    """A fixture pano store at ``path`` holding the store-relative ``files`` (empty files; the fake reader never
+    decodes them), with its ``.pano-store`` marker unless ``marker`` is False."""
+    os.makedirs(path, exist_ok=True)
+    if marker:
+        with open(os.path.join(path, dg.PANO_STORE_MARKER), "w") as f:
+            f.write("Project Sidewalk pano store; see docs/ops.md#the-store-marker\n")
+    for rel in files:
+        p = os.path.join(path, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+    return str(path)
+
+
+def files_of(frame, t=None):
+    return cc.stage_files(frame if t is None else frame[frame.label_type == t])
+
+
+def snapshot(path):
+    """Every file under ``path`` with its size and modification time: a store that must stay untouched."""
+    out = {}
+    for d, _, fs in os.walk(path):
+        for f in fs:
+            st = os.stat(os.path.join(d, f))
+            out[os.path.relpath(os.path.join(d, f), path)] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def days(n):
+    return datetime.timedelta(days=n)
+
+
+def test_read_from_stores_takes_the_first_store_holding_the_file(tmp_path):
+    a = mkstore(tmp_path / "a", ["pub-a/AA/AA1.jpg", "pub-a/BB/BB2.jpg"])
+    b = mkstore(tmp_path / "b", ["pub-a/BB/BB2.jpg", "pub-a/CC/CC3.jpg"])
+    reader = FakeReader()
+    assert cc.read_from_stores((a, b), "pub-a", "CC3", reader)[2] == b
+    assert cc.read_from_stores((a, b), "pub-a", "BB2", reader)[2] == a         # in both: the first wins
+    assert [s for s, _, _ in reader.calls] == [b, a]
+
+
+def test_read_from_stores_on_a_panorama_in_no_store(tmp_path):
+    a = mkstore(tmp_path / "a", ["pub-a/AA/AA1.jpg"])
+    b = mkstore(tmp_path / "b", ["other/CC/CC3.jpg"])
+    read, info, used = cc.read_from_stores((a, b), "other", "ZZ9", dg.read_store_panorama)
+    assert read == "no_pano" and used == b and info["pano_path"] is None      # the store with the city answers
+    reader = FakeReader()
+    read, _, used = cc.read_from_stores((a, b), "nowhere", "ZZ9", reader)
+    assert read == "no_pano" and used is None and not reader.calls            # no store has the city
+    os.remove(os.path.join(b, dg.PANO_STORE_MARKER))
+    with pytest.raises(dg.PanoStoreUnavailable):                              # a vanished marker is an outage
+        cc.read_from_stores((a, b), "other", "ZZ9", dg.read_store_panorama)
+
+
+def test_one_store_keeps_the_readers_own_rules(tmp_path):
+    a = mkstore(tmp_path / "a", ["pub-a/AA/AA1.jpg"])
+    with pytest.raises(dg.PanoStoreUnavailable):                              # no city directory: fatal, as before
+        cc.read_from_stores((a,), "nowhere", "ZZ9", dg.read_store_panorama)
+
+
+def test_recrop_reads_each_panorama_from_the_first_store_holding_it(r3, tmp_path):
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem") + ["pub-a/AA/AApano1.jpg"])
+    own = mkstore(tmp_path / "own", [f for f in files_of(frame, "CurbRamp")
+                                     if f != "pub-a/AA/AApano1.jpg" and "MISS" not in f])
+    work = str(tmp_path / "w")
+    _, reader = run_recrop(root, frame, work, pano_store=f"{own}:{shared}")
+    assert {s for s, _, _ in reader.calls} == {own, shared}
+    rec = cc.load_recrop(work).merge(frame[["label_uid", "pano_id"]], on="label_uid", validate="one_to_one")
+    by = rec.set_index("label_uid")
+    sp = frame[frame.label_type == "SurfaceProblem"].label_uid
+    assert (by.loc[sp, "read_store"] == shared).all()
+    assert (by.loc[frame[frame.pano_id == "AApano1"].label_uid, "read_store"] == shared).all()
+    assert (by.loc[frame[frame.pano_id == "ABpano2"].label_uid, "read_store"] == own).all()
+    miss = frame[frame.pano_id.str.startswith("MISS")].label_uid
+    assert (by.loc[miss, "status"] == "no_pano").all()                        # in neither store: lost, not fatal
+    assert (by.loc[frame[frame.pano_id == "CCpano5"].label_uid, "status"] == "ok").all()
+    g3 = cc.gate_g3(cc.load_recrop(work))
+    assert set(g3["by_read_store"]) == {own, shared}                          # G3 reported per store read
+
+
+def test_preflight_searches_every_store_and_requires_the_complete_types(r3_400, tmp_path):
+    root, panos = r3_400
+    files = [f"{c}/{p[:2]}/{p}.jpg" for c, p in panos]
+    own = mkstore(tmp_path / "own", files[:150])
+    shared = mkstore(tmp_path / "shared", files[150:])
+    rec = _preflight(root, f"{own}:{shared}", complete_types=("CurbRamp",))
+    assert rec["store"]["passed"] and rec["store"]["missing_panoramas"] == 0
+    assert rec["store"]["read_from"] == {own: 150, shared: 250}
+    os.remove(os.path.join(shared, files[-1]))
+    within = _preflight(root, f"{own}:{shared}")                              # 1 of 400: within G2
+    assert within["store"]["passed"] and within["store"]["missing_files"] == [files[-1]]
+    strict = _preflight(root, f"{own}:{shared}", complete_types=("CurbRamp",))
+    assert not strict["store"]["passed"] and "1 panoramas in no store" in strict["store"]["failures"][0]
+    os.remove(os.path.join(own, dg.PANO_STORE_MARKER))
+    assert not _preflight(root, f"{own}:{shared}")["store"]["passed"]         # every store needs its marker
+
+
+def test_the_preflight_command_writes_the_missing_list(r3_400, tmp_path, monkeypatch):
+    root, panos = r3_400
+    files = [f"{c}/{p[:2]}/{p}.jpg" for c, p in panos]
+    store = mkstore(tmp_path / "s", files[1:])
+    rec = _preflight(root, store, complete_types=("CurbRamp",))
+    monkeypatch.setattr(cc, "preflight", lambda *a, **k: rec)
+    out = str(tmp_path / "preflight.json")
+    with pytest.raises(SystemExit):
+        cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp", "--pano-store", store, "--complete-types", "CurbRamp", "--out", out])
+    with open(str(tmp_path / "preflight_missing.txt")) as f:
+        assert f.read().split() == [files[0]]
+
+
+def test_shared_store_check_lists_what_the_shared_types_lack(r3, tmp_path):
+    root, frame = r3
+    sp = files_of(frame, "SurfaceProblem")
+    shared = mkstore(tmp_path / "shared", sp[1:] + ["pub-a/AA/AApano1.jpg"])
+    rec = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",))
+    assert rec["passed"] and rec["missing"] == [sp[0]] and rec["age_days"] == 0
+    assert rec["per_type"]["CurbRamp"] == {"panoramas": 4, "in_shared_store": 1}
+    assert rec["per_type"]["SurfaceProblem"]["missing_from_search_stores"] == 1
+    assert rec["shared_store"] == "shared" and rec["search_stores"] == ["shared"]   # no absolute path recorded
+    own = mkstore(tmp_path / "own", sp[:1])
+    assert cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",),
+                                 search_stores=f"{own}:{shared}")["missing"] == []
+    assert not cc.shared_store_check(root, ("CurbRamp",), shared, ("SurfaceProblem",))["passed"]
+
+
+def test_shared_store_check_refuses_a_store_without_its_marker(r3, tmp_path):
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"), marker=False)
+    rec = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",))
+    assert not rec["passed"] and "marker" in rec["failures"][0]
+
+
+def test_shared_store_check_refuses_a_store_staged_more_than_20_days_ago(r3, tmp_path):
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"))
+    staged = cc.store_stage_date(shared, files_of(frame))
+    assert cc.MAX_SHARED_STORE_AGE_DAYS == 20
+    day20 = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), today=staged + days(20), chain_days=0)
+    assert day20["passed"] and day20["age_days"] == 20
+    assert day20["purge_around"] == (staged + days(21)).isoformat()
+    day21 = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), today=staged + days(21), chain_days=0)
+    assert not day21["passed"] and "more than 20" in day21["failures"][0]
+
+
+def test_the_stage_date_is_the_copy_time_not_the_sources_modification_time(r3, tmp_path):
+    """rsync -a keeps the lab store's mtimes, so an old mtime must not date a fresh copy: the date is the change
+    time, which nothing can set back."""
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"))
+    old = 1_500_000_000                                                       # 2017
+    for d, _, fs in os.walk(shared):
+        for f in fs:
+            os.utime(os.path.join(d, f), (old, old))
+    assert cc.store_stage_date(shared, files_of(frame)) == datetime.date.today()
+
+
+def test_the_shared_store_check_command_never_writes_into_the_shared_store(r3, tmp_path):
+    root, frame = r3
+    sp = files_of(frame, "SurfaceProblem")
+    shared = mkstore(tmp_path / "shared", sp[1:])
+    before = snapshot(shared)
+    out, miss = str(tmp_path / "w" / "check.json"), str(tmp_path / "w" / "missing.txt")
+    cc.main(["shared-store-check", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--shared-store", shared,
+             "--missing-out", miss, "--out", out])                           # missing allowed: restaged elsewhere
+    with open(miss) as f:
+        assert f.read().split() == [sp[0]]
+    with pytest.raises(SystemExit) as e:
+        cc.main(["shared-store-check", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--shared-store",
+                 shared, "--require-complete"])
+    assert "1 panoramas missing" in str(e.value.code)
+    assert snapshot(shared) == before
+    with open(out) as f:
+        rec = json.load(f)
+    assert rec["missing"] == 1 and rec["missing_sha256"] == cc.sha256_file(miss)
+    assert str(tmp_path) not in json.dumps(rec)                               # no absolute local path recorded
+
+
+def test_stage_list_skips_what_the_shared_store_holds(r3, tmp_path):
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem") + ["pub-a/AA/AApano1.jpg"])
+    out = str(tmp_path / "w" / "stage_files.txt")
+    cc.main(["stage-list", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--out", out,
+             "--exclude-store", str(tmp_path / "w" / "store"), "--skip-store", shared])
+    with open(out) as f:
+        listed = f.read().split()
+    assert listed == [f for f in files_of(frame, "CurbRamp") if f != "pub-a/AA/AApano1.jpg"]
+    with open(str(tmp_path / "w" / "stage_files.json")) as f:
+        rec = json.load(f)
+    assert rec["panoramas"] == 7 and rec["listed"] == 3 and rec["in_shared_store"] == 4 and rec["to_transfer"] == 3
+    assert rec["shared_store"] == "shared"
+    cc.main(["stage-list", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--out", out])
+    with open(out) as f:                                                      # without it: every panorama, as before
+        assert f.read().split() == files_of(frame)
+    with open(str(tmp_path / "w" / "stage_files.json")) as f:
+        assert "listed" not in json.load(f)
+    os.remove(os.path.join(shared, dg.PANO_STORE_MARKER))
+    with pytest.raises(SystemExit):
+        cc.main(["stage-list", "--root", root, "--types", "CurbRamp", "--out", out, "--skip-store", shared])
+
+
+def _shared_fixture(tmp_path, drop_first_sp=False):
+    root = str(tmp_path / "round3")
+    frame = make_round3(root, write_stored=False)
+    sp = files_of(frame, "SurfaceProblem")
+    return mkstore(tmp_path / "shared", (sp[1:] if drop_first_sp else sp) + ["pub-a/AA/AApano1.jpg"])
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_with_a_shared_store_restages_only_the_rest(tmp_path):
+    shared = _shared_fixture(tmp_path)
+    before = snapshot(shared)
+    r = _dry_run(tmp_path, SHARED_STORE=shared + "/")                         # a trailing slash is normalised (S5)
+    assert r.returncode == 0, r.stderr
+    W = "/gscratch/scrubbed/tester/crop-constant-2026-11"
+    lines = r.stdout.splitlines()
+    check = [line for line in lines if "shared-store-check" in line]
+    assert len(check) == 1 and f"--shared-store {shared} " in check[0] and "--shared-types SurfaceProblem" in check[0]
+    assert "--require-complete" in check[0] and f"--search-store {W}/store:{shared} " in check[0]
+    staged = cc.store_stage_date(shared, ()).isoformat()
+    assert f"stage_date={staged}" in lines
+    stage_list = [line for line in lines if " stage-list " in line]
+    assert len(stage_list) == 1 and f"--skip-store {shared}" in stage_list[0]
+    assert f"--exclude-store {W}/store" in stage_list[0]
+    sb = [line for line in lines if line.startswith("sbatch")]
+    stage = [line for line in sb if "ai_labels_stage.slurm" in line]
+    assert len(stage) == 1 and f"DEST={W}/store" in stage[0] and shared not in stage[0]   # never into the shared one
+    for step in ("preflight", "recrop", "gates"):
+        line = [x for x in sb if f"STEP={step}" in x][0]
+        assert f"PANO_STORE={W}/store:{shared}," in line and "COMPLETE_TYPES=SurfaceProblem" in line
+        assert f"SHARED_STORE={shared}," in line and f"SHARED_STAGED={staged}" in line   # the jobs check again
+    assert len([x for x in sb if "confident_learning.slurm" in x]) == 30
+    assert snapshot(shared) == before
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_refuses_a_shared_type_panorama_in_no_store_before_any_pull(tmp_path):
+    """S1: with RESTAGE=1 too, a SurfaceProblem panorama the shared store lacks refuses at submit, not after the
+    CurbRamp pull (the context-arms pull already asked makelab2 for it)."""
+    shared = _shared_fixture(tmp_path, drop_first_sp=True)
+    r = _dry_run(tmp_path, SHARED_STORE=shared)
+    assert r.returncode == 2 and "ERROR: 1 panoramas of SurfaceProblem" in r.stderr
+    assert "sbatch" not in r.stdout and " stage-list " not in r.stdout
+    assert "staged into DEST first" in r.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_refuses_an_unmarked_shared_store(tmp_path):
+    shared = _shared_fixture(tmp_path)
+    os.remove(os.path.join(shared, dg.PANO_STORE_MARKER))
+    r = _dry_run(tmp_path, SHARED_STORE=shared)
+    assert r.returncode == 2 and "shared store check failed" in r.stderr and "sbatch" not in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_without_restage_refuses_a_shared_type_panorama_in_no_store(tmp_path):
+    shared = _shared_fixture(tmp_path, drop_first_sp=True)
+    r = _dry_run(tmp_path, SHARED_STORE=shared, RESTAGE="0")
+    assert r.returncode == 2 and "ERROR: 1 panoramas" in r.stderr and "sbatch" not in r.stdout
+    full = tmp_path / "full"
+    shared = _shared_fixture(full)
+    r = _dry_run(full, SHARED_STORE=shared, RESTAGE="0")
+    assert r.returncode == 0, r.stderr
+    assert "ai_labels_stage.slurm" not in r.stdout and " stage-list " not in r.stdout
+    check = [line for line in r.stdout.splitlines() if "shared-store-check" in line][0]
+    assert "--require-complete" in check
+    assert f"--search-store /gscratch/scrubbed/tester/crop-constant-2026-11/store:{shared}" in check
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("env, word", [
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester/crop-constant-2026-11"}, "inside it"),      # DEST in the shared one
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester/crop-constant-2026-11/store/x"}, "inside DEST"),
+    ({"SHARED_STORE": "relative/store"}, "absolute"),
+    ({"SHARED_STORE": "/a:/b"}, "':'"),
+    ({"SHARED_STORE": "/a,b"}, "','"),
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester/pano-stage/context-arms", "PANO_STORE": "/x/store"}, "does not list"),
+    # S4: aliases that string comparison let through
+    ({"SHARED_STORE": "/mmfs1/gscratch/scrubbed/tester/crop-constant-2026-11/store"}, "inside it"),
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester//crop-constant-2026-11/store"}, "inside it"),
+    ({"DEST": "/gscratch/scrubbed/tester/crop-constant-2026-11/store/",
+      "SHARED_STORE": "/gscratch/scrubbed/tester/crop-constant-2026-11/store/x"}, "inside DEST"),
+])
+def test_submit_refuses_a_shared_store_it_could_write_into_or_would_not_read(tmp_path, env, word):
+    r = _dry_run(tmp_path, **env)
+    assert r.returncode == 2 and word in r.stderr and "sbatch" not in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_resolves_a_symlinked_shared_store_before_the_containment_guard(tmp_path):
+    """S4: a shared store reached through a symlink that points at the working directory (so DEST lies inside it)
+    passes every string comparison; resolved, it is refused."""
+    link = tmp_path / "looks-elsewhere"
+    os.symlink("/gscratch/scrubbed/tester/crop-constant-2026-11", link)
+    r = _dry_run(tmp_path, SHARED_STORE=str(link))
+    assert r.returncode == 2 and "is the shared store" in r.stderr and "sbatch" not in r.stdout
+    link2 = tmp_path / "into-dest"
+    os.symlink("/gscratch/scrubbed/tester/crop-constant-2026-11/store/sub", link2)
+    r = _dry_run(tmp_path, SHARED_STORE=str(link2))
+    assert r.returncode == 2 and "inside DEST" in r.stderr and "sbatch" not in r.stdout
+
+
+def test_the_submit_script_runs_the_full_shared_store_check_before_any_submission():
+    """S1/S2 wiring (st_ctime cannot be set back, so the age itself is tested on the Python check below)."""
+    text = read_launcher("crop_constant_submit.sh")
+    assert text.index("shared-store-check") < text.index("sb --chdir")
+    assert "--require-complete" in text and 'SHARED_STAGED=$(printf' in text
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_without_a_shared_store_is_unchanged(tmp_path):
+    r = _dry_run(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "shared-store-check" not in r.stdout and "--skip-store" not in r.stdout
+    assert "COMPLETE_TYPES" not in r.stdout
+    W = "/gscratch/scrubbed/tester/crop-constant-2026-11"
+    pre = [line for line in r.stdout.splitlines() if "STEP=preflight" in line][0]
+    assert re.search(rf"PANO_STORE={re.escape(W)}/store\s", pre)                  # one store, the last variable
+
+
+def test_the_preflight_and_recrop_steps_pass_the_shared_store_checks():
+    text = read_launcher("crop_constant_recrop.slurm")
+    assert 'SHARED=(--shared-store "$SHARED_STORE" --shared-staged' in text
+    assert 'SHARED+=(--complete-types "$COMPLETE_TYPES")' in text
+    assert text.count('${SHARED[@]+"${SHARED[@]}"}') == 3                    # preflight, smoke, recrop
+
+
+# S2: the jobs check the shared store again; S3: an unreadable file is an outage
+
+def test_require_fresh_shared_store_raises_on_a_gone_marker_or_an_old_store(tmp_path):
+    shared = mkstore(tmp_path / "shared", ["pub-a/CC/CCpano5.jpg"])
+    today = datetime.date.today()
+    assert cc.require_fresh_shared_store(shared, today.isoformat()) == today
+    assert cc.require_fresh_shared_store(shared, (today - days(20)).isoformat()) == today - days(20)
+    with pytest.raises(dg.PanoStoreUnavailable, match="more than 20"):        # the launcher's date wins if earlier
+        cc.require_fresh_shared_store(shared, (today - days(21)).isoformat())
+    with pytest.raises(dg.PanoStoreUnavailable, match="more than 20"):
+        cc.require_fresh_shared_store(shared, None, today=today + days(21))
+    os.remove(os.path.join(shared, dg.PANO_STORE_MARKER))
+    with pytest.raises(dg.PanoStoreUnavailable, match="gone"):
+        cc.require_fresh_shared_store(shared, today.isoformat())
+
+
+def test_shared_store_check_adds_the_chain_days(r3, tmp_path):
+    root, frame = r3
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"))
+    staged = cc.store_stage_date(shared, files_of(frame))
+    assert cc.CHAIN_DAYS == 2
+    ok = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), today=staged + days(18))
+    assert ok["passed"] and ok["chain_days"] == 2
+    late = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",), today=staged + days(19))
+    assert not late["passed"] and "read at 21 days" in late["failures"][0]
+
+
+def test_preflight_rechecks_the_shared_store(r3_400, tmp_path):
+    root, panos = r3_400
+    files = [f"{c}/{p[:2]}/{p}.jpg" for c, p in panos]
+    shared = mkstore(tmp_path / "shared", files)
+    today = datetime.date.today()
+    fresh = _preflight(root, shared, shared_store=shared, shared_staged=today.isoformat())
+    assert fresh["store"]["passed"] and fresh["store"]["shared_stage_date"] == today.isoformat()
+    stale = _preflight(root, shared, shared_store=shared, shared_staged=(today - days(21)).isoformat())
+    assert not stale["store"]["passed"] and "more than 20" in stale["store"]["failures"][-1]
+
+
+def test_the_recrop_command_stops_when_the_shared_store_is_gone(r3, tmp_path):
+    root, frame = r3
+    own = mkstore(tmp_path / "own", files_of(frame, "CurbRamp"))
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"))
+    os.remove(os.path.join(shared, dg.PANO_STORE_MARKER))
+    args = ["recrop", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+            "CurbRamp,SurfaceProblem", "--work", str(tmp_path / "w"), "--chunk", "0", "--time-limit", "8:00:00",
+            "--pano-store", own, "--shared-store", shared, "--shared-staged", datetime.date.today().isoformat(),
+            "--allow-cpu"]
+    with pytest.raises(dg.PanoStoreUnavailable, match="gone"):
+        cc.main(args)
+    assert not os.path.exists(str(tmp_path / "w" / "recrop"))                # nothing recorded as no_pano
+
+
+def test_recrop_stops_on_a_no_pano_of_a_complete_type(r3, tmp_path):
+    root, frame = r3
+    work = str(tmp_path / "w")
+    reader = FakeReader()
+    sp = frame[frame.label_type == "SurfaceProblem"].assign(pano_id=lambda d: "MISS" + d.pano_id)
+    with pytest.raises(dg.PanoStoreUnavailable, match="changed under the run"):
+        cc.recrop(sp, work, 0, 1000, pano_store="/s", stored_root=root, pano_reader=reader, render=FakeRender(),
+                  complete_types=("SurfaceProblem",))
+    run_recrop(root, frame, str(tmp_path / "w2"))                             # without it: an ordinary no_pano row
+    assert (cc.load_recrop(str(tmp_path / "w2")).status == "no_pano").any()
+
+
+def test_recrop_refuses_a_chunk_file_with_an_older_header(r3, tmp_path):
+    root, frame = r3
+    work = str(tmp_path / "w")
+    path = cc.chunk_path(work, 0)
+    os.makedirs(os.path.dirname(path))
+    old = [f for f in cc.RECROP_FIELDS if f != "read_store"]                  # #127's columns
+    with open(path, "w") as f:
+        f.write(",".join(old) + "\n")
+    with pytest.raises(ValueError, match="another header"):
+        run_recrop(root, frame, work)
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads unreadable directories")
+def test_an_unreadable_file_is_an_outage_not_a_missing_panorama(tmp_path):
+    """S3: os.path.exists is False for EACCES, which made an unreadable shared-store file a final no_pano read from
+    the other store; now any stat error but a missing file raises PanoStoreUnavailable."""
+    dest = mkstore(tmp_path / "dest", ["pub-a/AA/AApano1.jpg"])
+    shared = mkstore(tmp_path / "shared", ["pub-a/CC/CCpano5.jpg"])
+    locked = os.path.join(shared, "pub-a", "CC")
+    os.chmod(locked, 0)
+    try:
+        with pytest.raises(dg.PanoStoreUnavailable):
+            dg.read_store_panorama(shared, "pub-a", "CCpano5")               # the one-store reader's rule
+        with pytest.raises(dg.PanoStoreUnavailable):
+            cc.read_from_stores((dest, shared), "pub-a", "CCpano5", dg.read_store_panorama)
+        with pytest.raises(dg.PanoStoreUnavailable):
+            cc.present_in_store(["pub-a/CC/CCpano5.jpg"], shared)
+        assert not cc.held(os.path.join(dest, "pub-a", "ZZ", "ZZ9.jpg"))      # a missing file is still just absent
+        assert not cc.held(os.path.join(dest, "pub-a", "AA", "AApano1.jpg", "x"))   # NotADirectoryError: absent
+    finally:
+        os.chmod(locked, 0o755)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Review fixes (2026-11-29): the two launch fixes, the stale-chunk check, preflight on an outage, DEST guards, slices
+# ---------------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_defaults_rawlabels_to_the_snapshot_beside_r3(tmp_path):
+    """999e15b: on klone round 3's rawLabels snapshot sits beside $R3, not inside it."""
+    r = _dry_run(tmp_path, RAWLABELS=None)                   # the fixture's copy is inside R3, the old default
+    assert r.returncode == 2 and "no rawLabels CSVs" in r.stderr and "sbatch" not in r.stdout
+    beside = tmp_path / "rawlabels"
+    shutil.copytree(tmp_path / "round3" / "rawlabels", beside)
+    r = _dry_run(tmp_path, RAWLABELS=None)
+    assert r.returncode == 0, r.stderr
+    pre = [line for line in r.stdout.splitlines() if "STEP=preflight" in line][0]
+    assert f"RAWLABELS={beside}," in pre
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_refuses_a_rawlabels_directory_without_csvs(tmp_path):
+    """999e15b: an empty glob hashes to e3b0c442... and fails G0 in preflight, after the chain is queued."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "notes.txt").write_text("not a csv\n")
+    for path in (empty, tmp_path / "absent"):
+        r = _dry_run(tmp_path, RAWLABELS=str(path))
+        assert r.returncode == 2 and "no rawLabels CSVs" in r.stderr and "sbatch" not in r.stdout
+    text = read_launcher("crop_constant_submit.sh")
+    assert text.index('compgen -G "$RAWLABELS/*.csv"') < text.index("sb --chdir")
+
+
+def test_the_recrop_job_clears_conda_prefix_before_loading_conda():
+    """02a956c: sbatch --export=ALL carries the submitting shell's CONDA_PREFIX, Lmod then refuses `module load
+    conda`, and set -e made that fatal (job 43577059)."""
+    text = read_launcher("crop_constant_recrop.slurm")
+    lines = [line.strip() for line in text.splitlines()]
+    assert "set -euo pipefail" in lines and "unset CONDA_PREFIX" in lines
+    assert lines.index("unset CONDA_PREFIX") < lines.index("module load conda") < lines.index(
+        'eval "$(conda shell.bash hook)"')
+    assert lines.index("set -euo pipefail") < lines.index("unset CONDA_PREFIX")
+
+
+def test_recrop_refuses_a_complete_chunk_file_with_an_older_header(r3, tmp_path):
+    """A chunk of #127's columns whose every row is final used to return early, before the header check."""
+    root, frame = r3
+    work = str(tmp_path / "w")
+    run_recrop(root, frame, work)
+    path = cc.chunk_path(work, 0)
+    old = pd.read_csv(path, dtype=str, keep_default_na=False).drop(columns=["read_store"])
+    old.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="another header"):
+        run_recrop(root, frame, work)
+    w2 = str(tmp_path / "w2")
+    run_recrop(root, frame, w2)
+    again = cc.recrop(frame, w2, 0, 1000, stored_root=root, pano_reader=FakeReader(), render=FakeRender())
+    assert again["processed"] == 0                                         # a current complete chunk still resumes
+
+
+def _unavailable(*a, **k):
+    raise dg.PanoStoreUnavailable("pano store stat failed for /s/pub-a/AA/AA0000.jpg: [Errno 13] Permission denied")
+
+
+def test_preflight_records_an_unavailable_store_as_a_failure(r3_400, tmp_path, monkeypatch):
+    root, panos = r3_400
+    monkeypatch.setattr(cc, "locate_store", _unavailable)
+    rec = _preflight(root, _store(tmp_path, panos))
+    assert rec["g0"]["passed"] and not rec["store"]["passed"]
+    assert "unavailable" in rec["store"]["failures"][0] and "Permission denied" in rec["store"]["failures"][0]
+    assert rec["store"]["panoramas"] is None and rec["store"]["missing_files"] == []
+
+
+def test_the_preflight_command_writes_its_record_and_fails_on_an_unavailable_store(r3_400, tmp_path, monkeypatch):
+    """preflight.json is written (no traceback first) and the command still exits non-zero: fail closed."""
+    root, panos = r3_400
+    store = _store(tmp_path, panos)
+    monkeypatch.setattr(cc, "locate_store", _unavailable)
+    out = str(tmp_path / "preflight.json")
+    with pytest.raises(SystemExit) as e:
+        cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp", "--pano-store", store, "--out", out])
+    assert e.value.code and "preflight failed" in str(e.value.code)
+    with open(out) as f:
+        rec = json.load(f)
+    assert not rec["store"]["passed"] and any("unavailable" in x for x in rec["store"]["failures"])
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("dest", ["/gscratch/scrubbed/tester/crop-constant-2026-11/a,b",
+                                  "/gscratch/scrubbed/tester/crop-constant-2026-11/a b"])
+def test_submit_refuses_a_destination_that_sbatch_export_would_split(tmp_path, dest):
+    r = _dry_run(tmp_path, DEST=dest)
+    assert r.returncode == 2 and "',' or a space" in r.stderr and "sbatch" not in r.stdout
+
+
+def fake_realpath_python(tmp_path, mapping):
+    """A ``PYTHON`` for the submit script whose ``os.path.realpath`` answers ``mapping`` first (the script's
+    ``canon``), so a symlink under ``/gscratch`` can be simulated without one; every other call is the real Python."""
+    path = tmp_path / "fakepy"
+    path.write_text(f"""#!{sys.executable}
+import os, sys
+MAP = {mapping!r}
+if sys.argv[1:2] == ["-c"]:
+    _real = os.path.realpath
+    os.path.realpath = lambda p: MAP.get(p, _real(p))
+    code = sys.argv[2]
+    sys.argv = ["-c"] + sys.argv[3:]
+    exec(compile(code, "<string>", "exec"), {{"__name__": "__main__"}})
+else:
+    os.execv(sys.executable, [sys.executable] + sys.argv[1:])
+""")
+    path.chmod(0o755)
+    return str(path)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("dest, resolved", [
+    ("/gscratch/scrubbed/tester/crop-constant-2026-11/store", "/gscratch/makelab/tester/store"),  # $W is a link
+    ("/gscratch/scrubbed/tester/crop-constant-2026-11/sub/store", "/elsewhere/store"),           # $W/sub is a link
+])
+def test_submit_refuses_a_destination_that_resolves_outside_the_working_directory(tmp_path, dest, resolved):
+    """Without SHARED_STORE as well: the resolved DEST must still lie inside $W."""
+    r = _dry_run(tmp_path, DEST=dest, PYTHON=fake_realpath_python(tmp_path, {dest: resolved}))
+    assert r.returncode == 2 and f"resolves to {resolved}, outside" in r.stderr and "sbatch" not in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_accepts_a_destination_under_klones_mmfs1_prefix(tmp_path):
+    """On klone /gscratch resolves under /mmfs1; canon drops the prefix, so the valid default still passes."""
+    W = "/gscratch/scrubbed/tester/crop-constant-2026-11"
+    plain = _dry_run(tmp_path)
+    r = _dry_run(tmp_path, PYTHON=fake_realpath_python(tmp_path, {f"{W}/store": f"/mmfs1{W}/store"}))
+    assert r.returncode == 0, r.stderr
+    strip = lambda out: [x for x in out.splitlines() if sys.executable not in x and "fakepy" not in x]
+    assert strip(r.stdout) == strip(plain.stdout)                          # every printed command unchanged
+
+
+def test_slices_record_the_largest_one_deployment_share_and_the_report_shows_it():
+    part = pd.DataFrame({"slice": ["a"] * 4 + ["b"] * 2, "city": ["x", "x", "x", "y", "y", "z"],
+                         "label_class": ["incorrect", "correct"] * 3, "_row": range(6)})
+    rows = cc._slice_rows(part, part, np.zeros((1, 6)), np.zeros((1, 6)), "tag", "test", 4000)
+    assert {r["slice"]: r["max_city_share"] for r in rows} == {"a": 0.75, "b": 0.5}
+    base = {"git_commit": "x", "git_dirty": False, "seeds": [42], "alpha": 0.05, "m": 2,
+            "readout": {"outcome": "no_change", "reading": "", "caveat": None, "verdicts": {}, "why": {}},
+            "types": {"CurbRamp": {"cells": {}, "slices": [dict(r, base_auc=None, arm_auc=None, delta=None)
+                                                           for r in rows]}}}
+    text = cc.report_tables(base, set())
+    assert "| thin | max city share |" in text and "| 75% |" in text
+    old = copy.deepcopy(base)                                              # a compare.json from before the fix
+    for r in old["types"]["CurbRamp"]["slices"]:
+        del r["max_city_share"]
+    old_text = cc.report_tables(old, set())
+    assert "max city share" not in old_text and "| train n | thin |\n" in old_text

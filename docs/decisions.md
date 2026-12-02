@@ -377,3 +377,8 @@ after that flat-ground result was known and before those runs.
 5.95 m, 38 of 64,465 round-3 crops (0.06 %).
 
 **What would change it.** Rules R1 to R3 of that note.
+
+**Outcome so far (2026-11-29).** R3's constant sweep, stage 1 (CurbRamp and SurfaceProblem, 4000 / 6100 / 8000,
+five seeds), read `no_change`: no arm passed for either type, so 6100 stays and stage 2 was not triggered
+([`crop-constant-2026-11.md`](crop-constant-2026-11.md), section 8). R1 (the encoder) and R2 (Google's depth) are
+still open.

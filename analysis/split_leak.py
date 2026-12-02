@@ -1136,13 +1136,42 @@ def _training_record(data, runs, t, arm, seed, g_source):
         return json.load(f)
 
 
+AGREE_FLOOR = 0.5
+"""An Agree needs the Agree verdict: ``p_correct >= p_incorrect`` (the API's argmax tie rule,
+``calibration/_isotonic_map.predict_verdicts``), so no Agree threshold on ``p_correct`` lies under 0.5. Calibration
+gates each verdict on its own (``calibration/calibrate.evaluate_map``), so a confident Disagree is never an Agree."""
+
+
+def agree_threshold(y_correct, p_correct, level=PRECISION_TARGET, floor=AGREE_FLOOR):
+    """The threshold on ``p_correct`` with the largest recall of correct labels at precision >= ``level``, among
+    thresholds >= ``floor`` (Agree verdicts only). Otherwise the rule of ``evaluate.recall_at_precision``, which has
+    no floor: the highest threshold reaching the best recall.
+
+    Returns:
+        ``(recall, threshold)``; ``(0.0, None)`` when no threshold >= ``floor`` reaches ``level``.
+
+    Example: unfloored, 0.3 reaches precision 1 at recall 1; floored, 0.8 is the best Agree threshold::
+
+        >>> agree_threshold([1, 1, 1, 0], [0.9, 0.8, 0.3, 0.2], 0.9)
+        (0.6666666666666666, 0.8)
+    """
+    from sklearn.metrics import precision_recall_curve
+    precision, recall, thresholds = precision_recall_curve(np.asarray(y_correct, int), np.asarray(p_correct, float))
+    ok = np.flatnonzero((precision[:-1] >= level) & (thresholds >= floor))
+    if len(ok) == 0:
+        return 0.0, None
+    best = recall[ok].max()
+    idx = ok[recall[ok] == best].max()
+    return float(recall[idx]), float(thresholds[idx])
+
+
 def secondary(td, data, runs, g_source):
     """Per type, arm and seed: AUC on test, val and test_heldout; macro-F1 and balanced accuracy at 0.5 on the arm's
-    own test; best-epoch val macro-F1 from the training record; the threshold reaching precision
-    ``PRECISION_TARGET`` for Agree (correct) on the arm's own val, and its realised precision and coverage on
-    test_heldout."""
+    own test; best-epoch val macro-F1 from the training record; the Agree threshold (``agree_threshold``: precision
+    ``PRECISION_TARGET`` on the arm's own val, Agree verdicts only), and on test_heldout its realised precision,
+    ``heldout_agree_recall`` (the share of correct labels it Agrees) and ``heldout_agree_gate_coverage`` (the share of
+    Agree verdicts it lets through, as ``calibration/calibrate.py``'s ``gate_coverage``)."""
     from sklearn.metrics import balanced_accuracy_score, f1_score
-    from evaluate import recall_at_precision
     y = (td.rows["label_class"] == "incorrect").to_numpy()
     out = []
     for arm, seeds, preds, splits in (("L", sorted(td.l_pred), td.l_pred, td.l_split),
@@ -1162,22 +1191,28 @@ def secondary(td, data, runs, g_source):
             row["best_val_macro_f1"] = (rec or {}).get("best_metric_value") \
                 if (rec or {}).get("best_metric", "macro_f1") == "macro_f1" else None
             v = sp == "val"
-            _, thr = recall_at_precision((~y[v]).astype(int), 1 - p[v], PRECISION_TARGET)
+            _, thr = agree_threshold((~y[v]).astype(int), 1 - p[v], PRECISION_TARGET)
             row["agree_threshold"] = thr
             h = sp == split_data.HELDOUT
+            fields = ("heldout_agree_precision", "heldout_agree_recall", "heldout_agree_gate_coverage")
             if thr is not None and h.any():
-                agree = (1 - p[h]) >= thr
+                p_correct = 1 - p[h]
+                agree = p_correct >= thr
+                verdict_agree = ~(p[h] > p_correct)          # predict_verdicts: Agree unless p_incorrect > p_correct
                 row["heldout_agree_precision"] = float((~y[h][agree]).mean()) if agree.any() else None
-                row["heldout_agree_coverage"] = float(agree[~y[h]].mean()) if (~y[h]).any() else None
+                row["heldout_agree_recall"] = float(agree[~y[h]].mean()) if (~y[h]).any() else None
+                row["heldout_agree_gate_coverage"] = float(agree[verdict_agree].mean()) if verdict_agree.any() \
+                    else None
             else:
-                row["heldout_agree_precision"] = row["heldout_agree_coverage"] = None
+                row.update(dict.fromkeys(fields))
             out.append(row)
     return pd.DataFrame(out)
 
 
 def slice_section(td, extra, min_n=slices.MIN_N, n_boot=slices.N_BOOT):
-    """Type x severity and type x tag for each arm on its own test rows (the first seed of each arm) with that arm's
-    training counts, and the paired deltas (L - G) on the identical test_heldout rows."""
+    """Type x severity and type x tag for each arm on its own test rows (the first seed of each arm only) with that
+    arm's training counts, and the paired deltas (L - G) on the identical test_heldout rows. Every heading names the
+    seed it uses; one seed per arm is not a multi-seed result."""
     prod = extra["prod"]
     cols = ["label_uid", "pano_id", "city", "severity", "tags"]
     y_text = prod["label_class"].to_numpy()
@@ -1202,9 +1237,18 @@ def slice_section(td, extra, min_n=slices.MIN_N, n_boot=slices.N_BOOT):
     a, b = frame(td.l_pred[s_l], "test_heldout", ho), frame(td.g_pred[s_g], "test_heldout", ho)
     for by in slices.BY:
         parts.append(slices.delta_markdown(slices.paired_delta_table(a, b, by, min_n, n_boot), by,
-                                           f"{td.name}, test_heldout (identical rows), L - G, by {by}",
+                                           f"{td.name}, test_heldout (identical rows), L seed {s_l} - G seed "
+                                           f"{s_g}, by {by}",
                                            a="L", b="G"))
     return "\n".join(parts)
+
+
+def slices_note(studies):
+    """The line under ``slices.md``'s title: which seed of each arm the slice tables use (the first of each)."""
+    l_seeds = sorted({sorted(td.l_pred)[0] for td in studies})
+    g_seeds = sorted({sorted(td.g_pred)[0] for td in studies})
+    return (f"One seed per arm: label-level (L) seed {', '.join(map(str, l_seeds))}, grouped (G) seed "
+            f"{', '.join(map(str, g_seeds))}. These are single-seed slices, not a result over every seed.\n\n")
 
 
 def _jsonable(obj):
@@ -1291,14 +1335,17 @@ def seeds_markdown(sec):
     lines = ["# Split leak (issue #3): per seed", "",
              f"AUC on each arm's own rows; macro-F1 and balanced accuracy at 0.5 on its own test; best-epoch val "
              f"macro-F1 from the training record; the Agree threshold reaching precision {PRECISION_TARGET} on its "
-             f"own val, with the precision and coverage it realises on test_heldout.", "",
+             f"own val among Agree verdicts (p_correct >= {AGREE_FLOOR}), and on test_heldout the precision it "
+             f"realises, its Agree recall (share of correct labels Agreed) and its gate coverage (share of Agree "
+             f"verdicts let through).", "",
              "| Type | arm | seed | AUC test | AUC val | AUC held-out | macro-F1 | balanced acc. | best val F1 | "
-             "threshold | held-out precision | held-out coverage |", "|---|---|---:|" + "---:|" * 9]
+             "threshold | held-out precision | held-out Agree recall | held-out gate coverage |",
+             "|---|---|---:|" + "---:|" * 10]
     for r in sec.itertuples():
         lines.append(f"| {r.type} | {r.arm} | {r.seed} | {_f(r.auc_test)} | {_f(r.auc_val)} | {_f(r.auc_heldout)} | "
                      f"{_f(r.macro_f1_test)} | {_f(r.balanced_accuracy_test)} | {_f(r.best_val_macro_f1)} | "
                      f"{_f(r.agree_threshold, '{:.6f}')} | {_f(r.heldout_agree_precision)} | "
-                     f"{_f(r.heldout_agree_coverage)} |")
+                     f"{_f(r.heldout_agree_recall)} | {_f(r.heldout_agree_gate_coverage)} |")
     return "\n".join(lines) + "\n"
 
 
@@ -1322,7 +1369,7 @@ def report(data, runs, types, seeds_l, seeds_g, g_source, out, n_boot=N_BOOT, bo
     with open(os.path.join(out, "seeds.md"), "w") as f:
         f.write(seeds_markdown(sec))
     with open(os.path.join(out, "slices.md"), "w") as f:
-        f.write("# Split leak (issue #3): by severity and tag\n\n" + "\n".join(
+        f.write("# Split leak (issue #3): by severity and tag\n\n" + slices_note(studies) + "\n".join(
             slice_section(td, extras[td.name], n_boot=slice_boot) for td in studies))
     results = {"rule": rule, "g_source": g_source, "constants": constants(), "commit": git_commit(),
                "inputs_sha256": hashes, "secondary": sec, "n_boot": n_boot, "boot_seed": boot_seed,

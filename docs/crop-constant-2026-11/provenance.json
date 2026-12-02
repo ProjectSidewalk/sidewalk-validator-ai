@@ -1,0 +1,15 @@
+{
+ "compare_sha256": "92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365",
+ "date": "2026-11-29",
+ "outputs": {
+  "crop_constant.png": "8130d26d92b0ca06d71d08c10b7261e939862104e592774c2ed0677cf3a76a56",
+  "tables.md": "29016409b0d4434da7ad176fa84ee2988ae5284b008503a690c270317b09f0aa"
+ },
+ "public_listing": {
+  "fetched_on": null,
+  "from": "cities_json",
+  "n_public": 47,
+  "sha256": "4d9be911e61f3ed012b6abd272b8a9df0258e91387ec79df14803afe6832337c"
+ },
+ "stage": "report"
+}
