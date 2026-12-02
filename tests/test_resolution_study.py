@@ -391,6 +391,9 @@ def test_a_checkpointed_run_counts_only_with_allow_gc(synthetic):
     assert run_report(synthetic, out, "--allow-gc") == 0
     d2 = json.loads((out / "decision.json").read_text())
     assert not any(tag == "res-r448-s45" for _, tag, _ in d2["incomplete"])
+    # each switch is recorded under its own key (PR #133 review 1: a swap passed when both were False)
+    prov = json.loads((out / "provenance.json").read_text())
+    assert (prov["allow_gc"], prov["allow_batch"]) == (True, False)
 
 
 def run_report(synthetic, out, *extra):

@@ -168,6 +168,18 @@ def test_a_processor_with_the_wrong_resize_is_never_scored(job):
     assert len(list((tmp / "runs" / "Obstacle" / "res-r448").glob("checkpoint-*"))) == 2
 
 
+def test_a_processor_with_the_right_resize_and_the_wrong_crop_is_never_scored(job):
+    """PR #133 review 1: the 448 run's resize (512) with a 224 crop trips the crop check on its own. With WRONG_RES
+    alone the fake trainer derives the edge from the wrong size too, so the edge check would catch that case
+    even if the crop check were gone."""
+    call, tmp = job
+    r = call("Obstacle", "448", "42", "res-r448", WRONG_RES="224", WRONG_EDGE="512")
+    assert r.returncode != 0 and "does not crop 448" in r.stderr
+    assert "'height': 224" in r.stderr and "shortest_edge 512 (want 448x448, 512)" in r.stderr
+    assert not [ln for ln in calls(tmp) if "evaluate.py" in ln]
+    assert not (tmp / "keep" / "Obstacle" / "runs" / "res-r448" / "done").exists()
+
+
 def test_the_fake_processor_sizes_are_the_registry_s():
     import backbones as bb
     assert [bb.input_sizes(bb.DEFAULT, r)[0] for r in (224, 448, 518)] == [224 * 256 // 224, 448 * 256 // 224, 592]

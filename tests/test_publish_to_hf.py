@@ -2225,6 +2225,7 @@ def test_check_backbone_refuses_a_comparison_run(tmp_path, record, match):
     ({"crop_size": {"height": 448, "width": 448}, "size": {"shortest_edge": 512}}, "crop 448x448, shortest edge 512"),
     ({"crop_size": {"height": 224, "width": 224}, "size": {"shortest_edge": 512}}, "shortest edge 512"),
     ({"crop_size": {"height": 224, "width": 448}}, "crop 224x448"),
+    ({"crop_size": {"height": 448, "width": 224}}, "crop 448x224"),    # wrong height, right width (PR #133 review 1)
     ({"crop_size": None}, "crop NonexNone"),
     ({"size": None}, "shortest edge None"),
 ])
@@ -2235,6 +2236,27 @@ def test_check_backbone_refuses_a_non_224_processor_without_a_record(tmp_path, e
     os.remove(os.path.join(root, T, "dinov2", "training_run.json"))
     _edit_json(tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json", **edit)
     with pytest.raises(pub.PublishError, match=re.escape(match)):
+        pub.check_backbone(root, T)
+    with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
+        pub.stage(root, T)
+
+
+@pytest.mark.parametrize("body", [
+    {"crop_size": 224, "size": 256},                                 # the integer layout older processors saved
+    {"crop_size": 448, "size": 512},
+    {"crop_size": {"height": 224, "width": 224}, "size": 256},
+    {"crop_size": 224, "size": {"shortest_edge": 256}},
+    [1, 2],                                                          # not a JSON object
+    "224",
+])
+def test_check_backbone_refuses_an_unreadable_processor_layout(tmp_path, body):
+    """PR #133 review 1: a processor file in a layout the check cannot read is refused with ``PublishError``
+    naming the file, not an ``AttributeError`` from deep inside the check."""
+    root, *_ = make_root(tmp_path)
+    os.remove(os.path.join(root, T, "dinov2", "training_run.json"))
+    p = tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json"
+    p.write_text(json.dumps(body))
+    with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
         pub.check_backbone(root, T)
     with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
         pub.stage(root, T)

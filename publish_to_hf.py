@@ -758,6 +758,12 @@ def check_backbone(root, label_type):
     # (PR #133, Neon review). Like config.json, the file is required: a missing one fails here.
     resize_px, crop_px = backbones.input_sizes(backbones.DEFAULT, DEFAULT_INPUT_RES)
     proc = _read_json(os.path.join(best_dir, "preprocessor_config.json")) or {}
+    # Any other layout (the integer crop_size/size older processors saved, or a file that is not a JSON object) is
+    # refused by name rather than crashing below (PR #133 review 1).
+    if not isinstance(proc, dict) or any(not isinstance(proc.get(k) or {}, dict) for k in ("crop_size", "size")):
+        raise PublishError(f"{best_dir}/preprocessor_config.json: unreadable layout ({json.dumps(proc)[:120]}); "
+                           f"expected crop_size {{height, width}} and size {{shortest_edge}} objects, as "
+                           f"fine_tune_classifier saves them")
     crop = proc.get("crop_size") or {}
     edge = (proc.get("size") or {}).get("shortest_edge")
     if not (crop.get("height") == crop_px == crop.get("width") and edge == resize_px):
