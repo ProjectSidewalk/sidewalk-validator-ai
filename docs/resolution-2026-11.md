@@ -103,9 +103,14 @@ in each bullet.
   (private city A), Crosswalk 72.9% (private city B), SurfaceProblem 57.6% (private city A), Obstacle 50.2%
   (private city B; private city A 44.8%). Weighted equally over the three deployments (from `runs.md`'s rounded
   per-deployment Δ), SurfaceProblem reads −0.013 and CurbRamp +0.021.
-- **CurbRamp's gain did not reach the gate.** Its held-out Agree coverage at 0.92 did not move (0.714 → 0.712,
-  `gate.md`) despite +0.037 within-city AUC. Most of that +0.037 comes from private city A (+0.044 on 76.3% of the
-  weight).
+- **CurbRamp's gain shows at the gate as volume, not as coverage.** On its 546 held-out rows, 448 passed 177 Agree
+  verdicts through the 0.92 gate against 224's 167 (+6%, seed means), at the same precision, 0.996 (`gate.md`).
+  Coverage barely moved (0.714 → 0.712) because it is the prior-weighted share of *each arm's own* Agree verdicts
+  that pass 0.92 (`calibrate.evaluate_map`), so its denominator differs between the arms; a flat share with more
+  gated verdicts means more gated votes. 448 also passed about 12 held-out Disagree verdicts per seed (seed mean) at
+  0.660 precision, below the 0.92 the gate is fitted to, where 224 passed none (that precision may rest on fewer than
+  five seeds; see [Corrections](#corrections-after-review-2026-11-29)). Most of the +0.037 AUC comes from private
+  city A (+0.044 on 76.3% of the weight; `runs.md`).
 - **Against the +0.015 bar.** The 95% upper ends fall below it on SurfaceProblem (+0.0004) and NoCurbRamp (+0.013),
   not on Obstacle (+0.030; `decision.json`). For those two types the data argue against even a bar-sized gain, not
   only a large one.
@@ -129,14 +134,20 @@ in each bullet.
   within the three fixed held-out deployments, so a result says how the arm does there. With one deployment carrying
   most of a type's weight (above), it says little about a new city.
 - *The bootstrap term's degrees of freedom are taken as infinite* (A2). That suits the type-level endpoint (hundreds
-  of panoramas) but is optimistic on slices of 30 to 80 rows, which are descriptive.
+  of panoramas) but is optimistic on small slices. Three of the six texture checks that enter the rule have 66–78
+  evaluation rows (paint fading on test and held-out, brick/cobblestone on test; `slices.md`), so their 99% intervals
+  are somewhat too narrow. No verdict depends on it: none of the six falls, and a wider interval would make a fall
+  less likely, not more.
 
 ### Next steps
 
 - **SurfaceProblem error analysis (deferred).** A CPU-only look at the errors 448 makes against 224 on private city A
   and on brick/cobblestone. It needs the per-run predictions, which are on klone (`$KEEP`), not in the repo.
-- **CurbRamp at 448, on round 4's fresh held-out deployments only.** Put the 0.92 gate's coverage and precision in
-  the bar beside within-city AUC, since AUC moved and coverage did not. Note the 3.4× serving cost at batch 1.
+- **CurbRamp at 448, on round 4's fresh held-out deployments only.** Put gated volume at fixed precision in the bar
+  beside within-city AUC: the number of Agree votes passing 0.92 at a precision no lower than 224's, not coverage
+  alone, whose denominator moves with the arm. Report the Disagree votes the gate passes with their precision too:
+  here 448 passed about 12 held-out Disagree votes per seed at 0.660 precision, where 224 passed none. Note the 3.4×
+  serving cost at batch 1.
 - **Future studies** report the equal-weighted deployment mean beside the n_correct × n_incorrect weighted one, so
   a single dominant deployment is visible in the headline table.
 
@@ -162,11 +173,13 @@ Code fixed after the run. None of these changes the outcome:
   e.g. `0.660 (2 of 5 seeds)`. The committed `gate.md` predates this fix. Its hash is pinned in `provenance.json`, and
   it keeps only seed means, so which rows are affected cannot be read from the repo. The candidates are the Disagree
   rows with a small gated n, such as CurbRamp 448 on held-out (gated n 12, precision 0.660). Regenerating it needs
-  `report` on the `$KEEP` copy (deferred, Jon). On regeneration only those precision cells change.
+  `report` on the `$KEEP` copy (deferred, Jon). On regeneration only those precision cells can change in `gate.md`;
+  `provenance.json` changes too (next bullet).
 - `provenance.json` now records `epochs`, `min_boot`, `allow_gc` and `allow_batch`. The committed file predates this
   and lacks the four keys. Its output hashes stay valid, and `decision.json` (`rule.min_boot` 200) and `cost.md`
-  (full step counts, no gradient checkpointing) show that the registered defaults were used. On regeneration only
-  `provenance.json` gains these keys.
+  (full step counts, no gradient checkpointing) show that the registered defaults were used. On regeneration
+  `provenance.json` gains these keys and a new `report_git`; `gate.md` and its hash change too if a precision cell
+  does (above). No other output changes.
 - `consistency` and the job's pre-scoring check now test the saved processor's shortest-edge resize
   (`backbones.input_sizes`: 256 / 512 / 592), not only its crop. The 50 committed runs pass. `provenance.json` pins
   one processor hash per size, and both hashes rebuild from repo files: the hub's processor at 224, and
@@ -176,6 +189,23 @@ Code fixed after the run. None of these changes the outcome:
   processor files pass.
 - Deferred: a slice below 30 rows or 8 of a class leaves `n` blank in `slices.md`, which the table's header states.
   Filling it in would change the committed `slices.md`, whose hash is pinned.
+
+Review 1 of the readout (2026-12-02), on [PR #133](https://github.com/ProjectSidewalk/sidewalk-validator-ai/pull/133).
+No committed output was regenerated or edited, and the outcome does not change:
+
+- The CurbRamp reading bullet said its gain "did not reach the gate", from held-out Agree coverage alone (0.714 →
+  0.712). Coverage is a share of each arm's own Agree verdicts; on the same 546 held-out rows the gated count rose
+  from 167 to 177 at 0.996 precision (`gate.md`). That bullet and the CurbRamp next step now quote gated volume at
+  fixed precision, and the held-out Disagree votes 448 passes (about 12 per seed at 0.660 precision; 224 passes
+  none). Obstacle (coverage +0.028, gated n +1) and SurfaceProblem (+0.051, +3) show the same mismatch on held-out.
+- The note on the bootstrap's degrees of freedom said "slices of 30 to 80 rows". It now names the three texture
+  checks with 66–78 rows and says no verdict depends on them.
+- The two "on regeneration" sentences above now name `report_git`, `gate.md` and `gate.md`'s hash too.
+- J5 (latency threshold) is marked moot under NO WIN.
+- `publish_to_hf.check_backbone` refuses a processor file it cannot read (integer `crop_size` or `size`, as older
+  processors saved them, or a file that is not a JSON object) with `PublishError`, not an `AttributeError`. New tests
+  cover that, a 448 × 224 crop, the job's crop check on its own (right resize, wrong crop), and `allow_gc` /
+  `allow_batch` recorded under their own keys.
 
 ## Amendments (2026-11-27, before any result)
 
@@ -591,7 +621,9 @@ Decided on 2026-11-27 unless marked open; none blocks the smoke job.
 - **J4. Crosswalk as a texture guard. Decided: keep** (2026-11-27; 10 runs, about 15–18 GPU-h). At 66–78 evaluation
   rows the paint-fading clause will rarely fire, so its value is the descriptive row, not the guard; its type-level
   numbers are descriptive too.
-- **J5. Latency threshold. Open.** Default: none pre-registered; the A40 table is descriptive.
+- **J5. Latency threshold. Moot** (2026-12-02): 448 read NO WIN on accuracy, so no cost threshold is needed to
+  decide it. None was pre-registered; the A40 table stays descriptive, and a later study that adopts a larger input
+  would set one.
 - **J6. Reading "the texture slices do not fall". Decided: a harm screen** (2026-11-27): it fails only when the
   seed-mean interval lies wholly below zero on test or held-out, at 99% (A4), so it detects only large harm. A
   point-estimate reading would fail a slice about half the time under no change.
