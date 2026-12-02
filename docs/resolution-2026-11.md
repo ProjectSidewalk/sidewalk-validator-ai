@@ -70,8 +70,9 @@ Reading (descriptive, not part of the rule):
 - **Cost.** 448 trains at about 4× the 224 step time on the same GPU (Obstacle on A40: 6.0 vs 1.4 s/step) and
   serves at 3.4× on an A40 at batch 1, the API's pattern (84.0 vs 24.9 ms per crop; 1.20 vs 0.35 classifier hours
   per night at the 800-label cap across 64 cities; [`cost.md`](resolution-2026-11/cost.md)). An earlier version of
-  this line quoted batch 16 (66.7 vs 17.7 ms, 3.8×); that figure is in `bench_nvidia_a40.json`, whose hash is in
-  `provenance.json` but which is not committed.
+  this line quoted batch 16 (66.7 vs 17.7 ms, 3.8×); that figure is in
+  [`bench_nvidia_a40.json`](resolution-2026-11/bench_nvidia_a40.json), the bench job's output, committed on
+  2026-12-02 byte for byte (it matches its `provenance.json` pin).
 - **Power caveat.** As registered, five seeds detect only large effects (+0.05 on every target: 0.86; +0.03: 0.39),
   so this null means "no large gain at 448", not "no gain".
 - **Environment.** The in-env 224 rerun tracks round 3 within about ±0.01 on test; on held-out two of the 15
@@ -106,8 +107,9 @@ in each bullet.
 - **CurbRamp's gain shows at the gate as volume, not as coverage.** On its 546 held-out rows, 448 passed 177 Agree
   verdicts through the 0.92 gate against 224's 167 (+6%, seed means), at the same precision, 0.996 (`gate.md`).
   Coverage barely moved (0.714 → 0.712) because it is the prior-weighted share of *each arm's own* Agree verdicts
-  that pass 0.92 (`calibrate.evaluate_map`), so its denominator differs between the arms; a flat share with more
-  gated verdicts means more gated votes. 448 also passed about 12 held-out Disagree verdicts per seed (seed mean) at
+  that pass 0.92 (`calibrate.evaluate_map`), and 448 gave more Agree verdicts in total: a flat share of more Agree
+  verdicts means more gated votes. `gate.md` has no per-arm Agree totals, so that follows from the arithmetic,
+  167 / 0.714 ≈ 234 against 177 / 0.712 ≈ 249 (approximate, since coverage is prior-weighted and gated n a count). 448 also passed about 12 held-out Disagree verdicts per seed (seed mean) at
   0.660 precision, below the 0.92 the gate is fitted to, where 224 passed none (that precision may rest on fewer than
   five seeds; see [Corrections](#corrections-after-review-2026-11-29)). Most of the +0.037 AUC comes from private
   city A (+0.044 on 76.3% of the weight; `runs.md`).
@@ -155,16 +157,19 @@ in each bullet.
 
 Prose fixed in place, each checked against the committed outputs:
 
-- The cost bullet quoted A40 latency at batch 16 (66.7 vs 17.7 ms, 3.8×) from `bench_nvidia_a40.json`, which is not
-  committed. It now cites the committed batch-1 A40 figures in `cost.md` (84.0 vs 24.9 ms, 3.4×; 1.20 vs 0.35 h per
+- The cost bullet quoted A40 latency at batch 16 (66.7 vs 17.7 ms, 3.8×) from `bench_nvidia_a40.json`, which was not
+  committed then (it is now, below). It now cites the committed batch-1 A40 figures in `cost.md` (84.0 vs 24.9 ms, 3.4×; 1.20 vs 0.35 h per
   night).
 - The environment bullet said "one seed differs more" and listed two. It now says two.
 - The report section and threat 8 said `env.md` compares at seed 42 only. `env.md` has seeds 42–44 for all five
   types. Of those reference files, `analysis/resolution_inputs.json` pins seeds 43 and 44 only for CurbRamp and
   SurfaceProblem. The Crosswalk, NoCurbRamp and Obstacle files for seeds 43 and 44 were read unpinned; their hashes
   are recorded in `provenance.json`. `env.md` is not a gate.
-- Job IDs: the smoke, bench and `resume` jobs' IDs are not recorded in any committed file or commit message, so none
-  are given. The main array (43577377) and the report job (43613558) are above.
+- Job IDs: smoke 43577190 and bench 43577191, both at `9daf84d`, from the kept ledger (`resolution_jobs.txt` in the
+  `$KEEP` copy on klone, read 2026-12-02). The ledger has no `resume` row: all 50 tasks completed under array
+  43577377, the longest in 8 h 03 min against the 9 h 05 min limit. The main array (43577377) and the report job
+  (43613558) are above. (An earlier version of this bullet said the smoke and bench IDs were recorded nowhere, and
+  implied that `resume` jobs had run.)
 
 Code fixed after the run. None of these changes the outcome:
 
@@ -206,6 +211,21 @@ No committed output was regenerated or edited, and the outcome does not change:
   processors saved them, or a file that is not a JSON object) with `PublishError`, not an `AttributeError`. New tests
   cover that, a 448 × 224 crop, the job's crop check on its own (right resize, wrong crop), and `allow_gc` /
   `allow_batch` recorded under their own keys.
+
+Review 2 of the readout (2026-12-02), with the reviewer's klone checks, which confirmed the committed outputs. Again
+nothing pinned was regenerated or edited:
+
+- [`bench_nvidia_a40.json`](resolution-2026-11/bench_nvidia_a40.json) is committed byte for byte from `$KEEP`. Its
+  sha256 (`216afea8…`) equals the `runs-dir/bench_nvidia_a40.json` pin in `provenance.json`. It is a report input,
+  not one of the hashed `outputs`, so no pinned output hash moves. Its rows give the batch-1 (84.0 vs 24.9 ms) and
+  batch-16 (66.7 vs 17.7 ms) figures above.
+- The job IDs bullet now gives the smoke (43577190) and bench (43577191) IDs, and says the kept ledger has no
+  `resume` row.
+- The CurbRamp gate bullet said "a flat share with more gated verdicts means more gated votes", which is circular.
+  It now says that a flat share of more Agree verdicts means more gated votes, and that the larger Agree total
+  follows from the arithmetic, since `gate.md` prints no per-arm totals.
+- `check_backbone` gives "unreadable layout" for falsy non-objects too (`[]`, `""`, `0`, `false`), while a missing
+  file or a `None` field still fails the size check. Its message prints only `crop_size` and `size`.
 
 ## Amendments (2026-11-27, before any result)
 
