@@ -512,8 +512,13 @@ or its outcome.
   over pool labels. Among the pool's AI Disagrees they are 7 and 38.
 - **`results.json` regenerated (fixed in place).** `score` was rerun on the same pinned inputs with the merged code
   (EM cap 5,000; code commit in the provenance table), and `report` rewrote the tables. Every fit converged. Nothing
-  in arm `votes` or the rule moved: every count, verdict, interval and rule part is identical, and its other numbers
-  moved by at most 1.3e-6, below the printed digits. The printed changes are the fit table's iteration counts
+  in arm `votes` or the rule moved: every count, verdict, interval and rule part is identical. Outside the `fit`
+  summaries, its other numbers moved by at most 1.3e-6, below the printed digits. Inside `arms.votes.fit`, 64
+  summary values of the 8 cells the first run had capped moved by up to 2.0e-3 (Obstacle at `kappa` 0.5, `s` p10;
+  `mu_p` by up to 1.7e-4). None of them is printed: the fit table shows `kappa` 10, whose fits had converged in the
+  first run too. The first run's `gold_posteriors.csv` had sha256
+  `6392960390224c28a66aa004fd0cf4f584cdf3155eb3843a8bd2cd95e100e0d5`; the rerun's is the one in the provenance
+  table. The printed changes are the fit table's iteration counts
   (`labeler` Obstacle 1,141 and SurfaceProblem 2,728, both converged), one interval end (`labeler`, primary,
   panorama-cluster, +4.6 to +4.5), one Brier digit (`labeler`, `kappa` 0.5, 0.1783 to 0.1784) and the new "no vote"
   coverage column. Tag rows are reordered within a type in `results.json` only, and the new fields
