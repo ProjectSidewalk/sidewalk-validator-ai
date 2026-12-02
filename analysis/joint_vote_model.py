@@ -36,7 +36,8 @@ the Brier score on the other folds' items.
 Stages
 ------
 ``score``
-    Reads the rawLabels snapshot (refused if any file postdates the first rating day), the private gold table, the
+    Refuses without ``cityparams.conf`` (the privacy gate needs it). Reads the rawLabels snapshot (refused if any
+    file postdates the first rating day; its sha256 is compared with ``SNAPSHOT_SHA256``), the private gold table, the
     pool and the target scoreboard's ``verdicts.csv``; fits every ``kappa`` for both arms; writes the per-label
     posteriors of the gold items (private, refused inside a git checkout) and ``results.json`` (aggregates only, after
     the privacy gate against the live ``/v3/api/cities``).
@@ -98,6 +99,10 @@ N_FOLDS = 5
 N_BOOT = 2000
 RULE_MIN_GAIN = 0.04
 RATED_AFTER = "2026-10-27"
+SNAPSHOT_SHA256 = "ed6b78ff718e35e7d390db5ece95480132554e0922a966fa8f64dafea744622d"
+"""sha256 of round 3's rawLabels snapshot as :func:`_dir_sha` reads it over the gold's 28 deployments (the 2026-11
+run's provenance). ``snapshot_files_ok`` reads only file times; ``score`` records whether the votes it fit are these
+(``snapshot_matches_pin``), as it does for the gold table, so a rerun on other votes shows in the provenance table."""
 SLICE_MIN_N = 20
 CONF_THRESHOLDS = (0.8, 0.9, 0.95)
 CLIP = 1e-4
@@ -136,8 +141,8 @@ def fit_ds(label, validator, agree, n_labels, n_validators, group, n_groups, kap
     ``n_votes`` (per validator), ``mu_s`` / ``mu_p``, ``pi`` (per group), ``iters``, ``converged``.
 
     A fit that reaches ``max_iter`` before every posterior moves less than ``tol`` emits a ``RuntimeWarning`` and
-    returns ``converged`` False. The default cap was 1,000 for the committed 2026-11 run, where 19 of 90 fits reached
-    it; the slowest of them needed 3,279 iterations to converge (the doc's "Convergence"), so the cap is now 5,000.
+    returns ``converged`` False. The 2026-11 run was first fit with a cap of 1,000, where 19 of 90 fits reached it;
+    the slowest of them needed 3,279 iterations to converge (the doc's "Convergence"), so the cap is now 5,000.
     With ``labeler`` given and ``n_labelers`` 0 (no label has a labeler parameter) every label keeps its deployment
     prior, as in arm ``votes``.
 
@@ -432,13 +437,18 @@ def nested_boot(q_by_kappa, y, fold, select, ok_ref, pops, groups=None, kappas=K
     """95% percentile intervals of ``mean(model right - reference right)`` over each population in ``pops`` (name ->
     bool mask), with the nested ``kappa`` selection of :func:`nested_cv` redone inside every resample, so the
     interval carries the selection's own variability. Items (or ``groups``) are resampled jointly for every
-    population. Returns ``{name: (lo, hi)}``."""
+    population. Returns ``{name: (lo, hi)}``.
+
+    A NaN posterior raises ``ValueError``: it would make every summed error it enters NaN, and ``np.argmin`` would
+    then pick the largest ``kappa`` for those folds in every resample, with no error."""
     if not n_boot:
         return {name: (None, None) for name in pops}
     y = np.asarray(y, float)
     fold, sel, ref = np.asarray(fold), np.asarray(select, bool), np.asarray(ok_ref, float)
     n, k_n = len(y), len(kappas)
-    err = np.stack([(np.asarray(q_by_kappa[k], float) - y) ** 2 for k in kappas])           # K x n
+    if any(np.isnan(np.asarray(q_by_kappa[k], float)).any() for k in kappas):
+        raise ValueError("nested_boot: a posterior is NaN; drop items without a posterior before resampling")
+    err =np.stack([(np.asarray(q_by_kappa[k], float) - y) ** 2 for k in kappas])           # K x n
     ok = np.stack([(np.asarray(q_by_kappa[k], float) > 0.5) == (y == 1) for k in kappas])   # K x n
     ok &= np.stack([np.asarray(q_by_kappa[k], float) != 0.5 for k in kappas])
     w = _resample_weights(n, groups, n_boot, np.random.default_rng(seed)).astype(float)
@@ -513,10 +523,18 @@ def rule_met(primary, decisive, min_gain=RULE_MIN_GAIN):
 # Scoring
 # ---------------------------------------------------------------------------------------------------------------------
 
+def set_populations(m):
+    """Set ``primary`` (AI Disagree, majority2 decides) and ``decisive`` (any decided item the margin rule decides)
+    over the ``scored`` items, in place; :func:`score` calls it again after it drops items without a posterior."""
+    m["primary"] = m.scored & m.ai_disagree & (m.majority2 != "")
+    m["decisive"] = m.scored & (m.margin != "")
+    return m
+
+
 def gold_frame(gold, labels):
     """Decided, masked-only gold items joined to the snapshot's non-expert tallies; adds ``in_snapshot``,
-    ``majority2``, ``margin``, ``soft``, ``fold``, ``y`` and the populations ``primary`` (AI Disagree, majority2
-    decides) and ``decisive`` (any decided item the margin rule decides)."""
+    ``scored`` (``in_snapshot`` here; :func:`score` clears it for an item the fits give no posterior),
+    ``majority2``, ``margin``, ``soft``, ``fold``, ``y`` and the populations of :func:`set_populations`."""
     g = gold[gold.decided & (gold.expert_source != CONSENSUS)].copy()
     if not g.label_uid.is_unique:
         raise ValueError("gold label_uid is not unique")
@@ -531,8 +549,8 @@ def gold_frame(gold, labels):
     m["fold"] = [fold_of(p) for p in m.pano_id]
     m["y"] = (m.expert == "correct").astype(int)
     m["ai_disagree"] = m.ai_vote == "Disagree"
-    m["primary"] = m.in_snapshot & m.ai_disagree & (m.majority2 != "")
-    m["decisive"] = m.in_snapshot & (m.margin != "")
+    m["scored"] = m.in_snapshot
+    set_populations(m)
     m["round"] = m["round"].astype(str)
     return m.reset_index(drop=True)
 
@@ -614,14 +632,23 @@ def score(gold, labels, votes, pool, schema_city, sb_verdicts=None, kappas=KAPPA
             # a gold item not in the snapshot has no fitted label; it is outside every scored population
             q_by[arm][kap] = q_col
             fits[(arm, kap)] = {"summary": summ, "q": all_q}
+    # An item in the snapshot can still lack a posterior: its gold label_type differs from the snapshot's (a label
+    # re-typed between the pulls), so the fit of its gold type does not hold it. Left in, its NaN would read as 0.5 in
+    # nested_cv and poison nested_boot's selection; it is dropped from every scored population and counted instead.
+    no_post = g.in_snapshot.to_numpy() & np.isnan(np.stack([q_by[a][k] for a in ARMS for k in kappas])).any(0)
+    if no_post.any():
+        warnings.warn(f"{int(no_post.sum())} gold item(s) in the snapshot have no posterior (gold label_type differs "
+                      "from the snapshot's); left out of every scored population", RuntimeWarning, stacklevel=2)
+        g["scored"] = g.in_snapshot & ~no_post
+        set_populations(g)
     y = g.y.to_numpy()
     prim = g.primary.to_numpy()
     q_cv, chosen = {}, {}
     for arm in ARMS:
-        qk = {k: np.nan_to_num(v, nan=0.5) for k, v in q_by[arm].items()}
+        qk = {k: np.nan_to_num(v, nan=0.5) for k, v in q_by[arm].items()}  # NaN only outside every population
         q_cv[arm], chosen[arm] = nested_cv(qk, y, g.fold.to_numpy(), prim, kappas)
-        g[f"q_{arm}"] = np.where(g.in_snapshot, q_cv[arm], np.nan)
-        g[f"v_{arm}"] = np.where(g.in_snapshot, verdict(q_cv[arm]), "")
+        g[f"q_{arm}"] = np.where(g.scored, q_cv[arm], np.nan)
+        g[f"v_{arm}"] = np.where(g.scored, verdict(q_cv[arm]), "")
         for k in kappas:
             g[f"q_{arm}_k{k:g}"] = q_by[arm][k]
     gp = g[g.primary].reset_index(drop=True)
@@ -633,7 +660,7 @@ def score(gold, labels, votes, pool, schema_city, sb_verdicts=None, kappas=KAPPA
         prim_c = contrast(ok, ok_m2, gp.pano_id, n_boot, seed)
         dec_c = contrast((gd[f"v_{arm}"] == gd.expert).to_numpy(), (gd.majority2 == gd.expert).to_numpy(),
                          gd.pano_id, n_boot, seed)
-        ins = g.in_snapshot.to_numpy()
+        ins = g.scored.to_numpy()
         gs = g[ins].reset_index(drop=True)
         qk = {k: q_by[arm][k][ins] for k in kappas}
         ref = (gs.majority2 == gs.expert).to_numpy()
@@ -648,7 +675,7 @@ def score(gold, labels, votes, pool, schema_city, sb_verdicts=None, kappas=KAPPA
         per_type = {t: contrast(ok[gp.label_type == t], ok_m2[gp.label_type == t], gp.pano_id[gp.label_type == t],
                                 n_boot, seed) for t in LABEL_TYPES}
         yp = gp.y.to_numpy()
-        ad = g[g.in_snapshot & g.ai_disagree & (g.majority2 == "")]
+        ad = g[g.scored & g.ai_disagree & (g.majority2 == "")]
         per_kappa = {f"{k:g}": {"agree": ts.rate((verdict(q_by[arm][k][g.primary.to_numpy()]) == gp.expert).sum(),
                                                  len(gp)),
                                 "brier": brier(q_by[arm][k][g.primary.to_numpy()], yp)} for k in kappas}
@@ -668,12 +695,16 @@ def score(gold, labels, votes, pool, schema_city, sb_verdicts=None, kappas=KAPPA
         qs = np.concatenate([q for _, q in fits[(arm, kap_all)]["q"]])
         out["arms"][arm]["coverage"] = {"kappa": kap_all, **coverage(pool, labels, uids, qs, schema_city)}
     if sb_verdicts is not None:
-        sb = gp[["label_uid", "expert"]].merge(sb_verdicts[["label_uid", "rule_majority2", "h_agree", "h_dis"]],
-                                               on="label_uid", how="left", validate="one_to_one")
-        tallies_differ = int(((sb.h_agree.astype(float) != gp.s_a) | (sb.h_dis.astype(float) != gp.s_d)).sum())
-        out["scoreboard_check"] = {"n": int(len(sb)), "pool_majority2": ts.rate(
+        sb = gp[["label_uid", "expert", "s_a", "s_d"]].merge(
+            sb_verdicts[["label_uid", "rule_majority2", "h_agree", "h_dis"]], on="label_uid", how="left",
+            validate="one_to_one", indicator=True)
+        # an item missing from verdicts.csv is neither decided by the pool's majority2 nor a tally difference
+        found = (sb.pop("_merge") == "both").to_numpy()
+        sb = sb[found]
+        tallies_differ = int(((sb.h_agree.astype(float) != sb.s_a) | (sb.h_dis.astype(float) != sb.s_d)).sum())
+        out["scoreboard_check"] = {"n": int(len(gp)), "pool_majority2": ts.rate(
             (sb.rule_majority2 == sb.expert).sum(), int((sb.rule_majority2 != "").sum())),
-            "tallies_differ": tallies_differ}
+            "tallies_differ": tallies_differ, "not_in_verdicts": int((~found).sum())}
     out["n_boot"], out["seed"] = n_boot, seed
     return out, g
 
@@ -682,6 +713,7 @@ def counts_block(gold, g):
     d = gold[gold.decided]
     return {"gold_items": int(len(gold)), "decided": int(len(d)),
             "decided_masked": int(len(g)), "in_snapshot": int(g.in_snapshot.sum()),
+            "in_snapshot_no_posterior": int((g.in_snapshot & ~g.scored).sum()),
             "ai_disagree_in_snapshot": int((g.in_snapshot & g.ai_disagree).sum()),
             "primary": int(g.primary.sum()),
             "primary_by_round": {r: int((g.primary & (g["round"] == r)).sum()) for r in ("1", "2")},
@@ -709,23 +741,29 @@ def render_counts(j):
     lines = ["| Count | Value |", "|---|---:|",
              f"| Gold items / decided / decided masked-only | {c['gold_items']} / {c['decided']} / "
              f"{c['decided_masked']} |",
-             f"| Decided masked-only items found in the snapshot | {c['in_snapshot']} |",
-             f"| of which AI Disagrees | {c['ai_disagree_in_snapshot']} |",
-             f"| **Primary population** (AI Disagrees that majority2 decides, snapshot tallies, experts removed) | "
-             f"**{c['primary']}** on {c['n_panos_primary']} panoramas |",
-             f"| primary, round 1 / round 2 | {c['primary_by_round']['1']} / {c['primary_by_round']['2']} |",
-             "| primary, per type | " + ", ".join(f"{t} {n}" for t, n in c["primary_by_type"].items()) + " |",
-             f"| Decisive items (any decided item the margin rule decides) | {c['decisive']} |",
-             f"| Deployments fitted / labels of the five types / with a kept vote | {s['n_deployments']} / "
-             f"{s['n_labels']:,} / {s['n_labels_voted']:,} |",
-             f"| Kept votes (human Agree / Disagree, experts removed) | {s['human_ad']:,} |",
-             f"| Left out: AI votes / expert-account votes / human Unsure / duplicate | {s['ai']:,} / {s['expert']:,} / "
-             f"{s['unsure']:,} ({100 * s['unsure'] / max(1, s['unsure'] + s['human_ad']):.1f}% of non-expert human "
-             f"votes) / {s['duplicate']:,} |"]
+             f"| Decided masked-only items found in the snapshot | {c['in_snapshot']} |"]
+    # rendered only when nonzero, so a results.json without the field (the first 2026-11 run) renders unchanged
+    if c.get("in_snapshot_no_posterior"):
+        lines.append(f"| of which without a posterior (gold type differs from the snapshot's; left out of every "
+                     f"population) | {c['in_snapshot_no_posterior']} |")
+    lines += [f"| of which AI Disagrees | {c['ai_disagree_in_snapshot']} |",
+              f"| **Primary population** (AI Disagrees that majority2 decides, snapshot tallies, experts removed) | "
+              f"**{c['primary']}** on {c['n_panos_primary']} panoramas |",
+              f"| primary, round 1 / round 2 | {c['primary_by_round']['1']} / {c['primary_by_round']['2']} |",
+              "| primary, per type | " + ", ".join(f"{t} {n}" for t, n in c["primary_by_type"].items()) + " |",
+              f"| Decisive items (any decided item the margin rule decides) | {c['decisive']} |",
+              f"| Deployments fitted / labels of the five types / with a kept vote | {s['n_deployments']} / "
+              f"{s['n_labels']:,} / {s['n_labels_voted']:,} |",
+              f"| Kept votes (human Agree / Disagree, experts removed) | {s['human_ad']:,} |",
+              f"| Left out: AI votes / expert-account votes / human Unsure / duplicate | {s['ai']:,} / {s['expert']:,} / "
+              f"{s['unsure']:,} ({100 * s['unsure'] / max(1, s['unsure'] + s['human_ad']):.1f}% of non-expert human "
+              f"votes) / {s['duplicate']:,} |"]
     if "scoreboard_check" in j:
         sc = j["scoreboard_check"]
         lines.append(f"| Check: majority2 on the 2026-10-27 pool tallies (the scoreboard's), same items | "
-                     f"{_r(sc['pool_majority2'])}; tallies differ from the snapshot's on {sc['tallies_differ']} |")
+                     f"{_r(sc['pool_majority2'])}; tallies differ from the snapshot's on {sc['tallies_differ']}"
+                     + (f"; {sc['not_in_verdicts']} not in verdicts.csv" if sc.get("not_in_verdicts") else "")
+                     + " |")
     return "\n".join(lines)
 
 
@@ -881,7 +919,10 @@ def render_provenance(j):
                       f"{'yes' if p['gold_matches_pin'] else 'NO'}) |",
                       f"| rawLabels snapshot (round 3's, sha256 of the sorted per-file list) | "
                       f"`{p['snapshot_sha256']}` ({p['n_snapshot_files']} files, every one written before "
-                      f"{RATED_AFTER}) |",
+                      f"{RATED_AFTER}"
+                      + ("" if "snapshot_matches_pin" not in p else
+                         f"; matches `SNAPSHOT_SHA256` in the module: {'yes' if p['snapshot_matches_pin'] else 'NO'}")
+                      + ") |",
                       f"| relabel_pool.csv | `{p['pool_sha256']}` |",
                       f"| scoreboard verdicts.csv (private) | `{p['verdicts_sha256']}` |",
                       f"| gold_posteriors.csv (private) | `{p['posteriors_sha256']}` |",
@@ -931,6 +972,10 @@ def cmd_score(args):
     if len(experts) < 2:
         sys.exit("EXPERTS must name both expert accounts (EXPERTS=\"<name>=<user_id>,<name>=<user_id>\"): their votes "
                  "are left out of every fit, and without them the gold raters' own votes would be crowd evidence")
+    # fail closed, as cmd_report: without cityparams.conf the gate would know only the gold's own deployments, and the
+    # schemas of the other non-public ones are only in the conf
+    if not os.path.exists(args.cityparams):
+        sys.exit(f"refusing to score: {args.cityparams} not found, and the privacy gate needs it (pass --cityparams)")
     gold = adj.load_gold(args.gold)
     cities = sorted(set(gold.city_id))
     snapshot_files_ok(args.rawlabels, cities)
@@ -951,16 +996,17 @@ def cmd_score(args):
     g[cols].sort_values("label_uid").to_csv(ppath, index=False, lineterminator="\n")
     files = [f"{c}.csv" for c in cities]
     gold_sha = rl.sha256_file(args.gold)
+    snap_sha = _dir_sha(args.rawlabels, files)
     j["provenance"] = {"gold_sha256": gold_sha, "gold_matches_pin": gold_sha == ts.GOLD_SHA256,
-                       "snapshot_sha256": _dir_sha(args.rawlabels, files), "n_snapshot_files": len(files),
+                       "snapshot_sha256": snap_sha, "snapshot_matches_pin": snap_sha == SNAPSHOT_SHA256,
+                       "n_snapshot_files": len(files),
                        "pool_sha256": rl.sha256_file(args.pool),
                        "verdicts_sha256": rl.sha256_file(args.scoreboard_verdicts) if args.scoreboard_verdicts else None,
                        "posteriors_sha256": rl.sha256_file(ppath), "n_experts": len(experts),
                        "git_commit": ts._git_commit(), "python": platform.python_version(), "pandas": pd.__version__,
                        "numpy": np.__version__, "cities_read_at": lists["read_at"], "n_public": len(lists["public"])}
     text = ts.dumps(j)
-    all_cities = {c: s for s, c in rl.cityparams(open(args.cityparams).read())[0].items()} \
-        if os.path.exists(args.cityparams) else {c: s for s, c in schema_city.items()}
+    all_cities = {c: s for s, c in adj.schema_city_map(open(args.cityparams).read()).items()}
     try:
         ts.privacy_gate(text + "\n".join(render_blocks(j).values()), lists, all_cities)
     except ValueError as e:

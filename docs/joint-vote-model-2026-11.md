@@ -400,7 +400,8 @@ therefore worth pre-registering with a stratum that oversamples labels where it 
 after the run continued every capped fit to the 1e-7 tolerance (1,014 to 3,279 iterations). No verdict on any primary
 gold item changed. The largest posterior change on a primary item was 0.011, at a `kappa` never selected; elsewhere it
 was at most 2e-4. The coverage fits (`votes` at 10, `labeler` at 5) flip no pool label. Two unselected fits do flip
-pool labels (192 at `votes` 0.5 Obstacle, 2,996 at `labeler` 0.5 SurfaceProblem); they are in no published table. The
+verdicts: 192 of all fitted Obstacle labels at `votes` 0.5 and 2,996 of all fitted SurfaceProblem labels at
+`labeler` 0.5, of which 7 and 38 are among the pool's AI Disagrees. They are in no published table. The
 check is a scratch script, not part of the module, so a rerun should raise `max_iter` rather than rely on it. Since
 the review, `fit_ds` stops at 5,000 iterations and warns about any fit that does not converge (see the corrections
 below). The committed `results.json` was fit at the 1,000 cap, and the check above is what covers it.
@@ -482,6 +483,33 @@ follows.
   for a rerun.
 - **Deferred.** Regenerating `results.json` needs the private gold table and the rawLabels snapshot, which only Jon
   has.
+
+### Corrections after review (2026-12-02)
+
+A post-merge review of [#132](https://github.com/ProjectSidewalk/sidewalk-validator-ai/pull/132) re-derived the
+numbers and ran single-line mutations of the module against its tests. None of these changes the rule, its inputs
+or its outcome.
+
+- **A gold item without a posterior (code).** An item found in the snapshot under another label type (a label
+  re-typed between the pulls) had no posterior in the fit of its gold type. `nested_cv` read its NaN as 0.5, but
+  `nested_boot` took it raw and then picked the largest `kappa` in every resample, so the point estimate and its
+  interval came from different selections. `score` now leaves such an item out of every scored population and counts
+  it (`counts.in_snapshot_no_posterior`; the counts table shows it when it is not 0), and `nested_boot` refuses a NaN.
+  The committed run had none: every one of its 720 in-snapshot items has a posterior.
+- **Tests (code).** 24 of the reviewer's 48 single-line mutations of the module survived the tests. New tests pin the
+  nested bootstrap against a written-out loop, the tie rules, the selection on the primary items, the nested
+  intervals on the primary and decisive rows, folds by panorama, every part of the rule, the labeler and deployment
+  priors, the label-switch refusal, the soft target, the sign of the Brier contrast, the coverage counts, and the
+  guards in `score`. All 48 mutations now fail a test.
+- **`score` refuses without `cityparams.conf` (code),** as `report` already did. It used to fall back to the gold
+  table's own deployments for the privacy gate.
+- **Scoreboard check (code).** An item missing from `verdicts.csv` counted as decided by the pool's `majority2` and
+  as a tally difference. It now counts as neither and is reported (`not_in_verdicts`). All 282 items were found in the
+  committed run, so its row is unchanged.
+- **Snapshot pin (code).** `score` compares the snapshot's sha256 with `SNAPSHOT_SHA256` in the module, as it does
+  for the gold table, and the provenance table says whether it matches. Before, only file times were checked.
+- **Convergence wording (fixed in place).** The 192 and 2,996 flips are over all fitted labels of the type, not
+  over pool labels. Among the pool's AI Disagrees they are 7 and 38.
 
 ## Provenance
 
