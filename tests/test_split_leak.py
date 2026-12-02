@@ -602,6 +602,9 @@ def test_bound_and_report_on_the_toy_root_blank_thin_strata_and_name_no_deployme
                     "42", "--g-seeds", "42", "--g-source", "stored", "--out", str(root["out"]),
                     "--n-boot", "50"]) == 0
     res = json.loads((root["out"] / "results.json").read_text())
+    # the Agree floor came after the results, so it is recorded beside the pre-registered constants, not in them
+    assert res["post_result_constants"] == {"agree_floor": sl.AGREE_FLOOR}
+    assert res["constants"] == sl.constants() and "agree_floor" not in res["constants"]
     assert res["rule"]["contrast"].startswith("not estimable") and res["rule"]["provisional"] is True
     assert res["rule"]["inflation"].endswith("(provisional: 1 of 3 seeds)")
     assert res["rule"]["estimable_seeds"] == {"contrast": 0, "inflation": 1}
@@ -700,6 +703,7 @@ def test_the_doc_quotes_the_constants_and_the_rule():
     assert f"{sl.CENSUS_MIN_FRACTION:.0%}" in text and f"precision {sl.PRECISION_TARGET}" in text
     assert f"{sl.MERGE_RADIUS_M:g} m" in text and "k = 1, 2, 3+" in text
     assert "three seeds" in text and sl.CONFIRMATORY_SEEDS == 3
+    assert f"thresholds ≥ {sl.AGREE_FLOOR}" in text                  # the Agree floor, added after the results
     # The status line, now in its post-run form: it says the stages ran and quotes the rule's labels as the
     # committed results.json prints them (up to the first parenthesis).
     status = re.search(r"^\*\*Status \((\d{4}-\d{2}-\d{2})\): (.*?)\*\*", text, re.MULTILINE | re.DOTALL)
@@ -707,7 +711,11 @@ def test_the_doc_quotes_the_constants_and_the_rule():
     line = " ".join(status.group(2).split())
     assert "Stages 0–2 have run" in line and "run held" not in line.lower()
     with open(os.path.join(os.path.dirname(DOC), "split-leak-2026-11", "results.json")) as f:
-        rule = json.load(f)["rule"]
+        results = json.load(f)
+    rule = results["rule"]
+    # results.json written before the floor was recorded has no post_result_constants; once regenerated, it must
+    # carry the code's floor
+    assert results.get("post_result_constants", {}).get("agree_floor", sl.AGREE_FLOOR) == sl.AGREE_FLOOR
     for key in ("contrast", "inflation"):
         stem = rule[key].split(" (")[0]
         assert f'"{stem}"' in line, (key, stem)
