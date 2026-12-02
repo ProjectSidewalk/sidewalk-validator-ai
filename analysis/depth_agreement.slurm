@@ -49,6 +49,8 @@ VITL_SHA256=${VITL_SHA256:-}
 # A real write, not touch: scrubbed has refused data writes while a 0-byte touch succeeded (running-on-hyak.md).
 if ! dd if=/dev/zero of="$W/.write_test.$$" bs=1M count=8 status=none; then echo "refusing to run: cannot write 8 MiB under $W"; exit 2; fi
 rm -f "$W/.write_test.$$"
+# An inherited CONDA_PREFIX makes Lmod refuse the next line, fatal under set -e (crop_constant_recrop.slurm).
+unset CONDA_PREFIX
 module load conda
 eval "$(conda shell.bash hook)"
 conda activate "/gscratch/makelab/$USER/envs/sidewalk-validator-ai"

@@ -137,7 +137,9 @@ def slice_table(pred, by, train=None, min_n=MIN_N, n_boot=N_BOOT, seed=0):
     """One row per slice of ``pred`` (columns ``label_uid, true, p_incorrect, severity, tags``, ``pano_id`` for the
     panorama bootstrap and, if present, ``city``): ``n``, ``n_correct``, ``n_incorrect``, ``auc`` [``auc_lo``,
     ``auc_hi``] of the incorrect score, ``accuracy`` at 0.5, ``max_city_share`` (the largest share of the slice from
-    one deployment: near 1 means the slice is one city's labels) and, with ``train`` (the training rows, same
+    one deployment: near 1 means the slice is one city's labels; of the rows that name a city, and it raises when no
+    row does. ``analysis/crop_constant_sweep.py`` divides by all the slice's rows and gives None instead; the two agree
+    whenever every row has a city, as in every split so far) and, with ``train`` (the training rows, same
     columns), ``train_n`` and ``needs_data`` (``train_n < THIN_TRAIN``). Accuracy is NaN under ``min_n``; the AUC is
     NaN under ``min_n`` or when the smaller class has fewer than ``MIN_CLASS_FOR_CI`` labels."""
     d = with_slice(pred, by)

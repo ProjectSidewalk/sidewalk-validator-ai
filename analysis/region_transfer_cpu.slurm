@@ -18,6 +18,8 @@
 set -euo pipefail
 STEP="${STEP:?set STEP (variants|calibrate|cleanup)}"; LT="${LT:?set LT}"
 ENV="${ENV:-/gscratch/makelab/$USER/envs/sidewalk-validator-ai}"
+# An inherited CONDA_PREFIX makes Lmod refuse the next line, fatal under set -e (crop_constant_recrop.slurm).
+unset CONDA_PREFIX
 module load conda
 eval "$(conda shell.bash hook)"
 conda activate "$ENV"
