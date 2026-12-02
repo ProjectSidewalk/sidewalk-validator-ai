@@ -629,8 +629,14 @@ def test_bound_and_report_on_the_toy_root_blank_thin_strata_and_name_no_deployme
 
 def test_slices_use_the_first_seed_of_each_arm_on_a_two_seed_run(root):
     """With two seeds per arm, every slice table (and the held-out deltas) is computed from seed 42 of each arm, the
-    seed its heading names: the section equals the one built from seed 42 alone."""
+    seed its heading names: the section equals the one built from seed 42 alone. Two severity values make the L
+    arm's per-slice training counts differ by seed, so they are pinned to seed 42 too."""
     rng = np.random.default_rng(1)
+    manifest = pd.read_csv(root["manifest"], dtype=str, keep_default_na=False)
+    manifest["severity"] = np.where(np.arange(len(manifest)) % 2, "3", "1")
+    manifest.to_csv(root["manifest"], index=False)
+    assert split_data.main(["--label_type", T, "--out", str(root["data"]), "--rawlabels", str(root["raw"]),
+                            "--holdout-cities", "gamma"]) == 0
     for s in (42, 43):
         make(root, s)
     sl.check(root["data"], root["runs"], [T], [42, 43], root["raw"], root["out"])
@@ -644,6 +650,9 @@ def test_slices_use_the_first_seed_of_each_arm_on_a_two_seed_run(root):
     first, extras1 = sl.load_study(root["data"], root["runs"], [T], [42], [42], "stored")
     assert not np.array_equal(both[0].l_pred[42], both[0].l_pred[43])       # the seeds differ, so the test bites
     assert not np.array_equal(both[0].g_pred[42], both[0].g_pred[43])
+    sev = extras[T]["prod"]["severity"]
+    train_counts = {s: sev[both[0].l_split[s] == "train"].value_counts().to_dict() for s in (42, 43)}
+    assert len(train_counts[42]) == 2 and train_counts[42] != train_counts[43]
     section = sl.slice_section(both[0], extras[T], n_boot=20)
     assert section == sl.slice_section(first[0], extras1[T], n_boot=20)
     headings = re.findall(r"^### (.*)$", section, re.MULTILINE)
@@ -696,7 +705,8 @@ def test_make_split_refuses_runs_under_the_data_directory(root, capsys):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def test_the_doc_quotes_the_constants_and_the_rule():
-    text = open(DOC).read()
+    with open(DOC, encoding="utf-8") as f:
+        text = f.read()
     assert f"±{sl.INFLATION_MARGIN}" in text and f"{sl.N_BOOT:,}" in text
     assert f"bootstrap seed {sl.BOOT_SEED}" in text
     assert f"fewer than {sl.MIN_UNEXPOSED} unexposed" in text
@@ -715,7 +725,8 @@ def test_the_doc_quotes_the_constants_and_the_rule():
     rule = results["rule"]
     # results.json written before the floor was recorded has no post_result_constants; once regenerated, it must
     # carry the code's floor
-    assert results.get("post_result_constants", {}).get("agree_floor", sl.AGREE_FLOOR) == sl.AGREE_FLOOR
+    if "post_result_constants" in results:
+        assert results["post_result_constants"]["agree_floor"] == sl.AGREE_FLOOR
     for key in ("contrast", "inflation"):
         stem = rule[key].split(" (")[0]
         assert f'"{stem}"' in line, (key, stem)
@@ -728,7 +739,8 @@ def test_the_doc_quotes_the_constants_and_the_rule():
 def test_the_committed_outputs_match_the_provenance_pins():
     """``design.json``, ``bound.json`` and ``results.json`` beside the page hash to the sha256s its Provenance
     section pins, so none of them can be swapped or hand-edited without the doc noticing."""
-    text = open(DOC).read()
+    with open(DOC, encoding="utf-8") as f:
+        text = f.read()
     prov = text[text.index("## Provenance"):text.index("## Reproduce")]
     for name in ("design.json", "bound.json", "results.json"):
         pin = re.search(rf"`{re.escape(name)}`\s+`([0-9a-f]{{64}})`", prov)
