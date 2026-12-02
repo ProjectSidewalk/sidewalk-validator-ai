@@ -321,10 +321,10 @@ setting differed by on this metric (Pre-registered rule), so it shows nothing by
   labels and recipe, a file-level split inflated test AUC by at most about 0.01 pooled (nominal 95% upper bound),
   and probably less; per type the upper bounds reach about 0.02. The bound is nominal because, with three seeds
   per arm, each interval under-covers in one of the null simulations (Limits); allowing fully for seed variance
-  puts the pooled upper bound nearer +0.013 (a reviewer's approximation, not a pre-registered figure). This is descriptive, because the grouped arm is round
-  3's stored runs (J1). The panorama-grouped split stays (it costs nothing and closes the mechanism), but the
-  mechanism itself is small under round 3's conditions. This does not measure the 2025-08 file split, whose crops,
-  labels and tilt correction differ (Limits).
+  puts the pooled upper bound nearer +0.013 (a reviewer's approximation, not a pre-registered figure). This is
+  descriptive, because the grouped arm is round 3's stored runs (J1). The panorama-grouped split stays (it costs
+  nothing and closes the mechanism), but the mechanism itself is small under round 3's conditions. This does not
+  measure the 2025-08 file split, whose crops, labels and tilt correction differ (Limits).
 
 ### Next steps (CPU only, deferred; nothing runs in this PR)
 
@@ -425,9 +425,9 @@ rule does not read the corrected columns.
   (array), report `43571341`, keep `43571343`.
 - Durable copy of the small outputs (predictions, training records, splits, logs, report):
   `/gscratch/makelab/$USER/split-leak-2026-11/` (175 MB), made by the keep jobs (command under Reproduce). It holds
-  everything `report` reads, so a regeneration needs nothing from scrubbed. The keep filter skips `.txt`, so the two
-  array task lists (`split_leak_tasks_stage1.txt`, `split_leak_tasks_stage2.txt`) were copied in by hand on
-  2026-12-02 (`cp -a -n`, sha256 checked against the originals).
+  everything `report` reads from `$RUNS`, so a regeneration needs nothing from scrubbed. The keep filter skips
+  `.txt`, so the two array task lists (`split_leak_tasks_stage1.txt`, `split_leak_tasks_stage2.txt`) were copied in
+  by hand on 2026-12-02 (`cp -a -n`, sha256 checked against the originals).
 
 ## Reproduce
 
@@ -455,3 +455,7 @@ sbatch --parsable --account=makelab --partition=ckpt-all --cpus-per-task=1 --mem
   --wrap="mkdir -p $KEEP && rsync -a --prune-empty-dirs --include='*/' --include='*.csv' --include='*.json' \
   --include='*.md' --exclude='checkpoint-*/' --exclude='*' $RUNS/ $KEEP/ && rsync -a logs/ $KEEP/logs/ && du -sh $KEEP"
 ```
+
+The `--exclude='checkpoint-*/'` in it has no effect: rsync applies the first rule that matches, and `--include='*/'`
+comes first, so checkpoint directories are still entered and their `.json` files copied. That is why the keep copy
+holds three `checkpoint-217/*.json` files. The command above is recorded as it ran, not corrected.
