@@ -171,8 +171,9 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
   sequentially (about 23 for stage 1, minutes apart), and stops without retrying on any rsync error other than 23
   (missing files). Its own default destination is the lab's durable store, which cannot take this volume, so the
   submit script always passes `DEST` and refuses one outside the working directory.
-- Preconditions, both still to be checked: klone can reach the panorama store (to be tested with one connection; not
-  tested yet), and klone is free of the other runs now using it.
+- Preconditions, met before the run: klone reached the panorama store (the stage job, klone job 43577058 on
+  2026-11-27, pulled all 7,776 listed CurbRamp panoramas, 74 GB, in 8 sequential batches with no rsync error), and the
+  go was given once klone was free (decision 4).
 
 ## 7. Decisions (Jon, 2026-11-25)
 
@@ -236,9 +237,12 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
    section was written, three things were not verified from the Mac: the marker's contents and change time on the
    context-arms store, which clock scrubbed's purge uses, and how many of the needed panoramas the store holds. The
    plan was to read `stat -c '%n %x %y %z'` on klone for the marker and two SurfaceProblem panoramas before the real
-   submission. That reading was not recorded, in this repository or in its commit messages, and neither was the
-   dry run's output or `stage_files.json`'s `to_transfer`. What is recorded is that the run went ahead with the
-   shared store: preflight and the gates passed, and G3 held for the rows read from both stores (section 8.1).
+   submission. That reading was not recorded before the run. What the kept records show (section 9): the launch's
+   own check (`submit_20261127.log`, `shared_store_check.json`) read the store as staged on 2026-11-23, holding all
+   13,630 SurfaceProblem panoramas and 1,567 of CurbRamp's 9,343; `stage_files.json` lists 7,776 to transfer; and
+   preflight and the gates passed, with G3 holding for the rows read from both stores (section 8.1). On 2026-12-02 a
+   read on klone gave the marker a change time of 2026-11-23 and a modification time of 2026-10-05, as assumed. Which
+   clock the purge itself uses is still not known.
 4. **The go** (decided 2026-11-25). Given. The run starts after issue #3's Stage 0 (PR #126, merged) has run and
    klone is free. The session that launches it tells Jon before submitting anything.
 5. **The issue's two boxes** (decided 2026-11-25). Jon agreed that the clipping item and the publish-guard backstop
@@ -251,13 +255,17 @@ CLI flag, deleting checkpoints after evaluation.
 ## 8. Results
 
 Stage 1 (CurbRamp, SurfaceProblem), seeds 42 to 46, all 30 trainings at code `999e15b` (klone jobs 43595783 to
-43595817; `crop_constant_jobs.txt`). Read-out: klone job 43614392, `compare` then `report`. Full generated tables:
+43595817, not contiguous; `crop_constant_jobs.txt`). Read-out: klone job 43614392, a CPU job that ran `compare`, then
+`report` (section 9, step 5). Full generated tables:
 [`crop-constant-2026-11/tables.md`](crop-constant-2026-11/tables.md), the sensitivity curve
 [`crop_constant.png`](crop-constant-2026-11/crop_constant.png), and
 [`provenance.json`](crop-constant-2026-11/provenance.json).
 
-The first launch (2026-11-27) never trained: preflight failed twice, first on an inherited `CONDA_PREFIX` under
-`set -e` and then on a rawLabels default (`$R3/rawlabels`) that does not exist on klone. Both were fixed before any
+`crop_constant_jobs.txt` records three submission chains. The first launch (2026-11-27: stage 43577058, then
+preflight 43577059) staged CurbRamp's panoramas and never trained: preflight failed on an inherited `CONDA_PREFIX`
+under `set -e`. The second (2026-11-28, preflight 43595364) failed on a rawLabels default (`$R3/rawlabels`) that does
+not exist on klone. Each failure cancelled the rest of its chain. The third (preflight 43595783, recrop 43595784,
+gates 43595785, trainings 43595786 to 43595817) is the run reported here. Both were fixed before any
 re-cut or training ran (`02a956c`, `999e15b`), and the chain was resubmitted unchanged otherwise (`RESTAGE=0`, the 75 GB
 already staged reused, trainings at `--nice=50`).
 
@@ -272,7 +280,7 @@ rows and from both stores read), so the regenerated baseline is round 3's crops 
 
 **Outcome: `no_change`.** No arm passes for every swept type; no arm passes for any type.
 
-| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | MDD |
+| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | lower half-width (`tables.md`: MDD) |
 |---|---|---|---|---|---|---|---|---|
 | CurbRamp | c4000 | −0.0044 | [−0.0103, +0.0011] | [−0.0112, +0.0021] | 0 of 5 | −0.0095 | fail | 0.0068 |
 | CurbRamp | c8000 | −0.0001 | [−0.0045, +0.0039] | [−0.0064, +0.0060] | 3 of 5 | −0.0134 | fail | 0.0063 |
@@ -282,8 +290,8 @@ rows and from both stores read), so the regenerated baseline is round 3's crops 
 Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The upper ends of
 the 97.5 % intervals bound the gain: on `test`, the data rule out gains above about +0.006 AUC for CurbRamp
 (hierarchical upper end at c8000, +0.0060) and +0.009 for SurfaceProblem (hierarchical upper end at c4000,
-+0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The MDD column (0.006 to 0.010)
-is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
++0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The lower half-width (0.006 to
+0.010; `tables.md` calls it MDD) is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
 about half the time ("Corrections after review" below). A smaller crop (c4000) is behind for CurbRamp on all five
 seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
 
@@ -314,8 +322,9 @@ SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces
   "The city–class confound"), so a pooled Δ can mix a better ranking inside each city with a shift between cities.
   Held-out SurfaceProblem at c4000 shows the effect: +0.0169 pooled against −0.0089 within-city (section 8.3). It
   caused no false positive here, since no `test` point estimate is above zero and every held-out within-city Δ is
-  negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. It was not computed for
-  stage 1: the per-seed predictions are on klone only.
+  negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. Since 2026-12-02 `compare`
+  records it (`test_within`) and `report` adds the column; stage 1's committed tables predate that. The per-seed
+  predictions are kept (section 9), so the re-run that adds it needs no retraining.
 - **The slice tables lack `max_city_share`**, the largest one-deployment share of each slice, which
   [`decisions.md`](decisions.md) asks every slice table to report. `compare` now records it and `report` adds the
   column when it is present (see "Corrections after review" below). Stage 1's `tables.md` predates that fix.
@@ -343,7 +352,7 @@ and stage 2 is not run. No committed output was regenerated or edited.
   (CurbRamp) and +0.0089 (SurfaceProblem) on `test` are ruled out. The held-out within-city intervals are wider,
   with hierarchical upper ends of +0.0214 to +0.0309 (`tables.md`, "Held-out deployments"), so a held-out gain of
   that size is not ruled out. The `MDD` column and its footnote in `tables.md` are generated and unchanged; the
-  code's docstring now says what the number is.
+  code's docstring now says what the number is (and, since 2026-12-02, so do `report` and `compare`; next section).
 - **#51's fixed-238 context row.** Section 5 listed it as reported, but `compare` ran without `--fixed238`, so
   `tables.md` has no such row. Section 5 now says so.
 - **Section 8.4** quoted CurbRamp's missing-tactile-warning gain on held-out (+0.0108 at c4000) without the same
@@ -363,6 +372,31 @@ and stage 2 is not run. No committed output was regenerated or edited.
   and the column to `tables.md`, and change both files' sha256. The fix touches no Δ, interval, verdict or
   outcome.
   That re-run needs the predictions on klone and is deferred to Jon.
+
+### Follow-ups after the post-merge review (2026-12-02)
+
+A post-merge review of PR #134, with a second opinion, found no blocking problem; the result stands. Its fixes went
+into a follow-up PR. None changes a committed output or any number above: `tables.md`, the figure and
+`provenance.json` are as the read-out wrote them.
+
+- **The generator's labels.** `report` now calls the old `MDD` column "lower half-width", with a footnote that says it
+  is not a minimum detectable difference, and `compare` prints both intervals with their upper ends instead of the
+  bare MDD. `compare.json` keeps the key `mdd`, so stage 1's record still renders.
+- **The within-city `test` ΔAUC** is now recorded by `compare` (`test_within`, reported beside the pooled Δ, deciding
+  nothing) and shown by `report` when present.
+- **Deferred to Jon: one regeneration** on klone from the kept predictions (section 9), which would add the within-city
+  `test` Δ and `max_city_share` and rename the column. It would change `tables.md`'s and `compare.json`'s sha256 (and
+  `provenance.json`'s record of them), and nothing else: the decision rule, its inputs and every Δ and interval are
+  unchanged code.
+- **The evidence was preserved** before the scrubbed purge could reach it (about 2026-12-19): section 9 lists the
+  kept records.
+- **Code hardening**, none of which the stage-1 run met: the shared-store check's record now agrees with its exit
+  status under `--require-complete`; an unmarked shared store is not searched; a gone shared marker is
+  `PanoStoreUnavailable` in every recrop task; a stat error while dating the store is an outage; `preflight` refuses a
+  complete type outside its types and, on a store outage, records the missing counts as unknown (null) rather than 0;
+  the submit script refuses a `,` in `TYPES` or `SHARED_TYPES`, a relative `R3` or `RAWLABELS`, a `,` or a space in
+  `R3`, `RAWLABELS` or `PANO_STORE`, and `SHARED_STORE=/`, and drops trailing slashes from each `PANO_STORE` entry.
+  Seven new tests cover command-line wiring that a refactor could otherwise drop with a green suite.
 
 ## 9. Reproduce
 
@@ -387,13 +421,40 @@ run (2026-11-29):
 
 | record | sha256 |
 |---|---|
-| `compare.json` (kept off the repo; a copy is in `/gscratch/makelab/$USER/crop-constant-2026-11-keep`) | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
+| `compare.json` (kept off the repo, like every record below; see "Kept records") | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
 | `gates.json` | `a19dd54920ac4acccd41a73be1254844ae70b97ac01848bde52c91c2d626ad2e` |
 | `preflight.json` | `681eb0ff5c5390ed2fe049b1a134ff7371468a3e63cfcded9724e20dc7cfb1c8` |
 | `recrop_parity.csv` (per label, off the repo) | `a293a0a414e888aa938d270b92f70655ab88814a2194fc40b546f425dc6121e8` |
-| public city listing used by `report` (47 public) | `4d9be911e61f3ed012b6abd272b8a9df0258e91387ec79df14803afe6832337c` |
+| public city listing used by `report` (47 public; `cities_20261129.json`, fetched 2026-11-29) | `4d9be911e61f3ed012b6abd272b8a9df0258e91387ec79df14803afe6832337c` |
+| `crop_constant_jobs.txt` (the three submission chains, section 8) | `11e9d5e8837c3b4e7dd4e47e391ea3e051fd14b59594cc3d8f088736f166b005` |
+| `shared_store_check.json` (the launch's check of the shared store) | `34c9c377046112ae1dbec449ef23b7d278185b72ced39f571cda59035c74243a` |
+| `stage_files.json` (`to_transfer` 7,776) | `c77dca462d443bc9ff8498550730cf766f7b40fd0b1d3f0fd86d707ed0d02b9b` |
+| `readout/readout.slurm` (the read-out job, 43614392) | `c036c8dce5f1da09f829dec24e5006bcb95579b905d46ebc0bff37ae9672e428` |
 
-`recrop_parity.csv` is per label and stays off the repo.
+`recrop_parity.csv` is per label and stays off the repo. `provenance.json` records the listing as
+`"from": "cities_json", "fetched_on": null`: `report` writes that field, and it knows the date only when it fetches
+the listing itself. The listing was fetched on 2026-11-29 (its file name); `provenance.json` is generated output and
+is left as written.
+
+**Kept records** (copied 2026-12-02, before the scrubbed purge could reach the working directory, about 2026-12-19).
+On klone, `/gscratch/makelab/$USER/crop-constant-2026-11-keep`; a copy, with a `SHA256SUMS` manifest (sha256
+`0acc1c4aecc8bd8b7d8218a2b2137dafdb5cec8e6deeff79f026f84d1ce712a9`), is in `~/Data/crop-constant-2026-11-keep` on the
+Mac. 130 files, about 62 MB:
+
+- the records above: `compare.json`, `gates.json`, `preflight.json` and `preflight_missing.txt` (empty),
+  `recrop_parity.csv`, `shared_store_check.json` and `shared_store_missing.txt` (empty), `stage_files.json` and
+  `stage_files.txt`, `crop_constant_jobs.txt`, the first launch's output `submit_20261127.log`, and the listing
+  `cities_20261129.json`;
+- for each arm (`c4000`, `c6100`, `c8000`) and type: `split.csv`, `generation_run.json` and `predictions_s42.csv` to
+  `predictions_s46.csv`;
+- `runs/c<C>/<type>/s<seed>/training_run.json`, all 30;
+- `logs/`: the job logs of the stage, the three preflights, the five recrop tasks and the gates;
+- `training_logs/`: the 30 training logs, which `compare --logs-dir` reads for the "GPU per run" table;
+- `readout/`: `readout.slurm`, its log, its `compare.json` and `report/` (`tables.md`, `crop_constant.png`,
+  `provenance.json`, byte-identical to the committed ones).
+
+Not kept: the re-cut crops (`c<C>/<type>/` images, about 6 GB, regenerated by `recrop` at G3 parity), the staged
+panoramas, and the `recrop/` chunk files that `recrop_parity.csv` concatenates.
 
 ### klone recipe (Jon or the parent session; needs a live klone master and Jon's go)
 
@@ -419,12 +480,16 @@ env are only read.
    stage job in front; after a hand stage (step 2) pass `RESTAGE=0`. It chains preflight → recrop (array) → gates →
    the trainings. Job ids go to `$W/crop_constant_jobs.txt`. The launch refuses a shared store that would be more than
    20 days old by the end of the re-cut, counting 2 days of jobs (section 7, decision 3).
-5. **Mac:** copy each arm's `split.csv` and `predictions_s*.csv`, `runs/*/*/*/training_run.json`, the logs,
-   `preflight.json`, `gates.json` and `recrop_parity.csv` into `~/Data/sidewalk-validator-ai-crop-constant-2026-11/w`,
-   then `compare --work <that copy> --control-root $R3 --logs-dir <logs> [--fixed238 <#51's CurbRamp predictions>]
-   --out compare.json` (the registered seeds come from the code; copy every seed's files, since a seed left behind
-   reads as missing) and `report --compare compare.json --out-dir docs/crop-constant-2026-11`. Paste section 8 and
-   pin the hashes above. Keep `compare.json` in `~/Data` (compare refuses a path inside the repo). If `report`
+5. **Read-out.** Stage 1's ran on klone as a CPU job (`readout/readout.slurm`, job 43614392, `ckpt-all`, 8 CPUs,
+   48 GB, the conda env, the clone at `999e15b`), not on the Mac:
+   `compare --work $W --control-root $R3 --logs-dir <the clone>/logs --out $W/readout/compare.json`, then
+   `report --compare $W/readout/compare.json --cities-json $W/cities_20261129.json --out-dir $W/readout/report`,
+   with the listing saved from `/v3/api/cities` the same day. The three files in `readout/report/` were copied into
+   `docs/crop-constant-2026-11/`. The training logs are in the clone's `logs/`, where the trainings write. The same
+   two commands run anywhere from a copy of the kept records: point `--work` at the copy and `--logs-dir` at its
+   `training_logs/` (the registered seeds come from the code; copy every seed's files, since a seed left behind reads
+   as missing; `--fixed238 <#51's CurbRamp predictions>` adds the context row). Paste section 8 and pin the hashes
+   above. Keep `compare.json` out of the repo (compare refuses a path inside it). If `report`
    refuses for a non-public id, it gives a count, never the id: to find it, build the text in a local Python session
    (`report_tables(json.load(open("compare.json")), public)`) and search it for the ids in `compare.json`'s `cities`.
 

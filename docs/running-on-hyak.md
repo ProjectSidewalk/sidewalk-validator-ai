@@ -327,7 +327,13 @@ optional restage (`analysis/ai_labels_stage.slurm`, always with `DEST` inside th
 default is the lab's durable store), `analysis/crop_constant_recrop.slurm` for `preflight`, the `recrop` array and
 `gates` (the job file refuses any other working directory and writes 8 MiB first), and one
 `analysis/confident_learning.slurm` training per arm, type and seed with `RUNS=$W/runs/c<C>`. Measure the re-cut rate
-with `SMOKE=1` first. Not run; the recipe, cost and pre-registered rule are in
+with `SMOKE=1` first. With `SHARED_STORE` (decision 3) the SurfaceProblem panoramas are read in place from another
+study's scrubbed store, never written, and the launch refuses a store without its marker, one that would be more than
+20 days old by the end of the re-cut, or one that lacks any of them. `RAWLABELS` defaults to `$(dirname $R3)/rawlabels`:
+on klone round 3's rawLabels snapshot sits beside `retrain-2026-10`, not inside it, and both it and `R3` must be
+absolute. Stage 1 ran 2026-11-28 to 11-29 (`RESTAGE=0`, `SHARED_STORE=/gscratch/scrubbed/$USER/pano-stage/context-arms`,
+trainings at `--nice=50`) and read `no_change`; its read-out ran as a CPU job on klone (`compare`, then `report`). Run
+records are kept in `/gscratch/makelab/$USER/crop-constant-2026-11-keep`. The recipe, cost, rule and result are in
 [`crop-constant-2026-11.md`](crop-constant-2026-11.md).
 
 ## Round-4 recipe launch (issue #74)

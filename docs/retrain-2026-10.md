@@ -395,7 +395,9 @@ fixed 238 px crops (the median depth-sized half-width) on the same split, to ask
 helps. On identical rows, with a paired panorama bootstrap: depth-sized is ahead by +0.014 AUC
 [+0.007, +0.021] in the training deployments and +0.009 [−0.006, +0.025] in the unseen ones, where one of the
 three deployments goes the other way. Depth sizing stays; the depth-source arms of
-[#21](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/21) are not run.
+[#21](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/21) are not run. The constant in
+`int(6100 / depth_m)` was swept in [`crop-constant-2026-11.md`](crop-constant-2026-11.md): stage 1 (CurbRamp and
+SurfaceProblem at 4000, 6100 and 8000, five seeds, 2026-11-29) read `no_change`, so 6100 stays.
 
 ## Calibration at the 0.92 gate
 
