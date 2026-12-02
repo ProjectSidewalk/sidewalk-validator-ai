@@ -188,7 +188,7 @@ Rule (applies): **not met** (gain >= +4 pts: no; label interval excludes 0: no; 
 |---|---:|---|---|---|---|---|---:|
 | round 1 (check) | 90 | 68/90 (75.6% [65.8, 83.3]) | 67/90 (74.4% [64.6, 82.3]) | 3 / 2 | +1.1 pts [-3.3, +6.7] | +1.1 pts [-3.3, +6.7] | 1 |
 | round 2 (check) | 192 | 156/192 (81.2% [75.1, 86.1]) | 151/192 (78.6% [72.3, 83.9]) | 6 / 1 | +2.6 pts [+0.0, +5.7] | +2.6 pts [+0.0, +5.2] | 0.125 |
-| pooled, primary population | 282 | 224/282 (79.4% [74.3, 83.7]) | 218/282 (77.3% [72.1, 81.8]) | 9 / 3 | +2.1 pts [-0.4, +4.5] | +2.1 pts [-0.4, +4.6] | 0.146 |
+| pooled, primary population | 282 | 224/282 (79.4% [74.3, 83.7]) | 218/282 (77.3% [72.1, 81.8]) | 9 / 3 | +2.1 pts [-0.4, +4.5] | +2.1 pts [-0.4, +4.5] | 0.146 |
 | decisive items (the not-worse part of the rule) | 242 | 204/242 (84.3% [79.2, 88.3]) | 201/242 (83.1% [77.8, 87.3]) | 5 / 2 | +1.2 pts [-1.2, +3.1] | +1.2 pts [-1.3, +3.1] | 0.453 |
 
 Rule (reported only; this arm cannot license a training arm): **not met** (gain >= +4 pts: no; label interval excludes 0: no; cluster interval excludes 0: no; not worse on decisive: yes).
@@ -214,7 +214,7 @@ Every kappa on the primary population (descriptive: this is the grid the nested 
 
 | kappa | `votes`: agrees with expert | `votes`: Brier | `labeler`: agrees | `labeler`: Brier |
 |---:|---|---:|---|---:|
-| 0.5 | 220/282 (78.0% [72.8, 82.5]) | 0.1869 | 225/282 (79.8% [74.7, 84.1]) | 0.1783 |
+| 0.5 | 220/282 (78.0% [72.8, 82.5]) | 0.1869 | 225/282 (79.8% [74.7, 84.1]) | 0.1784 |
 | 1 | 219/282 (77.7% [72.4, 82.1]) | 0.1831 | 224/282 (79.4% [74.3, 83.7]) | 0.1775 |
 | 2 | 221/282 (78.4% [73.2, 82.8]) | 0.1776 | 223/282 (79.1% [74.0, 83.4]) | 0.1766 |
 | 5 | 222/282 (78.7% [73.6, 83.1]) | 0.1717 | 224/282 (79.4% [74.3, 83.7]) | 0.1754 |
@@ -284,25 +284,25 @@ Below 20 items: 40 cells holding 229 item-slices (counts in `results.json`).
 
 **Arm `votes`** (kappa 10, the value the selection picks on all primary items; 87,669 of the pool's 88,418 AI Disagrees in the fitted deployments are in the snapshot)
 
-| Type | AI Disagrees | majority2 decides (incorrect) | model >= 0.8 (incorrect) | model >= 0.9 | model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 |
-|---|---:|---|---|---|---|---:|---|---|
-| all | 87,669 | 28.7% (18.1%) | 73.0% (24.0%) | 55.1% | 44.2% | 2,196 | 5,435 / 2,930 | 25,190 / 16,271 |
-| CurbRamp | 31,129 | 21.2% (10.5%) | 77.5% (16.0%) | 50.2% | 35.8% | 754 | 1,677 / 961 | 10,949 / 7,069 |
-| NoCurbRamp | 18,410 | 44.7% (32.8%) | 85.1% (38.7%) | 71.5% | 60.6% | 511 | 1,276 / 742 | 4,079 / 3,101 |
-| Obstacle | 13,353 | 22.1% (14.6%) | 55.2% (23.7%) | 49.2% | 42.9% | 278 | 691 / 374 | 3,346 / 1,828 |
-| SurfaceProblem | 14,568 | 36.1% (24.1%) | 60.7% (29.4%) | 39.8% | 30.9% | 603 | 1,463 / 637 | 4,190 / 2,300 |
-| Crosswalk | 10,209 | 20.5% (10.8%) | 78.9% (14.7%) | 70.3% | 60.9% | 50 | 328 / 216 | 2,626 / 1,973 |
+| Type | AI Disagrees | majority2 decides (incorrect) | model >= 0.8 (incorrect) | model >= 0.9 | model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 | no vote / model >= 0.8 |
+|---|---:|---|---|---|---|---:|---|---|---|
+| all | 87,669 | 28.7% (18.1%) | 73.0% (24.0%) | 55.1% | 44.2% | 2,196 | 5,435 / 2,930 | 25,190 / 16,271 | 31,910 / 23,202 |
+| CurbRamp | 31,129 | 21.2% (10.5%) | 77.5% (16.0%) | 50.2% | 35.8% | 754 | 1,677 / 961 | 10,949 / 7,069 | 11,910 / 10,349 |
+| NoCurbRamp | 18,410 | 44.7% (32.8%) | 85.1% (38.7%) | 71.5% | 60.6% | 511 | 1,276 / 742 | 4,079 / 3,101 | 4,827 / 4,442 |
+| Obstacle | 13,353 | 22.1% (14.6%) | 55.2% (23.7%) | 49.2% | 42.9% | 278 | 691 / 374 | 3,346 / 1,828 | 6,361 / 2,839 |
+| SurfaceProblem | 14,568 | 36.1% (24.1%) | 60.7% (29.4%) | 39.8% | 30.9% | 603 | 1,463 / 637 | 4,190 / 2,300 | 3,651 / 1,753 |
+| Crosswalk | 10,209 | 20.5% (10.8%) | 78.9% (14.7%) | 70.3% | 60.9% | 50 | 328 / 216 | 2,626 / 1,973 | 5,161 / 3,819 |
 
 **Arm `labeler`** (kappa 5, the value the selection picks on all primary items; 87,669 of the pool's 88,418 AI Disagrees in the fitted deployments are in the snapshot)
 
-| Type | AI Disagrees | majority2 decides (incorrect) | model >= 0.8 (incorrect) | model >= 0.9 | model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 |
-|---|---:|---|---|---|---|---:|---|---|
-| all | 87,669 | 28.7% (18.1%) | 74.8% (32.7%) | 59.6% | 48.4% | 2,545 | 5,435 / 3,647 | 25,190 / 18,916 |
-| CurbRamp | 31,129 | 21.2% (10.5%) | 74.8% (26.3%) | 58.2% | 44.4% | 826 | 1,677 / 1,199 | 10,949 / 8,363 |
-| NoCurbRamp | 18,410 | 44.7% (32.8%) | 85.7% (42.5%) | 70.2% | 62.3% | 519 | 1,276 / 809 | 4,079 / 3,265 |
-| Obstacle | 13,353 | 22.1% (14.6%) | 59.4% (29.0%) | 44.4% | 35.0% | 332 | 691 / 443 | 3,346 / 2,091 |
-| SurfaceProblem | 14,568 | 36.1% (24.1%) | 71.4% (46.6%) | 53.9% | 44.0% | 806 | 1,463 / 941 | 4,190 / 3,030 |
-| Crosswalk | 10,209 | 20.5% (10.8%) | 79.7% (19.3%) | 72.9% | 59.2% | 62 | 328 / 255 | 2,626 / 2,167 |
+| Type | AI Disagrees | majority2 decides (incorrect) | model >= 0.8 (incorrect) | model >= 0.9 | model >= 0.95 | model reverses majority2 | ties / model >= 0.8 on them | one vote / model >= 0.8 | no vote / model >= 0.8 |
+|---|---:|---|---|---|---|---:|---|---|---|
+| all | 87,669 | 28.7% (18.1%) | 74.8% (32.7%) | 59.6% | 48.4% | 2,545 | 5,435 / 3,647 | 25,190 / 18,916 | 31,910 / 20,345 |
+| CurbRamp | 31,129 | 21.2% (10.5%) | 74.8% (26.3%) | 58.2% | 44.4% | 826 | 1,677 / 1,199 | 10,949 / 8,363 | 11,910 / 7,834 |
+| NoCurbRamp | 18,410 | 44.7% (32.8%) | 85.7% (42.5%) | 70.2% | 62.3% | 519 | 1,276 / 809 | 4,079 / 3,265 | 4,827 / 4,070 |
+| Obstacle | 13,353 | 22.1% (14.6%) | 59.4% (29.0%) | 44.4% | 35.0% | 332 | 691 / 443 | 3,346 / 2,091 | 6,361 / 2,928 |
+| SurfaceProblem | 14,568 | 36.1% (24.1%) | 71.4% (46.6%) | 53.9% | 44.0% | 806 | 1,463 / 941 | 4,190 / 3,030 | 3,651 / 1,860 |
+| Crosswalk | 10,209 | 20.5% (10.8%) | 79.7% (19.3%) | 72.9% | 59.2% | 62 | 328 / 255 | 2,626 / 2,167 | 5,161 / 3,653 |
 
 Shares of the type's AI Disagrees; model >= t means max(q, 1 - q) >= t. Exact counts over the pool, no interval, no gold verdict.
 
@@ -321,8 +321,8 @@ Shares of the type's AI Disagrees; model >= t means max(q, 1 - q) >= t. Exact co
 | `votes` | Crosswalk | 10 | 2,183 (719) | 0.976 | 0.756 | 0.90 / 0.99 / 1.00 | 0.66 / 0.76 / 0.86 | 154 |
 | `labeler` | CurbRamp | 5 | 6,352 (2,154) | 0.952 | 0.566 | 0.81 / 0.98 / 0.99 | 0.38 / 0.57 / 0.75 | 612 |
 | `labeler` | NoCurbRamp | 5 | 6,013 (1,716) | 0.875 | 0.687 | 0.65 / 0.90 / 0.98 | 0.42 / 0.69 / 0.88 | 301 |
-| `labeler` | Obstacle | 5 | 4,755 (1,079) | 0.860 | 0.553 | 0.60 / 0.89 / 0.97 | 0.25 / 0.57 / 0.84 | 1000 (not converged) |
-| `labeler` | SurfaceProblem | 5 | 5,146 (1,441) | 0.869 | 0.556 | 0.63 / 0.90 / 0.98 | 0.31 / 0.56 / 0.79 | 1000 (not converged) |
+| `labeler` | Obstacle | 5 | 4,755 (1,079) | 0.860 | 0.553 | 0.60 / 0.89 / 0.97 | 0.25 / 0.57 / 0.84 | 1141 |
+| `labeler` | SurfaceProblem | 5 | 5,146 (1,441) | 0.869 | 0.556 | 0.63 / 0.90 / 0.98 | 0.31 / 0.56 / 0.79 | 2728 |
 | `labeler` | Crosswalk | 5 | 2,183 (719) | 0.978 | 0.747 | 0.91 / 1.00 / 1.00 | 0.57 / 0.77 / 0.90 | 198 |
 
 mu_s = population P(Agree | correct), mu_p = population P(Disagree | incorrect); the quantiles are over validators with at least 20 votes of the type.
@@ -333,7 +333,8 @@ mu_s = population P(Agree | correct), mu_p = population P(Disagree | incorrect);
 
 Written after the run (2026-11-26, code at the pre-registration commit `9e932dc`). Nothing in the pre-registration
 was changed. Two additions came after the numbers: the convergence check below, and a rendering fix that prints the
-rule's parts in their pre-registered order.
+rule's parts in their pre-registered order. The tables are now from a rerun on the same inputs (2026-12-02), with
+every EM fit run to convergence; it moved no verdict, count or rule part (see the corrections of that date).
 
 **The rule is not met.** On the 282 AI Disagrees `majority2` decides, the model's verdict matches the expert on 219
 and `majority2`'s on 218. The difference is +0.4 pts, [-1.5, +3.5] resampling labels and the same resampling
@@ -365,12 +366,12 @@ not recorded. The nested intervals are what carry the selection's variability.
 
 **The coverage gain is not validated, and much of it is the deployment prior.** At posterior confidence 0.8 or more,
 the model gives a verdict to 73.0% of the pool's AI Disagrees (64,040 of 87,669), against 28.7% for `majority2`
-(25,134). At least 19,705 of the 31,910 AI Disagrees with no kept vote reach 0.8. On those labels the posterior is the
-deployment prior alone. That is more than the single-vote labels (16,271 of 25,190 reach 0.8) and the ties (2,930 of
-5,435) together, 19,201. The 19,705 is a lower bound: 64,040 minus the 25,134 `majority2` decides, minus the
-single-vote labels and ties at 0.8. The committed `results.json` does not record the zero-vote count itself (see the
-corrections below). Per type, the bound is CurbRamp 9,487 of 11,910, NoCurbRamp 3,594 of 4,827, Obstacle 2,208 of
-6,361, SurfaceProblem 642 of 3,651 and Crosswalk 3,774 of 5,161. The gold set holds too few single votes and ties to
+(25,134). 23,202 of the 31,910 AI Disagrees with no kept vote reach 0.8. On those labels the posterior is the
+deployment prior alone, so 36% of the 64,040 confident verdicts are the prior alone. That is more than the single-vote
+labels (16,271 of 25,190 reach 0.8) and the ties (2,930 of 5,435) together, 19,201. The model is confident on 21,637
+of the 25,134 labels `majority2` decides, not on all of them. Per type, the zero-vote labels at 0.8 are CurbRamp
+10,349 of 11,910, NoCurbRamp 4,442 of 4,827, Obstacle 2,839 of 6,361, SurfaceProblem 1,753 of 3,651 and Crosswalk
+3,819 of 5,161. In arm `labeler` they are 20,345. The gold set holds too few single votes and ties to
 score them (13, below), and on unvoted labels it speaks against the prior. Of the 201 gold AI Disagrees `majority2`
 leaves undecided, 188 have no non-expert human vote. There the model's verdict is its deployment prior: it says
 correct on 163, where the expert says correct on 80, so calling all 188 incorrect would match the expert on 108. Of
@@ -379,7 +380,7 @@ that used the model's confident verdicts on unvoted labels would rest on the pri
 contradicts. On one-vote labels and ties it would rest on no gold evidence; the stratum of
 [#106](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/106) is what could provide that.
 
-**Arm `labeler` (secondary, descriptive).** It reaches 224 of 282, +2.1 pts [-0.4, +4.5] (label-level; [-0.4, +4.6] by
+**Arm `labeler` (secondary, descriptive).** It reaches 224 of 282, +2.1 pts [-0.4, +4.5] (label-level, and the same by
 panorama), 9 against 3 discordant, and +1.2 pts on decisive items. It fails the rule's first two parts too. Its upper
 end does not exclude +4, and most of its gain is SurfaceProblem (+8.9 pts, 4 against 0 discordant, 45 items).
 Pre-registration said this can only be a hypothesis for the next gold round, and that is how it stands. On
@@ -395,18 +396,18 @@ is 1 behind. The `labeler` arm also makes the most confident `incorrect` calls (
 0.8, against 24.0% for arm `votes` and 18.1% `incorrect` targets from `majority2`). A next-round test of it is
 therefore worth pre-registering with a stratum that oversamples labels where it reverses the majority.
 
-**Convergence.** Several fits stopped at the 1,000-iteration cap (`fit` table; in `results.json`, 8 of 45 (type,
-`kappa`) cells in arm `votes` and 11 in arm `labeler`, among them Obstacle at `kappa` 100, which fold 3 used). A check
-after the run continued every capped fit to the 1e-7 tolerance (1,014 to 3,279 iterations). No verdict on any primary
-gold item changed. The largest posterior change on a primary item was 0.011, at a `kappa` never selected; elsewhere it
-was at most 2e-4. The coverage fits (`votes` at 10, `labeler` at 5) flip no pool label. Two unselected fits do flip
-pool labels (192 at `votes` 0.5 Obstacle, 2,996 at `labeler` 0.5 SurfaceProblem); they are in no published table. The
-check is a scratch script, not part of the module, so a rerun should raise `max_iter` rather than rely on it. Since
-the review, `fit_ds` stops at 5,000 iterations and warns about any fit that does not converge (see the corrections
-below). The committed `results.json` was fit at the 1,000 cap, and the check above is what covers it.
+**Convergence.** Every fit in the committed `results.json` converged to the 1e-7 tolerance: all 90 (arm, type,
+`kappa`) cells under `fit` have `converged: true`. 19 of them needed more than 1,000 iterations (1,014 to 3,279; 8 of
+45 cells in arm `votes` and 11 in arm `labeler`, among them Obstacle at `kappa` 100, which fold 3 used). The first run
+stopped those 19 at a cap of 1,000. Against it, the converged rerun changes no verdict on any gold item, and no count
+in any table. The largest posterior change on a primary item is 0.011 (arm `labeler`, `kappa` 0.5, never selected);
+elsewhere it is at most 2e-4. The coverage fits (`votes` at 10, `labeler` at 5) flip no pool verdict. Two unselected
+fits do flip verdicts: 192 of all fitted Obstacle labels at `votes` 0.5 and 2,996 of all fitted SurfaceProblem labels
+at `labeler` 0.5, of which 7 and 38 are among the pool's AI Disagrees. They are in no published table. To redo the
+comparison, fit with `fit_ds(..., max_iter=1000)` and with the default and compare the verdicts.
 
 The fitted population rates also jump across `kappa` on Obstacle (`fit` in `results.json`). In arm `votes`, `mu_p`
-falls from 0.535 at `kappa` 10 to 0.458 at 100 (a capped fit), and it is 0.752 at 1000. In arm `labeler` it is 0.541
+falls from 0.535 at `kappa` 10 to 0.458 at 100, and it is 0.752 at 1000. In arm `labeler` it is 0.541
 at 100 and 0.675 at 1000. With 2.1 kept votes per voted label (1,107,723 on 524,284), the fit may have more than one
 mode. That was not tested.
 
@@ -481,7 +482,52 @@ follows.
   undecided column (119/201) may be affected. Changing the fallback would change those committed numbers, so it waits
   for a rerun.
 - **Deferred.** Regenerating `results.json` needs the private gold table and the rawLabels snapshot, which only Jon
-  has.
+  has. (Done 2026-12-02; see below.)
+
+### Corrections after review (2026-12-02)
+
+A post-merge review of [#132](https://github.com/ProjectSidewalk/sidewalk-validator-ai/pull/132) re-derived the
+numbers and ran single-line mutations of the module against its tests. None of these changes the rule, its inputs
+or its outcome.
+
+- **A gold item without a posterior (code).** An item found in the snapshot under another label type (a label
+  re-typed between the pulls) had no posterior in the fit of its gold type. `nested_cv` read its NaN as 0.5, but
+  `nested_boot` took it raw and then picked the largest `kappa` in every resample, so the point estimate and its
+  interval came from different selections. `score` now leaves such an item out of every scored population and counts
+  it (`counts.in_snapshot_no_posterior`; the counts table shows it when it is not 0), and `nested_boot` refuses a NaN.
+  The committed run had none: every one of its 720 in-snapshot items has a posterior.
+- **Tests (code).** 24 of the reviewer's 48 single-line mutations of the module survived the tests. New tests pin the
+  nested bootstrap against a written-out loop, the tie rules, the selection on the primary items, the nested
+  intervals on the primary and decisive rows, folds by panorama, every part of the rule, the labeler and deployment
+  priors, the label-switch refusal, the soft target, the sign of the Brier contrast, the coverage counts, and the
+  guards in `score`. All 48 mutations now fail a test.
+- **`score` refuses without `cityparams.conf` (code),** as `report` already did. It used to fall back to the gold
+  table's own deployments for the privacy gate.
+- **Scoreboard check (code).** An item missing from `verdicts.csv` counted as decided by the pool's `majority2` and
+  as a tally difference. It now counts as neither and is reported (`not_in_verdicts`). All 282 items were found in the
+  committed run, so its row is unchanged.
+- **Snapshot pin (code).** `score` compares the snapshot's sha256 with `SNAPSHOT_SHA256` in the module, as it does
+  for the gold table, and the provenance table says whether it matches. Before, only file times were checked.
+- **Convergence wording (fixed in place).** The 192 and 2,996 flips are over all fitted labels of the type, not
+  over pool labels. Among the pool's AI Disagrees they are 7 and 38.
+- **`results.json` regenerated (fixed in place).** `score` was rerun on the same pinned inputs with the merged code
+  (EM cap 5,000; code commit in the provenance table), and `report` rewrote the tables. Every fit converged. Nothing
+  in arm `votes` or the rule moved: every count, verdict, interval and rule part is identical. Outside the `fit`
+  summaries, its other numbers moved by at most 1.3e-6, below the printed digits. Inside `arms.votes.fit`, 64
+  summary values of the 8 cells the first run had capped moved by up to 2.0e-3 (Obstacle at `kappa` 0.5, `s` p10;
+  `mu_p` by up to 1.7e-4). None of them is printed: the fit table shows `kappa` 10, whose fits had converged in the
+  first run too. The first run's `gold_posteriors.csv` had sha256
+  `6392960390224c28a66aa004fd0cf4f584cdf3155eb3843a8bd2cd95e100e0d5`; the rerun's is the one in the provenance
+  table. The printed changes are the fit table's iteration counts
+  (`labeler` Obstacle 1,141 and SurfaceProblem 2,728, both converged), one interval end (`labeler`, primary,
+  panorama-cluster, +4.6 to +4.5), one Brier digit (`labeler`, `kappa` 0.5, 0.1783 to 0.1784) and the new "no vote"
+  coverage column. Tag rows are reordered within a type in `results.json` only, and the new fields
+  `in_snapshot_no_posterior`, `not_in_verdicts` and `snapshot_matches_pin` are 0, 0 and true.
+- **Exact zero-vote count (fixed in place).** "At least 19,705" in the coverage paragraph is replaced by the count:
+  23,202 of 31,910 in arm `votes` and 20,345 in arm `labeler`. The 2026-11-29 bullets above keep their wording as
+  a record.
+- **Convergence (fixed in place).** The paragraph now cites the committed `results.json`, where all 90 fits converge,
+  instead of a check by a script outside the repository.
 
 ## Provenance
 
@@ -490,19 +536,20 @@ follows.
 | Item | Pin |
 |---|---|
 | gold.csv | `2b472651cb01011a8640b86eb4103e1794ab482186ba3a3471e7d019273edcae` (matches the pin in `docs/adjudicator-2026-11.md`: yes) |
-| rawLabels snapshot (round 3's, sha256 of the sorted per-file list) | `ed6b78ff718e35e7d390db5ece95480132554e0922a966fa8f64dafea744622d` (28 files, every one written before 2026-10-27) |
+| rawLabels snapshot (round 3's, sha256 of the sorted per-file list) | `ed6b78ff718e35e7d390db5ece95480132554e0922a966fa8f64dafea744622d` (28 files, every one written before 2026-10-27; matches `SNAPSHOT_SHA256` in the module: yes) |
 | relabel_pool.csv | `dd5a6d363ce7f6c05ac6faf250f2526090bd2199541e6164b76029cd35483d09` |
 | scoreboard verdicts.csv (private) | `e17a408a5db6c49dbe7e7ee2deef83c230a84068f383a32be033f5af6382e4f1` |
-| gold_posteriors.csv (private) | `6392960390224c28a66aa004fd0cf4f584cdf3155eb3843a8bd2cd95e100e0d5` |
+| gold_posteriors.csv (private) | `444af3f9845fecafd112ac61100cef68d03cbc7484ed54cf5262885ef501d1ec` |
 | expert accounts left out | 2 (from `EXPERTS`; ids not recorded) |
-| code | commit `9e932dc92518afa286606b47797edad37ca67b01`; Python 3.11.15, pandas 2.3.3, numpy 2.4.6 |
+| code | commit `e6cca844db6bbed776220d40a40d39a4f102d1a5`; Python 3.12.14, pandas 2.3.1, numpy 2.5.5 |
 | intervals | 2000 resamples (labels, and panorama clusters), seed 0 |
-| public-deployment list | live `/v3/api/cities`, read 2026-11-27T03:50:35+00:00 (47 public) |
+| public-deployment list | live `/v3/api/cities`, read 2026-12-02T19:53:17+00:00 (47 public) |
 
 <!-- END GENERATED: provenance -->
 
 The per-label posteriors of the gold items (`gold_posteriors.csv`), `run.json` and a copy of `results.json` are in
-`~/Data/sidewalk-validator-ai-joint-vote-2026-11/`, outside the repository. No user id, rater id or label id is in
+`~/Data/sidewalk-validator-ai-joint-vote-2026-11/rerun-2026-12-02/`, outside the repository (the first run's files,
+with the `gold_posteriors.csv` pinned before 2026-12-02, are one level up). No user id, rater id or label id is in
 the repository.
 
 ## Reproducing
@@ -513,9 +560,10 @@ EXPERTS="<name>=<user_id>,<name>=<user_id>" python analysis/joint_vote_model.py 
     --rawlabels ~/Data/sidewalk-validator-ai-retrain-2026-10/round3/rawlabels \
     --gold ~/Data/sidewalk-validator-ai-adjudicator-2026-11/gold.csv \
     --pool ~/Data/sidewalk-validator-ai-relabel-2026-10/relabel_pool.csv \
-    --scoreboard-verdicts ~/Data/sidewalk-validator-ai-target-scoreboard-2026-11/verdicts.csv
+    --scoreboard-verdicts ~/Data/sidewalk-validator-ai-target-scoreboard-2026-11/verdicts.csv \
+    --out-dir ~/Data/sidewalk-validator-ai-joint-vote-2026-11/rerun-2026-12-02
 python analysis/joint_vote_model.py report            # --check verifies without writing
 ```
 
-CPU only, about ten minutes on a laptop (18 fits of five types over about 1.1M votes); one HTTPS read of
+CPU only, about 17 minutes on a laptop (18 fits of five types over about 1.1M votes); one HTTPS read of
 `/v3/api/cities` for the privacy check.
