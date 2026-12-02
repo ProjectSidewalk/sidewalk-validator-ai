@@ -474,6 +474,16 @@ def constants():
             "memo_draws": MEMO_DRAWS}
 
 
+def post_result_constants():
+    """Constants added after the results were read (the 2026-11-29 fix round of PR #131), which ``report`` writes to
+    ``results.json`` beside ``constants()``, never inside it: that block stays as it was pre-registered.
+
+        >>> post_result_constants()
+        {'agree_floor': 0.5}
+    """
+    return {"agree_floor": AGREE_FLOOR}
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Estimation: weighted AUC, CMH pooling, the group-and-seed bootstrap
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1170,7 +1180,8 @@ def secondary(td, data, runs, g_source):
     own test; best-epoch val macro-F1 from the training record; the Agree threshold (``agree_threshold``: precision
     ``PRECISION_TARGET`` on the arm's own val, Agree verdicts only), and on test_heldout its realised precision,
     ``heldout_agree_recall`` (the share of correct labels it Agrees) and ``heldout_agree_gate_coverage`` (the share of
-    Agree verdicts it lets through, as ``calibration/calibrate.py``'s ``gate_coverage``)."""
+    Agree verdicts it lets through; analogous to ``calibration/calibrate.py``'s ``gate_coverage``, which is
+    prior-weighted and uses the calibrated confidence, where this is unweighted on raw ``p_correct``)."""
     from sklearn.metrics import balanced_accuracy_score, f1_score
     y = (td.rows["label_class"] == "incorrect").to_numpy()
     out = []
@@ -1371,7 +1382,8 @@ def report(data, runs, types, seeds_l, seeds_g, g_source, out, n_boot=N_BOOT, bo
     with open(os.path.join(out, "slices.md"), "w") as f:
         f.write("# Split leak (issue #3): by severity and tag\n\n" + slices_note(studies) + "\n".join(
             slice_section(td, extras[td.name], n_boot=slice_boot) for td in studies))
-    results = {"rule": rule, "g_source": g_source, "constants": constants(), "commit": git_commit(),
+    results = {"rule": rule, "g_source": g_source, "constants": constants(),
+               "post_result_constants": post_result_constants(), "commit": git_commit(),
                "inputs_sha256": hashes, "secondary": sec, "n_boot": n_boot, "boot_seed": boot_seed,
                **{k: v for k, v in est.items()}}
     with open(os.path.join(out, "results.json"), "w") as f:
