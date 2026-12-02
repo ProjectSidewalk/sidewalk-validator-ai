@@ -396,6 +396,15 @@ def test_a_checkpointed_run_counts_only_with_allow_gc(synthetic):
     assert (prov["allow_gc"], prov["allow_batch"]) == (True, False)
 
 
+def test_allow_batch_is_recorded_under_its_own_key(synthetic):
+    """PR #133 review 2 (G3): ``--allow-batch`` without ``--allow-gc`` records ``(False, True)``, so a hard-coded or
+    swapped ``allow_batch`` fails here."""
+    out = synthetic["tmp"] / "out"
+    assert run_report(synthetic, out, "--allow-batch") == 0
+    prov = json.loads((out / "provenance.json").read_text())
+    assert (prov["allow_gc"], prov["allow_batch"]) == (False, True)
+
+
 def run_report(synthetic, out, *extra):
     return rs.main(["report", "--split-dir", str(synthetic["split_dir"]), "--runs-dir", str(synthetic["keep"]),
                     "--inputs", str(synthetic["inputs"]), "--public-cities", str(synthetic["public"]),

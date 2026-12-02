@@ -2248,18 +2248,49 @@ def test_check_backbone_refuses_a_non_224_processor_without_a_record(tmp_path, e
     {"crop_size": 224, "size": {"shortest_edge": 256}},
     [1, 2],                                                          # not a JSON object
     "224",
+    [], "", 0, False,                                                # falsy non-objects (PR #133 review 2, G1)
+    {"crop_size": 0, "size": {"shortest_edge": 256}},
+    {"crop_size": {"height": 224, "width": 224}, "size": []},
+    {"crop_size": "", "size": False},
 ])
 def test_check_backbone_refuses_an_unreadable_processor_layout(tmp_path, body):
     """PR #133 review 1: a processor file in a layout the check cannot read is refused with ``PublishError``
-    naming the file, not an ``AttributeError`` from deep inside the check."""
+    naming the file, not an ``AttributeError`` from deep inside the check. Falsy non-objects take the same branch
+    (review 2); a missing file or a ``None`` field stays on the size-mismatch path (``crop NonexNone``)."""
     root, *_ = make_root(tmp_path)
     os.remove(os.path.join(root, T, "dinov2", "training_run.json"))
     p = tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json"
     p.write_text(json.dumps(body))
-    with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
+    with pytest.raises(pub.PublishError, match="preprocessor_config.json: unreadable layout") as e:
         pub.check_backbone(root, T)
-    with pytest.raises(pub.PublishError, match="preprocessor_config.json"):
+    # the message shows the two fields the check reads, not a prefix of the file (review 2, G2)
+    shown = {k: body.get(k) for k in ("crop_size", "size")} if isinstance(body, dict) else body
+    assert json.dumps(shown) in str(e.value)
+    with pytest.raises(pub.PublishError, match="unreadable layout"):
         pub.stage(root, T)
+
+
+def test_check_backbone_unreadable_layout_message_shows_crop_and_size(tmp_path):
+    """PR #133 review 2 (G2): on a real processor file the message names ``size`` (a 120-character prefix of the
+    file stopped inside the ``do_*`` flags)."""
+    root, *_ = make_root(tmp_path)
+    p = tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json"
+    proc = json.load(open(HUB_PROCESSOR))
+    proc["size"] = 256
+    p.write_text(json.dumps(proc))
+    with pytest.raises(pub.PublishError, match=re.escape('"size": 256')) as e:
+        pub.check_backbone(root, T)
+    assert "do_" not in str(e.value)
+
+
+@pytest.mark.parametrize("edit", [{"crop_size": None}, {"size": None}])
+def test_check_backbone_a_null_field_stays_a_size_mismatch(tmp_path, edit):
+    """A ``None`` field reads as absent, like a missing file: the size-mismatch message, not "unreadable layout"."""
+    root, *_ = make_root(tmp_path)
+    _edit_json(tmp_path / "out" / T / "dinov2" / "checkpoint-2" / "preprocessor_config.json", **edit)
+    with pytest.raises(pub.PublishError, match="shortest edge") as e:
+        pub.check_backbone(root, T)
+    assert "unreadable layout" not in str(e.value)
 
 
 def test_check_backbone_needs_the_processor_and_derives_its_sizes(tmp_path):

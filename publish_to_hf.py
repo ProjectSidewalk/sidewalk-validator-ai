@@ -757,13 +757,17 @@ def check_backbone(root, label_type):
     # the checkpoint saved (which evaluate.py, export_onnx.py and serving read), not only on the optional record
     # (PR #133, Neon review). Like config.json, the file is required: a missing one fails here.
     resize_px, crop_px = backbones.input_sizes(backbones.DEFAULT, DEFAULT_INPUT_RES)
-    proc = _read_json(os.path.join(best_dir, "preprocessor_config.json")) or {}
-    # Any other layout (the integer crop_size/size older processors saved, or a file that is not a JSON object) is
-    # refused by name rather than crashing below (PR #133 review 1).
-    if not isinstance(proc, dict) or any(not isinstance(proc.get(k) or {}, dict) for k in ("crop_size", "size")):
-        raise PublishError(f"{best_dir}/preprocessor_config.json: unreadable layout ({json.dumps(proc)[:120]}); "
+    proc = _read_json(os.path.join(best_dir, "preprocessor_config.json"))
+    # Any other layout (the integer crop_size/size older processors saved, or a file that is not a JSON object,
+    # falsy ones such as [] or 0 included) is refused by name rather than crashing below (PR #133 reviews 1 and 2).
+    # A missing file or a None field reads as absent and fails the size check after this one ("crop NonexNone").
+    if proc is not None and (not isinstance(proc, dict) or any(
+            proc.get(k) is not None and not isinstance(proc[k], dict) for k in ("crop_size", "size"))):
+        shown = {k: proc.get(k) for k in ("crop_size", "size")} if isinstance(proc, dict) else proc
+        raise PublishError(f"{best_dir}/preprocessor_config.json: unreadable layout ({json.dumps(shown)}); "
                            f"expected crop_size {{height, width}} and size {{shortest_edge}} objects, as "
                            f"fine_tune_classifier saves them")
+    proc = proc or {}
     crop = proc.get("crop_size") or {}
     edge = (proc.get("size") or {}).get("shortest_edge")
     if not (crop.get("height") == crop_px == crop.get("width") and edge == resize_px):
