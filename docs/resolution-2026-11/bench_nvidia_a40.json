@@ -1,0 +1,59 @@
+{
+  "device": "cuda",
+  "device_name": "NVIDIA A40",
+  "torch": "2.7.1+cu126",
+  "threads": 8,
+  "warmup": 3,
+  "reps": 10,
+  "attn_implementation": "sdpa",
+  "rows": [
+    {
+      "res": 224,
+      "batch": 1,
+      "tokens": 256,
+      "preprocess_ms": 5.439345026388764,
+      "forward_ms_per_crop": 19.471489009447396,
+      "total_ms_per_crop": 24.91083403583616
+    },
+    {
+      "res": 224,
+      "batch": 16,
+      "tokens": 256,
+      "preprocess_ms": 5.439345026388764,
+      "forward_ms_per_crop": 12.304172654694412,
+      "total_ms_per_crop": 17.743517681083176
+    },
+    {
+      "res": 448,
+      "batch": 1,
+      "tokens": 1024,
+      "preprocess_ms": 10.293693514540792,
+      "forward_ms_per_crop": 73.74328805599362,
+      "total_ms_per_crop": 84.03698157053441
+    },
+    {
+      "res": 448,
+      "batch": 16,
+      "tokens": 1024,
+      "preprocess_ms": 10.293693514540792,
+      "forward_ms_per_crop": 56.37788878811989,
+      "total_ms_per_crop": 66.67158230266068
+    },
+    {
+      "res": 518,
+      "batch": 1,
+      "tokens": 1369,
+      "preprocess_ms": 12.655979488044977,
+      "forward_ms_per_crop": 89.75799893960357,
+      "total_ms_per_crop": 102.41397842764854
+    },
+    {
+      "res": 518,
+      "batch": 16,
+      "tokens": 1369,
+      "preprocess_ms": 12.655979488044977,
+      "forward_ms_per_crop": 79.33759830484632,
+      "total_ms_per_crop": 91.9935777928913
+    }
+  ]
+}
