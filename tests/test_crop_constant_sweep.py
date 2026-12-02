@@ -1764,3 +1764,139 @@ def test_slices_record_the_largest_one_deployment_share_and_the_report_shows_it(
         del r["max_city_share"]
     old_text = cc.report_tables(old, set())
     assert "max city share" not in old_text and "| train n | thin |\n" in old_text
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Post-merge review of #134 (2026-12-02), should-fix 3: the seven mutants that survived the suite
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _spy_preflight(monkeypatch, root):
+    """Replace ``cc.preflight`` by the real check with this round 3's pins and package (so G0 passes off klone),
+    recording the keyword arguments the command passed."""
+    real, seen = cc.preflight, {}
+    pins, _ = cc.da.input_pins(root, os.path.join(root, "rawlabels"), ("CurbRamp",))
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **{**k, "package": lambda: "pkg@abc", "versions": {v: "1" for v in cc.REQUIRED_VERSIONS},
+                           "expected_pins": pins})
+    monkeypatch.setattr(cc, "preflight", spy)
+    return seen
+
+
+def _preflight_cmd(root, store, out, *extra):
+    with pytest.raises(SystemExit) as e:
+        cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp", "--pano-store", store, "--out", out, *extra])
+    with open(out) as f:
+        return e.value.code, json.load(f)
+
+
+def test_the_preflight_command_passes_complete_types_to_the_check(r3_400, tmp_path, monkeypatch):
+    """The job's --complete-types reaches preflight(): one missing panorama is within G2 on its own, and fails only
+    as a complete type (mutant: cmd_preflight drops complete_types)."""
+    root, panos = r3_400
+    files = [f"{c}/{p[:2]}/{p}.jpg" for c, p in panos]
+    store = mkstore(tmp_path / "s", files[1:])
+    seen = _spy_preflight(monkeypatch, root)
+    cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types", "CurbRamp",
+             "--pano-store", store, "--out", str(tmp_path / "plain.json")])           # passes: exits normally
+    code, rec = _preflight_cmd(root, store, str(tmp_path / "strict.json"), "--complete-types", "CurbRamp")
+    assert tuple(seen["complete_types"]) == ("CurbRamp",)
+    assert code and rec["store"]["complete_types"] == ["CurbRamp"]
+    assert "1 panoramas in no store" in rec["store"]["failures"][0]
+
+
+def test_the_preflight_command_passes_the_shared_store_to_the_check(r3_400, tmp_path, monkeypatch):
+    """The job's --shared-store and --shared-staged reach preflight(): a store staged 21 days ago fails there
+    (mutant: cmd_preflight drops shared_store)."""
+    root, panos = r3_400
+    files = [f"{c}/{p[:2]}/{p}.jpg" for c, p in panos]
+    shared = mkstore(tmp_path / "shared", files)
+    _spy_preflight(monkeypatch, root)
+    old = (datetime.date.today() - days(21)).isoformat()
+    code, rec = _preflight_cmd(root, shared, str(tmp_path / "p.json"), "--shared-store", shared,
+                               "--shared-staged", old)
+    assert code and not rec["store"]["passed"] and "more than 20" in rec["store"]["failures"][-1]
+    assert rec["store"]["shared_stage_date"] is None
+
+
+def test_the_recrop_command_passes_complete_types_to_the_re_cut(r3, tmp_path, monkeypatch):
+    """The job's --complete-types reaches recrop(), where a no_pano of that type stops the task (mutant: cmd_recrop
+    drops complete_types)."""
+    root, frame = r3
+    seen = {}
+
+    def spy(*a, **k):
+        seen.update(k)
+        return {"processed": 0, "seconds": 0.0, "statuses": {}}
+    monkeypatch.setattr(cc, "recrop", spy)
+    monkeypatch.setattr(dg, "resolve_device", lambda allow_cpu: None)
+    store = mkstore(tmp_path / "s", files_of(frame))
+    cc.main(["recrop", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+             "CurbRamp,SurfaceProblem", "--work", str(tmp_path / "w"), "--chunk", "0", "--time-limit", "8:00:00",
+             "--pano-store", store, "--complete-types", "SurfaceProblem", "--allow-cpu"])
+    assert tuple(seen["complete_types"]) == ("SurfaceProblem",)
+
+
+def _assignment(name, var):
+    """The one line of launcher ``name`` that sets ``var``'s default."""
+    lines = [x for x in read_launcher(name).splitlines() if x.startswith(f'{var}="${{{var}:-')]
+    assert len(lines) == 1, lines
+    return lines[0].split(";")[0]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("name", LAUNCHERS)
+def test_both_launchers_default_rawlabels_to_the_snapshot_beside_r3(name):
+    """999e15b changed two defaults; the job file's own is what section 9's SMOKE=1 recipe runs on (mutant: the job
+    file's default goes back to $R3/rawlabels)."""
+    line = _assignment(name, "RAWLABELS")
+    r = subprocess.run(["bash", "-c", f'R3=/g/makelab/u/sva/retrain-2026-10; unset RAWLABELS; {line}; echo "$RAWLABELS"'],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "/g/makelab/u/sva/rawlabels"
+
+
+def test_the_stage_date_is_the_earliest_change_time(tmp_path, monkeypatch):
+    """A pull that ran over several days is dated by its first day, the conservative end for the purge window
+    (mutant: max instead of min). st_ctime cannot be set back, so os.stat is replaced for the store's paths."""
+    store = mkstore(tmp_path / "s", ["pub-a/AA/AA1.jpg", "pub-a/BB/BB2.jpg"])
+    day = datetime.datetime(2026, 11, 23, 12).timestamp()
+    ctimes = {os.path.join(store, dg.PANO_STORE_MARKER): day + 2 * 86400,
+              os.path.join(store, "pub-a/AA/AA1.jpg"): day,
+              os.path.join(store, "pub-a/BB/BB2.jpg"): day + 86400}
+    real = os.stat
+
+    class St:
+        def __init__(self, t):
+            self.st_ctime = t
+
+    monkeypatch.setattr(cc.os, "stat", lambda p, *a, **k: St(ctimes[p]) if p in ctimes else real(p, *a, **k))
+    assert cc.store_stage_date(store, ["pub-a/AA/AA1.jpg", "pub-a/BB/BB2.jpg", "pub-a/ZZ/gone.jpg"]) == \
+        datetime.date(2026, 11, 23)
+    assert cc.store_stage_date(store) == datetime.date(2026, 11, 25)                # the marker alone
+
+
+def test_read_from_stores_checks_the_marker_of_a_store_without_the_city(tmp_path):
+    """A panorama in no store, from a city only the first store has: the second store's vanished marker is still an
+    outage, not a no_pano read from the first (mutant: the marker loop removed)."""
+    a = mkstore(tmp_path / "a", ["pub-a/AA/AA1.jpg"])
+    b = mkstore(tmp_path / "b", ["other/CC/CC3.jpg"])
+    assert cc.read_from_stores((a, b), "pub-a", "ZZ9", dg.read_store_panorama)[0] == "no_pano"
+    os.remove(os.path.join(b, dg.PANO_STORE_MARKER))
+    with pytest.raises(dg.PanoStoreUnavailable, match="marker"):
+        cc.read_from_stores((a, b), "pub-a", "ZZ9", dg.read_store_panorama)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_the_submit_script_refuses_a_dest_that_is_a_symlink(tmp_path):
+    """The leaf guard, the only one when DEST links to another directory inside $W (the resolved path is then still
+    inside $W). $W cannot exist off klone, so the guard's own line is run against a real link (mutant: guard
+    removed)."""
+    lines = [x for x in read_launcher("crop_constant_submit.sh").splitlines() if x.startswith('[ ! -L "$DEST" ]')]
+    assert len(lines) == 1
+    (tmp_path / "real").mkdir()
+    os.symlink(tmp_path / "real", tmp_path / "link")
+    for dest, code in ((tmp_path / "link", 2), (tmp_path / "real", 0)):
+        r = subprocess.run(["bash", "-c", f'DEST="{dest}"; {lines[0]}'], capture_output=True, text=True)
+        assert r.returncode == code and (("is a symlink" in r.stderr) == (code == 2))
