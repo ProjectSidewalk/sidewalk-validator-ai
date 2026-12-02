@@ -263,8 +263,9 @@ is a randomised comparison.
     says nothing about rows with two or more direct companions, where memorisation has the most to work with.
 - **Inflation: "unresolved, upper bound +0.0094"** (descriptive: runs from different dates and environments).
   Pooled AUC(L on its test) − AUC(G on its test) = +0.0031, bootstrap [−0.0024, +0.0094], Welch
-  [−0.0025, +0.0088]. As fixed in advance (J3), a null inside the ±0.006 band reads "unresolved", not "no material
-  inflation".
+  [−0.0025, +0.0088]. The point estimate lies inside the ±0.006 band, but neither interval does (both reach above
+  +0.006), so the rule returns "unresolved" unaided, not "no material inflation". Stage 0's reading (J3) forecast
+  that outcome; it did not set it.
   - The +0.0094 is the pooled (macro) bound. Per type, the 95% upper bounds are wider: CurbRamp +0.0076,
     NoCurbRamp +0.0092, Obstacle +0.0204, SurfaceProblem +0.0195, Crosswalk +0.0211 (`tables.md`, bootstrap
     only; per type has no t interval). Per type is descriptive under the rule.
@@ -277,6 +278,13 @@ is a randomised comparison.
 | SurfaceProblem | +0.0033 [−0.0128, +0.0195] | +0.0017 | +0.0041 |
 | Crosswalk | +0.0042 [−0.0087, +0.0211] | +0.0019 | +0.0033 |
 | pooled (macro) | +0.0031 [−0.0024, +0.0094] | +0.0023 | |
+
+Macro-F1 at 0.5 on each arm's own test agrees with the AUC reading: L − G averaged over the three seeds is +0.0028,
+−0.0048, +0.0076, −0.0011 and +0.0039 (CurbRamp, NoCurbRamp, Obstacle, SurfaceProblem, Crosswalk), +0.0017 macro
+(`results.json`, `secondary`, `macro_f1_test`). Best-epoch val macro-F1, the figure that selects checkpoints, exists
+for seed 42 only (the stored G seeds 43 and 44 have no training record): L − G is −0.0069, +0.0097, +0.0118,
++0.0098 and +0.0068, mean +0.0063 (`best_val_macro_f1`). That is one seed, against the 0.006 that two runs of one
+setting differed by on this metric (Pre-registered rule), so it shows nothing by itself.
 
 ### Reading
 
@@ -310,8 +318,10 @@ is a randomised comparison.
   mixes any leak with how much harder such rows are anyway. It is consistent with Stage 0's companion column, which
   was near zero or negative: memorising a neighbour helps only when the neighbour shares the label.
 - **Answer for [#3](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/3):** with round 3's crops,
-  labels and recipe, a file-level split inflated test AUC by at most about 0.01 pooled (95% upper bound), and
-  probably less; per type the upper bounds reach about 0.02. This is descriptive, because the grouped arm is round
+  labels and recipe, a file-level split inflated test AUC by at most about 0.01 pooled (nominal 95% upper bound),
+  and probably less; per type the upper bounds reach about 0.02. The bound is nominal because, with three seeds
+  per arm, each interval under-covers in one of the null simulations (Limits); allowing fully for seed variance
+  puts the pooled upper bound nearer +0.013 (a reviewer's approximation, not a pre-registered figure). This is descriptive, because the grouped arm is round
   3's stored runs (J1). The panorama-grouped split stays (it costs nothing and closes the mechanism), but the
   mechanism itself is small under round 3's conditions. This does not measure the 2025-08 file split, whose crops,
   labels and tilt correction differ (Limits).
@@ -354,8 +364,12 @@ rule does not read the corrected columns.
 - **"held-out coverage" in `seeds.md` is recall.** The committed column (`heldout_agree_coverage` in `results.json`)
   is the share of *correct* labels that the threshold Agrees, not a coverage. The field is now
   `heldout_agree_recall`, beside a new `heldout_agree_gate_coverage`: the share of Agree verdicts the threshold lets
-  through, as `calibrate.py`'s `gate_coverage`. On regeneration the old field disappears, its values reappear as
-  the recall (unchanged except Crosswalk), and the gate coverage is new.
+  through, analogous to `calibrate.py`'s `gate_coverage` (which is prior-weighted and uses the calibrated
+  confidence; this one is unweighted on raw `p_correct`). On regeneration the old field disappears, its values
+  reappear as the recall (unchanged except Crosswalk), and the gate coverage is new.
+- **The Agree floor is recorded on regeneration** (added 2026-12-02, from the post-merge review). The floor of 0.5
+  was added after the results, so `report` writes it to `results.json` as `post_result_constants.agree_floor`,
+  beside the pre-registered `constants` block, which stays as registered.
 - Regenerating these outputs is a CPU `report` job on klone from the saved outputs. It is deferred to Jon. Until
   then the committed `seeds.md`, `slices.md` and `results.json` predate these fixes, and `results.json`'s sha256
   in Provenance is the committed file's.
