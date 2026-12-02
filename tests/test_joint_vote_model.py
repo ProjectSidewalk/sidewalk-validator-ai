@@ -407,22 +407,30 @@ def test_score_drops_a_gold_item_without_a_posterior():
     in, its NaN read as 0.5 in ``nested_cv`` but went raw into ``nested_boot``, where ``np.argmin`` over NaN sums
     picked the largest ``kappa`` in every resample: on da1e781 this data gives +1.3 pts with the interval [-4.6,
     +0.7]. It is now left out of every scored population, counted, and the arm results equal those with the item
-    removed from the gold table."""
+    removed from the gold table. A second re-typed item has one vote, so ``majority2`` leaves it undecided: it must
+    also stay out of the "undecided by majority2" set."""
     gold, labels, votes, pool = _two_type_inputs()
+    one = gold.label_uid[1]                     # keep one vote on this item: majority2 leaves it undecided
+    keep = votes.index[votes.label_uid == one][1:]
+    votes = votes.drop(keep).reset_index(drop=True)
+    first = votes[votes.label_uid == one].agree.iloc[0]
+    labels.loc[labels.label_uid == one, ["a", "d"]] = [int(first), 1 - int(first)]
     retyped = gold.copy()
-    retyped.loc[0, "label_type"] = "Obstacle"   # the snapshot has it as a CurbRamp
+    retyped.loc[[0, 1], "label_type"] = "Obstacle"   # the snapshot has both as CurbRamps
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         j, g = jv.score(retyped, labels, votes, pool, {"sidewalk_a": "city-a"}, None, (1.0, 5.0, 50.0), n_boot=200)
     p = j["arms"]["votes"]["primary"]
     assert p["lo"] <= p["diff"] <= p["hi"] and p["cluster_lo"] <= p["diff"] <= p["cluster_hi"]
     assert any("no posterior" in str(w.message) for w in caught)
-    assert j["counts"]["in_snapshot_no_posterior"] == 1
-    assert not g.loc[g.label_uid == gold.label_uid[0], ["scored", "primary", "decisive"]].any(axis=None)
-    j_drop, _ = jv.score(gold.iloc[1:], labels, votes, pool, {"sidewalk_a": "city-a"}, None, (1.0, 5.0, 50.0),
+    assert j["counts"]["in_snapshot_no_posterior"] == 2
+    dropped = g.label_uid.isin(gold.label_uid[:2])
+    assert not g.loc[dropped, ["scored", "primary", "decisive"]].any(axis=None)
+    assert g.loc[g.label_uid == one, "majority2"].item() == "" and g.loc[g.label_uid == one, "ai_disagree"].item()
+    j_drop, _ = jv.score(gold.iloc[2:], labels, votes, pool, {"sidewalk_a": "city-a"}, None, (1.0, 5.0, 50.0),
                          n_boot=200)
+    assert j["arms"]["votes"]["undecided_by_majority2"] == j_drop["arms"]["votes"]["undecided_by_majority2"]
     assert j["arms"] == j_drop["arms"]
-    assert "of which without a posterior" in jv.render_counts({**j, "snapshot": _SNAP})
 
 
 def test_score_selects_on_the_primary_items_and_reports_the_nested_intervals(monkeypatch):
@@ -466,11 +474,27 @@ def test_fit_type_keys_a_validator_on_user_id_across_deployments():
     assert sorted(f["n_votes"].tolist()) == [2, 4]
 
 
-def test_nested_boot_refuses_a_nan_posterior():
+@pytest.mark.parametrize("n_boot", [10, 0])
+def test_nested_boot_refuses_a_nan_posterior(n_boot):
+    """Also with ``n_boot`` 0, where it returns no interval: the NaN check comes first."""
     q = np.array([0.9, 0.1, np.nan, 0.8])
     with pytest.raises(ValueError, match="NaN"):
         jv.nested_boot({1.0: q, 2.0: q}, np.array([1, 0, 1, 1]), np.arange(4) % 2, np.ones(4, bool), np.zeros(4),
-                       {"a": np.ones(4, bool)}, None, (1.0, 2.0), 10)
+                       {"a": np.ones(4, bool)}, None, (1.0, 2.0), n_boot)
+
+
+def test_counts_row_for_items_without_a_posterior():
+    """Shown only when nonzero, on its own row after the AI-Disagree row (it is not a share of the AI Disagrees)."""
+    c = {"gold_items": 10, "decided": 9, "decided_masked": 8, "in_snapshot": 7, "ai_disagree_in_snapshot": 6,
+         "primary": 4, "n_panos_primary": 4, "primary_by_round": {"1": 2, "2": 2},
+         "primary_by_type": {t: 0 for t in jv.LABEL_TYPES}, "decisive": 3}
+    lines = jv.render_counts({"counts": {**c, "in_snapshot_no_posterior": 1}, "snapshot": _SNAP}).splitlines()
+    row = [i for i, line in enumerate(lines) if "without a posterior" in line]
+    ai = [i for i, line in enumerate(lines) if "of which AI Disagrees" in line]
+    assert len(row) == 1 and row[0] == ai[0] + 1 and lines[row[0]].endswith("| 1 |")
+    assert not lines[row[0]].startswith("| of which")
+    for absent in ({**c, "in_snapshot_no_posterior": 0}, c):   # 0, and a results.json without the field
+        assert "without a posterior" not in jv.render_counts({"counts": absent, "snapshot": _SNAP})
 
 
 def _nested_boot_reference(q_by_kappa, y, fold, select, ok_ref, mask, groups, kappas, n_boot, seed):
@@ -777,6 +801,25 @@ def test_cmd_score_refuses_without_cityparams(score_files, monkeypatch):
     monkeypatch.setattr(jv.ts, "city_lists", lambda: pytest.fail("must refuse before the network"))
     with pytest.raises(SystemExit, match="privacy gate needs it"):
         jv.main(_arg(argv, "--cityparams", str(tmp / "missing.conf")))
+    assert not (tmp / "private").exists() and not (tmp / "public").exists()
+
+
+@pytest.mark.parametrize("conf", ["empty", "no_block", "directory"])
+def test_cmd_score_refuses_a_conf_without_deployments(score_files, monkeypatch, conf):
+    """A conf with an empty ``db-schema`` block (the gate would then know no deployment), none at all, or a directory:
+    ``score`` stops before reading anything, fitting, or the network."""
+    tmp, argv = score_files
+    path = tmp / "bad.conf"
+    if conf == "empty":
+        path.write_text('city-params {\n  db-schema {\n  }\n  landing-page-url {\n    prod {\n    }\n  }\n}\n')
+    elif conf == "no_block":
+        path.write_text("city-params {\n}\n")
+    else:
+        path.mkdir()
+    monkeypatch.setattr(jv.ts, "city_lists", lambda: pytest.fail("must refuse before the network"))
+    monkeypatch.setattr(jv, "read_snapshot", lambda *a: pytest.fail("must refuse before reading the snapshot"))
+    with pytest.raises(SystemExit, match="refusing to score"):
+        jv.main(_arg(argv, "--cityparams", str(path)))
     assert not (tmp / "private").exists() and not (tmp / "public").exists()
 
 

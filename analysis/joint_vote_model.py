@@ -441,16 +441,16 @@ def nested_boot(q_by_kappa, y, fold, select, ok_ref, pops, groups=None, kappas=K
 
     A NaN posterior raises ``ValueError``: it would make every summed error it enters NaN, and ``np.argmin`` would
     then pick the largest ``kappa`` for those folds in every resample, with no error."""
+    qs = np.stack([np.asarray(q_by_kappa[k], float) for k in kappas])                         # K x n
+    if np.isnan(qs).any():  # checked before the n_boot == 0 return, so a NaN never passes silently
+        raise ValueError("nested_boot: a posterior is NaN; drop items without a posterior before resampling")
     if not n_boot:
         return {name: (None, None) for name in pops}
     y = np.asarray(y, float)
     fold, sel, ref = np.asarray(fold), np.asarray(select, bool), np.asarray(ok_ref, float)
     n, k_n = len(y), len(kappas)
-    if any(np.isnan(np.asarray(q_by_kappa[k], float)).any() for k in kappas):
-        raise ValueError("nested_boot: a posterior is NaN; drop items without a posterior before resampling")
-    err =np.stack([(np.asarray(q_by_kappa[k], float) - y) ** 2 for k in kappas])           # K x n
-    ok = np.stack([(np.asarray(q_by_kappa[k], float) > 0.5) == (y == 1) for k in kappas])   # K x n
-    ok &= np.stack([np.asarray(q_by_kappa[k], float) != 0.5 for k in kappas])
+    err = (qs - y) ** 2                                                                         # K x n
+    ok = ((qs > 0.5) == (y == 1)) & (qs != 0.5)                                                 # K x n
     w = _resample_weights(n, groups, n_boot, np.random.default_rng(seed)).astype(float)
     choice = np.zeros((n_boot, n), int)
     for f in sorted(set(fold.tolist())):
@@ -741,13 +741,14 @@ def render_counts(j):
     lines = ["| Count | Value |", "|---|---:|",
              f"| Gold items / decided / decided masked-only | {c['gold_items']} / {c['decided']} / "
              f"{c['decided_masked']} |",
-             f"| Decided masked-only items found in the snapshot | {c['in_snapshot']} |"]
-    # rendered only when nonzero, so a results.json without the field (the first 2026-11 run) renders unchanged
+             f"| Decided masked-only items found in the snapshot | {c['in_snapshot']} |",
+             f"| of which AI Disagrees | {c['ai_disagree_in_snapshot']} |"]
+    # its own row, not an "of which" (it is not a share of the AI Disagrees); rendered only when nonzero, so a
+    # results.json without the field (the first 2026-11 run) renders unchanged
     if c.get("in_snapshot_no_posterior"):
-        lines.append(f"| of which without a posterior (gold type differs from the snapshot's; left out of every "
-                     f"population) | {c['in_snapshot_no_posterior']} |")
-    lines += [f"| of which AI Disagrees | {c['ai_disagree_in_snapshot']} |",
-              f"| **Primary population** (AI Disagrees that majority2 decides, snapshot tallies, experts removed) | "
+        lines.append(f"| Found in the snapshot but without a posterior (gold type differs from the snapshot's; left "
+                     f"out of every population) | {c['in_snapshot_no_posterior']} |")
+    lines += [f"| **Primary population** (AI Disagrees that majority2 decides, snapshot tallies, experts removed) | "
               f"**{c['primary']}** on {c['n_panos_primary']} panoramas |",
               f"| primary, round 1 / round 2 | {c['primary_by_round']['1']} / {c['primary_by_round']['2']} |",
               "| primary, per type | " + ", ".join(f"{t} {n}" for t, n in c["primary_by_type"].items()) + " |",
@@ -966,16 +967,31 @@ def _dir_sha(d, files):
     return hashlib.sha256(lines.encode()).hexdigest()
 
 
+def read_conf_cities(path, what):
+    """``{city_id: schema}`` for the privacy gate, from ``cityparams.conf`` at ``path``. Exits when the file is
+    missing or unreadable, has no ``db-schema`` block, or lists no deployment, since the gate would then miss every
+    non-public schema."""
+    try:
+        schema_city = adj.schema_city_map(open(path).read())
+    except FileNotFoundError:
+        sys.exit(f"refusing to {what}: {path} not found, and the privacy gate needs it (pass --cityparams)")
+    except (OSError, KeyError, ValueError) as e:
+        sys.exit(f"refusing to {what}: cannot read the deployments from {path} ({type(e).__name__}), and the privacy "
+                 "gate needs them (pass --cityparams)")
+    if not schema_city:
+        sys.exit(f"refusing to {what}: {path} lists no deployment in db-schema, and the privacy gate needs them")
+    return {c: s for s, c in schema_city.items()}
+
+
 def cmd_score(args):
     ts.refuse_private_out(args.out_dir, "the per-label posteriors")
     experts = dg.parse_experts(os.environ.get("EXPERTS"))
     if len(experts) < 2:
         sys.exit("EXPERTS must name both expert accounts (EXPERTS=\"<name>=<user_id>,<name>=<user_id>\"): their votes "
                  "are left out of every fit, and without them the gold raters' own votes would be crowd evidence")
-    # fail closed, as cmd_report: without cityparams.conf the gate would know only the gold's own deployments, and the
-    # schemas of the other non-public ones are only in the conf
-    if not os.path.exists(args.cityparams):
-        sys.exit(f"refusing to score: {args.cityparams} not found, and the privacy gate needs it (pass --cityparams)")
+    # fail closed, as cmd_report, and before the fits: without the conf's deployments the gate would know only the
+    # gold's own, and the schemas of the other non-public ones are only in the conf
+    all_cities = read_conf_cities(args.cityparams, "score")
     gold = adj.load_gold(args.gold)
     cities = sorted(set(gold.city_id))
     snapshot_files_ok(args.rawlabels, cities)
@@ -1006,7 +1022,6 @@ def cmd_score(args):
                        "git_commit": ts._git_commit(), "python": platform.python_version(), "pandas": pd.__version__,
                        "numpy": np.__version__, "cities_read_at": lists["read_at"], "n_public": len(lists["public"])}
     text = ts.dumps(j)
-    all_cities = {c: s for s, c in adj.schema_city_map(open(args.cityparams).read()).items()}
     try:
         ts.privacy_gate(text + "\n".join(render_blocks(j).values()), lists, all_cities)
     except ValueError as e:
@@ -1038,12 +1053,9 @@ def cmd_report(args):
         return
     # fail closed, as target_scoreboard.cmd_report: no cityparams.conf, no write (the gate's live-API and
     # forbidden-key checks need no conf, but the private schemas are only in it)
-    if not os.path.exists(args.cityparams):
-        sys.exit(f"refusing to write the doc: {args.cityparams} not found, and the privacy gate needs it "
-                 "(pass --cityparams)")
-    schema_city = adj.schema_city_map(open(args.cityparams).read())
+    all_cities = read_conf_cities(args.cityparams, "write the doc")
     try:
-        ts.privacy_gate(new, ts.city_lists(), {c: s for s, c in schema_city.items()})
+        ts.privacy_gate(new, ts.city_lists(), all_cities)
     except ValueError as e:
         sys.exit(f"refusing to write the doc: {e}")
     with open(args.doc, "w") as f:
