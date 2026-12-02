@@ -415,14 +415,19 @@ rule does not read the corrected columns.
 - Commit of every Stage 0–2 job: `ee2f046`, clean tree.
 - `design.json` `2c6202de20fe4de9bca6346b71f59d751c437f36d4240b0eced3c71080a90d0a`, `bound.json`
   `897bff44eb56cd8914d0d3c5297fee157f16c0034840f32282ed1083ad01410b`, `results.json`
-  `d335021375c88dfa3ba323b0382f6f797b97010a0108d6c80e6107e96b0a6899` (committed beside this page; it also lists
-  the sha256 of every input it read).
+  `d335021375c88dfa3ba323b0382f6f797b97010a0108d6c80e6107e96b0a6899`, all three committed beside this page in
+  [`split-leak-2026-11/`](split-leak-2026-11/) (`design.json` and `bound.json` since 2026-12-02, copied byte for
+  byte from the durable copy below and checked against the live city list's ids and display names first).
+  `results.json` also lists the sha256 of every input it read.
 - The 15 L-arm predictions files: sha256 of their sorted per-file `sha256sum` listing
   `2d88d83b6fa0245d76dabfee7d0e7f4f44967499b9e0ca7a1e97c7d9a9b26e8f`.
 - Job ids: Stage 0 `43570213`; Stage 1 `43571338` (array), report `43571339`, keep `43571342`; Stage 2 `43571340`
   (array), report `43571341`, keep `43571343`.
-- Durable copy of the small outputs (predictions, training records, logs, report):
-  `/gscratch/makelab/$USER/split-leak-2026-11/` (175 MB).
+- Durable copy of the small outputs (predictions, training records, splits, logs, report):
+  `/gscratch/makelab/$USER/split-leak-2026-11/` (175 MB), made by the keep jobs (command under Reproduce). It holds
+  everything `report` reads, so a regeneration needs nothing from scrubbed. The keep filter skips `.txt`, so the two
+  array task lists (`split_leak_tasks_stage1.txt`, `split_leak_tasks_stage2.txt`) were copied in by hand on
+  2026-12-02 (`cp -a -n`, sha256 checked against the originals).
 
 ## Reproduce
 
@@ -438,3 +443,15 @@ DRY_RUN=1 STAGE=1 DATA=$DATA RUNS=$RUNS analysis/split_leak_submit.sh   # print,
 
 `MAX_PARALLEL` (default 4) caps the GPU array; `FRESH_G=1` adds the grouped arm. The report job writes
 `tables.md`, `seeds.md`, `slices.md` and `results.json` to `$RUNS/report/`; none of them names a deployment.
+
+`split_leak_submit.sh` does not make the durable copy. The keep jobs were submitted by hand from the same directory
+as the stages, one per stage, each after that stage's report job (`leak-keep-s1` after `43571339`, `leak-keep-s2`
+after `43571341`). As run (from `sacct`, with `$USER` for the netid; `<report job>` is the stage's report job id):
+
+```bash
+KEEP=/gscratch/makelab/$USER/split-leak-2026-11
+sbatch --parsable --account=makelab --partition=ckpt-all --cpus-per-task=1 --mem=2G --time=1:00:00 \
+  --job-name=leak-keep-s1 --dependency=afterany:<report job> --output=logs/%x-%j.out \
+  --wrap="mkdir -p $KEEP && rsync -a --prune-empty-dirs --include='*/' --include='*.csv' --include='*.json' \
+  --include='*.md' --exclude='checkpoint-*/' --exclude='*' $RUNS/ $KEEP/ && rsync -a logs/ $KEEP/logs/ && du -sh $KEEP"
+```

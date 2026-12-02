@@ -1,0 +1,229 @@
+{
+  "commit": {
+    "git_commit": "ee2f0467cb8eb308fd0a293aa0e69603101ffa5d",
+    "git_dirty": false
+  },
+  "constants": {
+    "boot_seed": 3,
+    "census_min_fraction": 0.9,
+    "ci_level": 0.95,
+    "confirmatory_seeds": 3,
+    "grouped_seed": 42,
+    "iid_unexposed": 0.30000000000000004,
+    "inflation_margin": 0.006,
+    "k_strata": "1, 2, 3+",
+    "memo_draws": 200,
+    "merge_radius_m": 3.0,
+    "min_unexposed": 30,
+    "n_boot": 2000,
+    "power": 0.8,
+    "precision_target": 0.92,
+    "scatter_tag": 3000311,
+    "split_mode": "label_level"
+  },
+  "memorisation_bound_under_margin_everywhere": false,
+  "pooled": {
+    "band_reachable": false,
+    "companion_bound": -0.005393063792621655,
+    "expected_halfwidth": 0.006022357624889531,
+    "memorisation_bound": 0.022670762862462102,
+    "min_detectable_difference": 0.027404890418498206
+  },
+  "types": {
+    "Crosswalk": {
+      "auc_grouped_test": 0.9798593219645851,
+      "band_reachable": false,
+      "baseline_error_multi_member": 0.03333333333333333,
+      "census_strata": [
+        {
+          "k": 1,
+          "n_exp": 58,
+          "n_unexp": 23
+        },
+        {
+          "k": 2,
+          "n_exp": 25,
+          "n_unexp": 3
+        },
+        {
+          "k": 3,
+          "n_exp": 35,
+          "n_unexp": 0
+        }
+      ],
+      "companion_bound": 0.0014427166400851066,
+      "expected_halfwidth": 0.015788526351150852,
+      "memorisation_bound": 0.007121518832045148,
+      "min_detectable_difference": null,
+      "multi_member_share_of_test": 0.33707865168539325,
+      "predictions_sha256": {
+        "42": "03a26249990fdbd7167c4d8644d5edb73ad85ad4830f1e07a76dbc41f637e58e",
+        "43": "b21eae1940022a5079b99bf8aaf3d96778ae9c72963503a237044f87e38bd7a2",
+        "44": "722ece33bfa765bef786c950a116176e7ed79711eb949267d968af562c491b9e"
+      },
+      "sd_boot": 0.008403102112782977,
+      "sd_seed": 0.005092303046429561,
+      "seeds_found": [
+        42,
+        43,
+        44
+      ]
+    },
+    "CurbRamp": {
+      "auc_grouped_test": 0.9676341016683776,
+      "band_reachable": false,
+      "baseline_error_multi_member": 0.07580174927113703,
+      "census_strata": [
+        {
+          "k": 1,
+          "n_exp": 162,
+          "n_unexp": 75
+        },
+        {
+          "k": 2,
+          "n_exp": 70,
+          "n_unexp": 5
+        },
+        {
+          "k": 3,
+          "n_exp": 24,
+          "n_unexp": 0
+        }
+      ],
+      "companion_bound": -0.00985884982385643,
+      "expected_halfwidth": 0.0071029373325274025,
+      "memorisation_bound": 0.01003869063005447,
+      "min_detectable_difference": 0.05979314940323271,
+      "multi_member_share_of_test": 0.2319134550371873,
+      "predictions_sha256": {
+        "42": "843673183aba9c4187aca382c56f62bdee5eaaf7fd6fbb6c89891edb4f255689",
+        "43": "572b649c532f90f229d9f482efe6f2613f1ffc011d31cf77b953f7a288b342dd",
+        "44": "cac30650de7c83e8c1cc6e4a6df970ce434a852a59a8964ef5679997be8d8746"
+      },
+      "sd_boot": 0.004411948904839787,
+      "sd_seed": 0.00248141660026714,
+      "seeds_found": [
+        42,
+        43,
+        44
+      ]
+    },
+    "NoCurbRamp": {
+      "auc_grouped_test": 0.9336158643850951,
+      "band_reachable": false,
+      "baseline_error_multi_member": 0.07430830039525692,
+      "census_strata": [
+        {
+          "k": 1,
+          "n_exp": 489,
+          "n_unexp": 171
+        },
+        {
+          "k": 2,
+          "n_exp": 227,
+          "n_unexp": 17
+        },
+        {
+          "k": 3,
+          "n_exp": 320,
+          "n_unexp": 3
+        }
+      ],
+      "companion_bound": -0.01618307804846275,
+      "expected_halfwidth": 0.011097971243615208,
+      "memorisation_bound": 0.03184172041864353,
+      "min_detectable_difference": 0.037688993689224445,
+      "multi_member_share_of_test": 0.4841178721775737,
+      "predictions_sha256": {
+        "42": "8a0cfd85047b0428f81aa8b361eb6db6bac87f20ce56c14769a8acb8fc283cee",
+        "43": "bbc521c4c13ad5d8de5c4ddf4de5bec8eaec9c2bc87d2b2a8ff0f9f9feb784db",
+        "44": "862318f1e300bb45763701d46468f08e282f37411c83193a7bc8f587506aff96"
+      },
+      "sd_boot": 0.0056549473441282775,
+      "sd_seed": 0.0012841559272122472,
+      "seeds_found": [
+        42,
+        43,
+        44
+      ]
+    },
+    "Obstacle": {
+      "auc_grouped_test": 0.8828080583364232,
+      "band_reachable": false,
+      "baseline_error_multi_member": 0.15525876460767946,
+      "census_strata": [
+        {
+          "k": 1,
+          "n_exp": 265,
+          "n_unexp": 100
+        },
+        {
+          "k": 2,
+          "n_exp": 81,
+          "n_unexp": 5
+        },
+        {
+          "k": 3,
+          "n_exp": 142,
+          "n_unexp": 2
+        }
+      ],
+      "companion_bound": 0.0030094230546884315,
+      "expected_halfwidth": 0.011361923551500694,
+      "memorisation_bound": 0.035826884511265034,
+      "min_detectable_difference": 0.06874745343135916,
+      "multi_member_share_of_test": 0.26434245366284204,
+      "predictions_sha256": {
+        "42": "96c936a996c37268c77489490c1ca39f37c748fd6f23d19171eaf7cdd074a14a",
+        "43": "f85123b29c07a7b0673a7903e199b9e1c56e9d9767fb6a5c3d40e38ebfab6894",
+        "44": "1cbf8e245d69e8b4e43219a0740cb6b6e6b3f5e8cd67110d1cc7b976f03a7d2e"
+      },
+      "sd_boot": 0.007438513850060807,
+      "sd_seed": 0.0025551005438509823,
+      "seeds_found": [
+        42,
+        43,
+        44
+      ]
+    },
+    "SurfaceProblem": {
+      "auc_grouped_test": 0.8955970301511703,
+      "band_reachable": false,
+      "baseline_error_multi_member": 0.11795774647887323,
+      "census_strata": [
+        {
+          "k": 1,
+          "n_exp": 235,
+          "n_unexp": 90
+        },
+        {
+          "k": 2,
+          "n_exp": 92,
+          "n_unexp": 5
+        },
+        {
+          "k": 3,
+          "n_exp": 141,
+          "n_unexp": 0
+        }
+      ],
+      "companion_bound": -0.005375530785562632,
+      "expected_halfwidth": 0.018834336421721214,
+      "memorisation_bound": 0.02852499992030233,
+      "min_detectable_difference": 0.06467517807157583,
+      "multi_member_share_of_test": 0.2518847006651885,
+      "predictions_sha256": {
+        "42": "9201b2f111bb51e55deac4da18825405c8931293d5263a6e3351e245f2ef2a95",
+        "43": "30c4ef038a7636345827e8f1524cf0216d59e046f727f2c0a79674d34aaac092",
+        "44": "52f5f94591ca6d0e01a1b8c633f77a36b0e1a0e238b330cca293b2a19f34ab4c"
+      },
+      "sd_boot": 0.008482148202931847,
+      "sd_seed": 0.00917320726282711,
+      "seeds_found": [
+        42,
+        43,
+        44
+      ]
+    }
+  }
+}

@@ -723,3 +723,15 @@ def test_the_doc_quotes_the_constants_and_the_rule():
                   "descriptive: runs from different dates and environments", "(provisional: 1 of 3 seeds)",
                   "(provisional: k of 3 seeds)", "(provisional: no t interval)", "Amendment, 2026-11-23"):
         assert label in text, label
+
+
+def test_the_committed_outputs_match_the_provenance_pins():
+    """``design.json``, ``bound.json`` and ``results.json`` beside the page hash to the sha256s its Provenance
+    section pins, so none of them can be swapped or hand-edited without the doc noticing."""
+    text = open(DOC).read()
+    prov = text[text.index("## Provenance"):text.index("## Reproduce")]
+    for name in ("design.json", "bound.json", "results.json"):
+        pin = re.search(rf"`{re.escape(name)}`\s+`([0-9a-f]{{64}})`", prov)
+        assert pin, name
+        with open(os.path.join(os.path.dirname(DOC), "split-leak-2026-11", name), "rb") as f:
+            assert hashlib.sha256(f.read()).hexdigest() == pin.group(1), name
