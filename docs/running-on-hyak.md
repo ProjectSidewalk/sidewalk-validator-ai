@@ -321,8 +321,8 @@ the commit on a login node and pin both here and in the job file. Recipe and exp
 
 ## Crop-constant sweep (issue #21)
 
-Run from a clone in `/gscratch/scrubbed/$USER/crop-constant-2026-11/sidewalk-validator-ai`; everything is written
-under that working directory. `analysis/crop_constant_submit.sh` (`DRY_RUN=1` prints the commands) chains the
+Run from a clone on scrubbed (stage 1's was `/gscratch/scrubbed/$USER/sva-crop-constant`); everything but the
+training logs (the clone's `logs/`) is written under the working directory `/gscratch/scrubbed/$USER/crop-constant-2026-11`. `analysis/crop_constant_submit.sh` (`DRY_RUN=1` prints the commands) chains the
 optional restage (`analysis/ai_labels_stage.slurm`, always with `DEST` inside the working directory, because its own
 default is the lab's durable store), `analysis/crop_constant_recrop.slurm` for `preflight`, the `recrop` array and
 `gates` (the job file refuses any other working directory and writes 8 MiB first), and one
@@ -331,8 +331,9 @@ with `SMOKE=1` first. With `SHARED_STORE` (decision 3) the SurfaceProblem panora
 study's scrubbed store, never written, and the launch refuses a store without its marker, one that would be more than
 20 days old by the end of the re-cut, or one that lacks any of them. `RAWLABELS` defaults to `$(dirname $R3)/rawlabels`:
 on klone round 3's rawLabels snapshot sits beside `retrain-2026-10`, not inside it, and both it and `R3` must be
-absolute. Stage 1 ran 2026-11-28 to 11-29 (`RESTAGE=0`, `SHARED_STORE=/gscratch/scrubbed/$USER/pano-stage/context-arms`,
-trainings at `--nice=50`) and read `no_change`; its read-out ran as a CPU job on klone (`compare`, then `report`). Run
+absolute. Stage 1 ran 2026-11-28 to 11-29 (`SHARED_STORE=/gscratch/scrubbed/$USER/pano-stage/context-arms`; by the
+launching session's notes `RESTAGE=0` and trainings at `--nice=50`, a command line no kept record shows) and read
+`no_change`; its read-out ran as a CPU job on klone (`compare`, then `report`). Run
 records are kept in `/gscratch/makelab/$USER/crop-constant-2026-11-keep`. The recipe, cost, rule and result are in
 [`crop-constant-2026-11.md`](crop-constant-2026-11.md).
 

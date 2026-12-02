@@ -265,9 +265,12 @@ Stage 1 (CurbRamp, SurfaceProblem), seeds 42 to 46, all 30 trainings at code `99
 preflight 43577059) staged CurbRamp's panoramas and never trained: preflight failed on an inherited `CONDA_PREFIX`
 under `set -e`. The second (2026-11-28, preflight 43595364) failed on a rawLabels default (`$R3/rawlabels`) that does
 not exist on klone. Each failure cancelled the rest of its chain. The third (preflight 43595783, recrop 43595784,
-gates 43595785, trainings 43595786 to 43595817) is the run reported here. Both were fixed before any
-re-cut or training ran (`02a956c`, `999e15b`), and the chain was resubmitted unchanged otherwise (`RESTAGE=0`, the 75 GB
-already staged reused, trainings at `--nice=50`).
+gates 43595785, trainings 43595786 to 43595817) is the run reported here. Both bugs were fixed before any re-cut
+or training ran (`02a956c`, `999e15b`), and the third chain was submitted with `RESTAGE=0`, reusing the 75 GB already
+staged, with the trainings at `--nice=50`. No kept record shows the third launch's command line (the kept
+`submit_20261127.log` is the first launch's): `RESTAGE=0` agrees with that chain having no stage job in
+`crop_constant_jobs.txt`, and `--nice=50` is from the launching session's notes. The third chain was submitted from
+the clone `/gscratch/scrubbed/$USER/sva-crop-constant`, whose `logs/` holds its 30 training logs.
 
 ### 8.1 Gates (G0, G2, G3)
 
@@ -287,7 +290,7 @@ rows and from both stores read), so the regenerated baseline is round 3's crops 
 | SurfaceProblem | c4000 | −0.0007 | [−0.0084, +0.0066] | [−0.0110, +0.0089] | 2 of 5 | −0.0089 | fail | 0.0103 |
 | SurfaceProblem | c8000 | −0.0041 | [−0.0097, +0.0018] | [−0.0113, +0.0036] | 0 of 5 | −0.0040 | fail | 0.0073 |
 
-Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The upper ends of
+Every pooled point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The upper ends of
 the 97.5 % intervals bound the gain: on `test`, the data rule out gains above about +0.006 AUC for CurbRamp
 (hierarchical upper end at c8000, +0.0060) and +0.009 for SurfaceProblem (hierarchical upper end at c4000,
 +0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The lower half-width (0.006 to
@@ -321,10 +324,14 @@ SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces
   (the unseen deployments' incorrect share runs from 15 % to 97 %; [`retrain-2026-10.md`](retrain-2026-10.md),
   "The city–class confound"), so a pooled Δ can mix a better ranking inside each city with a shift between cities.
   Held-out SurfaceProblem at c4000 shows the effect: +0.0169 pooled against −0.0089 within-city (section 8.3). It
-  caused no false positive here, since no `test` point estimate is above zero and every held-out within-city Δ is
-  negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. Since 2026-12-02 `compare`
-  records it (`test_within`) and `report` adds the column; stage 1's committed tables predate that. The per-seed
-  predictions are kept (section 9), so the re-run that adds it needs no retraining.
+  caused no false positive here, since no pooled `test` point estimate is above zero and every held-out within-city
+  Δ is negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. Since 2026-12-02
+  `compare` records it (`test_within`) and `report` adds the column; stage 1's committed tables predate that. Computed
+  on 2026-12-02 from the kept predictions (section 9) with the same code, stage 1's within-city `test` Δs are:
+  CurbRamp c4000 −0.0040 and c8000 −0.0016; SurfaceProblem c4000 +0.0066 and c8000 −0.0051. They are seed means with
+  no interval and decide nothing. SurfaceProblem at c4000 is the one above zero, where the pooled Δ is −0.0007 and the
+  held-out within-city Δ −0.0089; it does not change the read-out, which needs both intervals' lower bounds above
+  zero on the pooled statistic.
 - **The slice tables lack `max_city_share`**, the largest one-deployment share of each slice, which
   [`decisions.md`](decisions.md) asks every slice table to report. `compare` now records it and `report` adds the
   column when it is present (see "Corrections after review" below). Stage 1's `tables.md` predates that fix.
@@ -396,7 +403,11 @@ into a follow-up PR. None changes a committed output or any number above: `table
   complete type outside its types and, on a store outage, records the missing counts as unknown (null) rather than 0;
   the submit script refuses a `,` in `TYPES` or `SHARED_TYPES`, a relative `R3` or `RAWLABELS`, a `,` or a space in
   `R3`, `RAWLABELS` or `PANO_STORE`, and `SHARED_STORE=/`, and drops trailing slashes from each `PANO_STORE` entry.
-  Seven new tests cover command-line wiring that a refactor could otherwise drop with a green suite.
+  Seven new tests cover command-line wiring that a refactor could otherwise drop with a green suite. After a second
+  review: whitespace of any kind (tab and newline too) is refused in every path that goes through `sbatch --export`,
+  a `PANO_STORE` that lists no store or a relative one is refused, a `SHARED_STORE` that resolves to `/` is refused,
+  every unmarked store in the search path is skipped, and a test pins the sign of the held-out within-city Δ (an R3
+  input).
 
 ## 9. Reproduce
 
@@ -463,7 +474,8 @@ working directory, and the submit script refuses a stage destination outside it.
 env are only read.
 
 1. **Login node:** a real write test (`dd` 8 MiB into `$W`, then remove it) and `hyakstorage /gscratch/scrubbed`.
-   Clone this branch into `$W/sidewalk-validator-ai` (no submodule is needed) and `mkdir -p $W/logs`. Confirm with
+   Clone this branch on scrubbed (stage 1 used `/gscratch/scrubbed/$USER/sva-crop-constant`; no submodule is
+   needed) and `mkdir -p $W/logs`. Submit from that clone: the trainings write their logs to its `logs/`. Confirm with
    one connection that klone can reach the panorama store.
 2. **Stage** (decision 3: SurfaceProblem from the shared store, the rest into `$W/store`). Set
    `S=/gscratch/scrubbed/$USER/pano-stage/context-arms`. Either let step 4 stage (`RESTAGE=1`, the default), or by
@@ -488,8 +500,13 @@ env are only read.
    `docs/crop-constant-2026-11/`. The training logs are in the clone's `logs/`, where the trainings write. The same
    two commands run anywhere from a copy of the kept records: point `--work` at the copy and `--logs-dir` at its
    `training_logs/` (the registered seeds come from the code; copy every seed's files, since a seed left behind reads
-   as missing; `--fixed238 <#51's CurbRamp predictions>` adds the context row). Paste section 8 and pin the hashes
-   above. Keep `compare.json` out of the repo (compare refuses a path inside it). If `report`
+   as missing; `--fixed238 <#51's CurbRamp predictions>` adds the context row). **The negative control (section 8.5)
+   needs round 3's root on klone** (`--control-root /gscratch/makelab/$USER/sidewalk-validator-ai/retrain-2026-10`,
+   durable storage, not purged): it reads round 3's six stored prediction files, `CurbRamp/predictions.csv`,
+   `CurbRamp/predictions_baseline-s43.csv`, `CurbRamp/predictions_baseline-s44.csv` and the same three under
+   `SurfaceProblem/`. They are not in the kept records; their sha256 are in `compare.json` at
+   `types.<type>.negative_control.inputs_sha256`. Without `--control-root` the two negative-control rows drop out of
+   `tables.md`. Paste section 8 and pin the hashes above. Keep `compare.json` out of the repo (compare refuses a path inside it). If `report`
    refuses for a non-public id, it gives a count, never the id: to find it, build the text in a local Python session
    (`report_tables(json.load(open("compare.json")), public)`) and search it for the ids in `compare.json`'s `cities`.
 
