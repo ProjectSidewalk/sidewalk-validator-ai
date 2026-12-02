@@ -7,9 +7,9 @@ Code: [`analysis/crop_constant_sweep.py`](../analysis/crop_constant_sweep.py),
 [`analysis/crop_constant_recrop.slurm`](../analysis/crop_constant_recrop.slurm),
 [`analysis/crop_constant_submit.sh`](../analysis/crop_constant_submit.sh).
 
-**Status: designed and pre-registered; nothing has been run.** Jon decided the five open choices on 2026-11-25
-(section 7) and gave the go. The restage that decision 3 asks for needs a launcher change that is not made yet
-(section 7, decision 3), so the run cannot be launched from this branch as it stands.
+**Status: stage 1 run 2026-11-28 to 11-29; outcome `no_change`: 6100 stays** (section 8). Neither 4000 nor 8000
+passes for either type, so stage 2 is not triggered. Jon's decisions of 2026-11-25 are in section 7; the design
+sections below are the registration, unchanged.
 
 ## 1. The question
 
@@ -71,7 +71,7 @@ chance of a false change.
 
 | gate | rule |
 |---|---|
-| G0 inputs | Round 3's `split.csv` and rawLabels pins match (section 9); `sidewalk-panorama-tools` equals round 3's commit; the versions of torch, torchvision, transformers, opencv and pillow are recorded. Checked by `preflight`, which also requires the store's marker and stops early if the panoramas missing from the store would already break G2. |
+| G0 inputs | Round 3's `split.csv` and rawLabels pins match (section 9); `sidewalk-panorama-tools` equals round 3's commit; the versions of torch, torchvision, transformers, opencv and pillow are recorded. Checked by `preflight`, which also requires every store's marker and stops early if the panoramas missing from all stores would already break G2 (or, for a type the shared store covers, if any is missing; section 7, decision 3). |
 | G2 row loss | Per type, at most 0.5 % of rows lost, and at most 1 % of its `test` rows and of its `test_heldout` rows. A row never attempted fails the gate. |
 | G3 re-cut parity | Per type, the c6100 re-cut against round 3's stored crop after the same WebP q95 encode and decode: per-row mean absolute difference at most 3.0 grey levels on at least 99.5 % of rows, and no row above 12. A missing stored crop or a different size counts as above 12. Reported per source store too. |
 
@@ -119,7 +119,9 @@ are logged, dated, in the depth doc's section 7.
   complete.
 
 The read-out also prints, per type and arm, the **MDD** (the Δ that both lower bounds would have needed to clear 0
-at the same widths) and the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one
+at the same widths; added 2026-11-29: this is the interval's lower half-width, so a true effect of that size clears
+0 only about half the time, and it is not an 80 %-power minimum detectable difference, see "Corrections after
+review" in section 8) and the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one
 given seed only (for example the worst), so the hierarchical level is nominal; with five, (1/5)⁵ = 0.032 %.
 
 `rule_readout` implements this and is tested at every boundary named above (`tests/test_crop_constant_sweep.py`).
@@ -143,13 +145,14 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
 - Negative control: stored round-3 6100 predictions against c6100 at seeds 42 to 44. The stored seed-42 run came
   from `fine_tune.slurm` (4 workers) and seeds 43 and 44 from `confident_learning.slurm` (7 workers), so a seed-42
   outlier there is not a pipeline effect.
-- #51's fixed 238 px CurbRamp run as a context row (a different pipeline; context only).
+- #51's fixed 238 px CurbRamp run as a context row (a different pipeline; context only). Not reported for stage 1:
+  `compare` ran without `--fixed238`, so `tables.md` has no such row ("Corrections after review" in section 8).
 
 ## 6. Cost (klone `ckpt-all`, free)
 
 | item | stage 1 (CurbRamp + SurfaceProblem) | stage 2 (other three types, only if triggered) |
 |---|---|---|
-| restage of panoramas | about 215 to 260 GB, about 22,500 panoramas | at most about 370 GB more (`stage-list --exclude-store` against the stage-1 store gives the real figure) |
+| restage of panoramas | about 215 to 260 GB, about 22,500 panoramas, without the shared store; with it (decision 3), at most CurbRamp's 9,343 (about 107 GB at 11.4 MB each) plus any SurfaceProblem panorama the shared store lacks | at most about 370 GB more (`stage-list --exclude-store` against the stage-1 store gives the real figure) |
 | re-cut | 26,289 labels; 6 to 26 h of job time | 38,176 labels; 8 to 37 h |
 | training, 3 seeds | 18 runs, about 32 GPU-h | 18 runs, about 32 GPU-h |
 | training, 5 seeds | 30 runs, about 53 GPU-h | 30 runs, about 53 GPU-h |
@@ -180,39 +183,62 @@ and the default here in one reviewed PR (with a CLI flag if one is wanted). It l
    four of five.
 3. **The restage** (decided 2026-11-25). Reuse the SurfaceProblem panoramas already on klone from the context-arms
    restage (issue #14), in the store `/gscratch/scrubbed/$USER/pano-stage/context-arms`, and restage only CurbRamp,
-   into this study's own working directory (`$W/store`). That store is purged around 2026-12-14, so the trainings must
-   finish before then.
+   into this study's own working directory (`$W/store`). That store was staged on 2026-11-23 and is purged around
+   **2026-12-14** (21 days). The trainings read the arm directories (`$W/c<C>`), not the store, so it is the
+   **re-cut** that must finish before then. Another study owns the store: this one reads it in place and never
+   writes into it.
 
-   **Not supported by the launchers yet**, so no launch settings are given here. What is missing:
-   - `preflight` and `recrop` (and `SMOKE=1`) read exactly one store (`--pano-store`, which `crop_constant_submit.sh`
-     and `crop_constant_recrop.slurm` set from one `PANO_STORE` for every type). There is no per-type store and no
-     way to read SurfaceProblem from the context-arms store and CurbRamp from `$W/store` in one run. With
-     `PANO_STORE` set to either store alone, the other type's panoramas are missing and `preflight` stops on G2.
-   - `stage-list --exclude-store` only *counts* the panoramas already in a store; the list it writes still holds
-     every panorama of `TYPES`. With `RESTAGE=1`, the stage job would pull SurfaceProblem's panoramas again, because
-     rsync skips only files already in `DEST`.
-   - The workarounds are worse than the change: two submissions (one per type) collide on `preflight.json`,
-     `gates.json` and the arm directories; staging CurbRamp into the context-arms store is outside this study's
-     working directory (the submit script refuses that), and the stage job removes that store's `.pano-store`
-     marker while it pulls.
-
-   The smallest change (proposed, not made):
-   - `crop_constant_sweep.py`: `--pano-store` takes a colon-separated list (a colon passes through sbatch
-     `--export`, a comma does not). Each panorama is read from the first store that holds its file, and from the
-     first store when none does, so it is `no_pano`. `preflight` checks every store's marker and records the list.
-     Optionally, a `read_store` column in the recrop output, so G3 can be reported per store actually read.
-   - `stage-list --exclude-store` leaves the files already in that store out of the list, instead of only counting
-     them. The stage-2 use against the stage-1 store is unchanged, since rsync skipped those files anyway.
-   - `crop_constant_submit.sh`: an optional `SHARED_STORE`. When it is set, `stage-list` gets
-     `--exclude-store "$SHARED_STORE"`, and `PANO_STORE` defaults to `$DEST:$SHARED_STORE`.
-
-   With that change, the launch would be
+   **The launch** (supported since 2026-11-26; review fixes 2026-11-27):
    `RESTAGE=1 SHARED_STORE=/gscratch/scrubbed/$USER/pano-stage/context-arms R3=$R3 analysis/crop_constant_submit.sh`,
-   with `DEST` left at `$W/store`. The stage list then holds CurbRamp's panoramas that the shared store lacks (at
-   most CurbRamp's 9,343). Any
-   SurfaceProblem panorama missing from that store would also be pulled, which is better than losing its rows to G2.
-   Before launch: confirm that the shared store carries its `.pano-store` marker (absent while a pull into it is
-   running), and read `stage_list.json`'s `to_transfer` count.
+   with `DEST` left at `$W/store` and `SHARED_TYPES` at its default, `SurfaceProblem`. Run it with `DRY_RUN=1` first.
+   What happens, in order, before anything is submitted:
+   - Trailing slashes on `SHARED_STORE` and `DEST` are dropped. The submit script refuses a `SHARED_STORE` that is
+     relative or holds `:`, `..`, `,` or a space; a `DEST` that is a symlink; a `DEST` that is the shared store or
+     lies inside it, or a shared store inside `DEST`, compared **after resolving every symlink** and klone's
+     `/mmfs1` prefix (so `$W/store` linked into the shared store, `/mmfs1/gscratch/...` or a doubled slash cannot
+     get past it); and a `PANO_STORE` (when set by hand) that does not list the shared store.
+   - `shared-store-check` (on the login node, also under `DRY_RUN=1`, read-only) refuses the launch when:
+     - the shared store has no `.pano-store` marker (it is absent while a pull into that store runs);
+     - its age plus **2 days** (`CHAIN_DAYS`: the stage job's 24 h, the preflight's 2 h, the recrop's 8 h and
+       about 14 h of queue and requeue) is more than **20 days**, i.e. it is older than 18 days at submission. For
+       the store staged on 2026-11-23 the last submission day is 2026-12-11;
+     - **any SurfaceProblem panorama is in neither `DEST` nor the shared store**, with `RESTAGE=1` as well. The
+       context-arms pull already asked makelab2 for every SurfaceProblem panorama, so one the shared store lacks
+       is most likely missing on makelab2 too; pulling CurbRamp's ~107 GB first would only end in preflight's
+       refusal. The list is in `$W/shared_store_missing.txt`. To proceed, someone checks those files on makelab2
+       by hand and stages them into `$W/store` (never into the shared store), or Jon decides to drop their rows.
+     The stage date is the earliest change time (`st_ctime`) of the marker and of the panoramas this run needs from
+     the store: the stage job copies with `rsync -a`, which keeps the lab store's modification times, so
+     `st_mtime` would date the source, not the copy. It prints, per type, how many panoramas the shared store
+     holds, and `stage_date=` (passed to the jobs as `SHARED_STAGED`); the record is `$W/shared_store_check.json`,
+     the store named by its last path component only.
+   - With `RESTAGE=1`, `stage-list --skip-store "$SHARED_STORE"` leaves out every file the shared store holds, so
+     the stage job pulls into `$W/store` only CurbRamp's panoramas that the shared store lacks (at most CurbRamp's
+     9,343). `stage_files.json` records `panoramas`, `in_shared_store`, `listed` and `to_transfer`.
+     `--exclude-store "$DEST"` still only counts what `DEST` already holds, exactly as before.
+   - With `RESTAGE=0`, nothing is pulled, and the same completeness rule applies.
+
+   Then, in the jobs: `PANO_STORE` defaults to `$W/store:$SHARED_STORE` (a colon passes through `sbatch --export`, a
+   comma does not). `preflight`, `recrop` and `SMOKE=1` read each panorama from the first store that holds its file
+   (a `bad_pano` there does not fall back to another store's copy). A panorama in no store is `no_pano` once every
+   store's marker is confirmed present; a vanished marker stops the run, and so does any stat error other than a
+   missing file (a permission error, a dropped mount): `PanoStoreUnavailable`, never `no_pano`. `preflight` checks
+   every store's marker, records `read_from` (panoramas per store) and writes `preflight_missing.txt`; with
+   `COMPLETE_TYPES=SurfaceProblem` it fails if **any** SurfaceProblem panorama is in no store (CurbRamp keeps the G2
+   allowance). **`preflight` and every recrop task check the shared store again when they start** (marker present,
+   at most 20 days old from the earlier of `SHARED_STAGED` and its stage date now) and stop with
+   `PanoStoreUnavailable` otherwise, and a recrop task that meets a `no_pano` for a SurfaceProblem row stops the
+   same way instead of recording a final row that a resume would never retry. Each recrop row records the store it
+   was read from (`read_store`), and G3 is also reported per store read (`by_read_store` in `gates.json`). A chunk
+   file written by #127's code (another header) is refused: remove `$W/smoke` and `$W/recrop` from any earlier run.
+
+   Without `SHARED_STORE`, every command the submit script prints is unchanged, and so is `RESTAGE=1`. When this
+   section was written, three things were not verified from the Mac: the marker's contents and change time on the
+   context-arms store, which clock scrubbed's purge uses, and how many of the needed panoramas the store holds. The
+   plan was to read `stat -c '%n %x %y %z'` on klone for the marker and two SurfaceProblem panoramas before the real
+   submission. That reading was not recorded, in this repository or in its commit messages, and neither was the
+   dry run's output or `stage_files.json`'s `to_transfer`. What is recorded is that the run went ahead with the
+   shared store: preflight and the gates passed, and G3 held for the rows read from both stores (section 8.1).
 4. **The go** (decided 2026-11-25). Given. The run starts after issue #3's Stage 0 (PR #126, merged) has run and
    klone is free. The session that launches it tells Jon before submitting anything.
 5. **The issue's two boxes** (decided 2026-11-25). Jon agreed that the clipping item and the publish-guard backstop
@@ -224,13 +250,119 @@ CLI flag, deleting checkpoints after evaluation.
 
 ## 8. Results
 
-*Not run yet. Filled by pasting from `docs/crop-constant-2026-11/tables.md` after `compare` and `report`.*
+Stage 1 (CurbRamp, SurfaceProblem), seeds 42 to 46, all 30 trainings at code `999e15b` (klone jobs 43595783 to
+43595817; `crop_constant_jobs.txt`). Read-out: klone job 43614392, `compare` then `report`. Full generated tables:
+[`crop-constant-2026-11/tables.md`](crop-constant-2026-11/tables.md), the sensitivity curve
+[`crop_constant.png`](crop-constant-2026-11/crop_constant.png), and
+[`provenance.json`](crop-constant-2026-11/provenance.json).
+
+The first launch (2026-11-27) never trained: preflight failed twice, first on an inherited `CONDA_PREFIX` under
+`set -e` and then on a rawLabels default (`$R3/rawlabels`) that does not exist on klone. Both were fixed before any
+re-cut or training ran (`02a956c`, `999e15b`), and the chain was resubmitted unchanged otherwise (`RESTAGE=0`, the 75 GB
+already staged reused, trainings at `--nice=50`).
 
 ### 8.1 Gates (G0, G2, G3)
+
+All passed. **G0**: the split and rawLabels pins match section 9, and `sidewalk-panorama-tools` is round 3's commit.
+**G2**: no row lost (CurbRamp 0 of 10,437; SurfaceProblem 0 of 15,852; none unattempted). **G3**: the c6100 re-cut
+equals round 3's stored crops on every row (mean absolute difference 0.0 grey levels, maximum 0.0, on all 26,289
+rows and from both stores read), so the regenerated baseline is round 3's crops exactly.
+
 ### 8.2 Rule read-out
+
+**Outcome: `no_change`.** No arm passes for every swept type; no arm passes for any type.
+
+| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | MDD |
+|---|---|---|---|---|---|---|---|---|
+| CurbRamp | c4000 | −0.0044 | [−0.0103, +0.0011] | [−0.0112, +0.0021] | 0 of 5 | −0.0095 | fail | 0.0068 |
+| CurbRamp | c8000 | −0.0001 | [−0.0045, +0.0039] | [−0.0064, +0.0060] | 3 of 5 | −0.0134 | fail | 0.0063 |
+| SurfaceProblem | c4000 | −0.0007 | [−0.0084, +0.0066] | [−0.0110, +0.0089] | 2 of 5 | −0.0089 | fail | 0.0103 |
+| SurfaceProblem | c8000 | −0.0041 | [−0.0097, +0.0018] | [−0.0113, +0.0036] | 0 of 5 | −0.0040 | fail | 0.0073 |
+
+Every point estimate is at or below zero on `test`, and every held-out within-city Δ is negative. The upper ends of
+the 97.5 % intervals bound the gain: on `test`, the data rule out gains above about +0.006 AUC for CurbRamp
+(hierarchical upper end at c8000, +0.0060) and +0.009 for SurfaceProblem (hierarchical upper end at c4000,
++0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The MDD column (0.006 to 0.010)
+is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
+about half the time ("Corrections after review" below). A smaller crop (c4000) is behind for CurbRamp on all five
+seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
+
 ### 8.3 Held-out deployments
+
+Reported, not deciding (`tables.md`, "Held-out deployments"). Within-city Δ is negative for both arms and both types,
+every interval spanning zero. One pooled reading leans the other way: SurfaceProblem at c4000 gains +0.017 pooled on
+held-out [−0.001, +0.037], but its within-city Δ is −0.009, so the pooled gain is a between-deployment offset (the
+city–class confound the within-city endpoint exists for), not a better ranking inside a city.
+
 ### 8.4 Slices
+
+Every type × severity and type × tag slice is in `tables.md`, with training counts and the thin flag. Uncorrected and
+deciding nothing; no slice reverses the read-out. Descriptively, CurbRamp's missing-tactile-warning slice on
+held-out gains +0.011 at c4000 (141 rows), though the same slice on `test` loses −0.0099 at c4000 (303 rows).
+Recall at precision 0.92 for SurfaceProblem's Disagree side is higher at c4000 (0.27) and c8000 (0.18) than at
+c6100 (0.10), a seed-mean of a threshold statistic on a thin tail that the AUCs do not support.
+
 ### 8.5 Negative control
+
+Round 3's stored 6100 predictions against the regenerated c6100, seeds 42 to 44: CurbRamp +0.0004 [−0.0028, +0.0039],
+SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces round 3, as G3's identical crops imply.
+
+### 8.6 Limits (added 2026-11-29, after review)
+
+- **The primary `test` statistic is pooled AUC, not within-city AUC.** Per-deployment class rates vary widely
+  (the unseen deployments' incorrect share runs from 15 % to 97 %; [`retrain-2026-10.md`](retrain-2026-10.md),
+  "The city–class confound"), so a pooled Δ can mix a better ranking inside each city with a shift between cities.
+  Held-out SurfaceProblem at c4000 shows the effect: +0.0169 pooled against −0.0089 within-city (section 8.3). It
+  caused no false positive here, since no `test` point estimate is above zero and every held-out within-city Δ is
+  negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. It was not computed for
+  stage 1: the per-seed predictions are on klone only.
+- **The slice tables lack `max_city_share`**, the largest one-deployment share of each slice, which
+  [`decisions.md`](decisions.md) asks every slice table to report. `compare` now records it and `report` adds the
+  column when it is present (see "Corrections after review" below). Stage 1's `tables.md` predates that fix.
+- **GPU models differed across arms.** `ckpt-all` placed the 30 trainings on A40, L40, L40S and A100 nodes
+  (`tables.md`, "GPU per run"). For example, SurfaceProblem's c6100 ran four seeds on A40 and one on L40, and its
+  c4000 two on A100, two on L40S and one on A40. So a seed pair was not trained on one GPU model, which adds training
+  noise to each paired Δ. The negative control (section 8.5) showed no directional bias: +0.0004 and +0.0003, both
+  intervals spanning zero.
+- **The held-out intervals resample panoramas within the three held-out deployments**, not the deployments
+  themselves, so they leave out the variation between deployments. Leave-one-deployment-out (section 8.3) shows
+  part of it.
+- **The hierarchical interval resamples only five seed pairs**, with replacement and percentile tails, so it
+  understates the seed component of the variance (a bootstrap of a mean over k values has (k − 1)/k of the usual
+  variance, 0.8 at k = 5), and the hierarchical level is nominal, as the few-seeds caveat says.
+
+### Corrections after review (2026-11-29)
+
+From a second-opinion review of PR #134. None of these changes the outcome: stage 1 reads `no_change`, 6100 stays,
+and stage 2 is not run. No committed output was regenerated or edited.
+
+- **MDD.** `mdd = point − min(reg_lo, hier_lo)` is the distance from the point estimate down to the lower of the
+  two lower bounds, a lower half-width. A true effect of that size clears 0 only about half the time, so the MDD is not an 80 %-power minimum detectable difference, and
+  section 8.2's "could have seen a gain of about 0.01" overstated what the sweep could detect. Section 8.2 now
+  cites the upper ends of the 97.5 % intervals in `tables.md`'s rule read-out instead: gains above +0.0060
+  (CurbRamp) and +0.0089 (SurfaceProblem) on `test` are ruled out. The held-out within-city intervals are wider,
+  with hierarchical upper ends of +0.0214 to +0.0309 (`tables.md`, "Held-out deployments"), so a held-out gain of
+  that size is not ruled out. The `MDD` column and its footnote in `tables.md` are generated and unchanged; the
+  code's docstring now says what the number is.
+- **#51's fixed-238 context row.** Section 5 listed it as reported, but `compare` ran without `--fixed238`, so
+  `tables.md` has no such row. Section 5 now says so.
+- **Section 8.4** quoted CurbRamp's missing-tactile-warning gain on held-out (+0.0108 at c4000) without the same
+  slice on `test`, −0.0099 at c4000 (`tables.md`, "Slices"). It now gives both.
+- **Section 7's pre-launch paragraph** described a `stat` check to run before submission. It is now in the past
+  tense, and says the check was not recorded.
+- **Code fixes after review that change no committed output:** a recrop chunk file with an older header is refused
+  even when every row is already final (before, the early return skipped the check); `preflight` records a pano
+  store outage (`PanoStoreUnavailable`) in `preflight.json` and still exits non-zero, instead of a traceback before
+  the record is written; the submit script resolves `DEST`'s symlinks with or without `SHARED_STORE`, and refuses
+  a `DEST` holding `,` or a space; and the module docstring's `compare` example no longer passes `--seeds`. Tests
+  were added for these fixes and for the two launch fixes (`02a956c`, `999e15b`).
+- **`max_city_share` (forward fix).** `compare` now records each slice's largest one-deployment share, and
+  `report` adds a `max city share` column only when `compare.json` has it, so the stage-1 `compare.json` renders
+  the same `tables.md`. The committed `tables.md` and `provenance.json`, and `compare.json` (pinned in section 9),
+  predate the fix. Re-running `compare` on the klone copies would add the field to every slice in `compare.json`
+  and the column to `tables.md`, and change both files' sha256. The fix touches no Δ, interval, verdict or
+  outcome.
+  That re-run needs the predictions on klone and is deferred to Jon.
 
 ## 9. Reproduce
 
@@ -246,12 +378,22 @@ CLI flag, deleting checkpoints after evaluation.
 | `rawlabels/*.csv` (`cd rawlabels && shasum -a 256 *.csv \| shasum -a 256`) | `42c0dcfab78943d3e329b21c3d86322a0894469d4fd11eb5ea2f576d5dd6999a` |
 | `sidewalk-panorama-tools` | `7ce25ffbddae23d85f9976ec0a925707a0d64a89` (round 3's `package_source`) |
 
-Every later record pins what it read: `stage_list.json` (the list's sha256 and the split pins), `preflight.json`
+Every later record pins what it read: `stage_files.json` (the list's sha256 and the split pins), `preflight.json`
 (pins, package source, versions, git commit), `gates.json` (G0 to G3, the sha256 of `recrop_parity.csv`), each arm's
 `generation_run.json` (`derived_from`, `recrop`), each run's `training_run.json` (commit, versions,
 `crop_depth_constant`), `compare.json` (the sha256 of every split, prediction and run record it read, and of the
-stored control predictions) and `provenance.json` (`tables.md`, the figure, the public listing). Record those hashes
-here after the run. `recrop_parity.csv` is per label and stays off the repo.
+stored control predictions) and `provenance.json` (`tables.md`, the figure, the public listing). Recorded after the
+run (2026-11-29):
+
+| record | sha256 |
+|---|---|
+| `compare.json` (kept off the repo; a copy is in `/gscratch/makelab/$USER/crop-constant-2026-11-keep`) | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
+| `gates.json` | `a19dd54920ac4acccd41a73be1254844ae70b97ac01848bde52c91c2d626ad2e` |
+| `preflight.json` | `681eb0ff5c5390ed2fe049b1a134ff7371468a3e63cfcded9724e20dc7cfb1c8` |
+| `recrop_parity.csv` (per label, off the repo) | `a293a0a414e888aa938d270b92f70655ab88814a2194fc40b546f425dc6121e8` |
+| public city listing used by `report` (47 public) | `4d9be911e61f3ed012b6abd272b8a9df0258e91387ec79df14803afe6832337c` |
+
+`recrop_parity.csv` is per label and stays off the repo.
 
 ### klone recipe (Jon or the parent session; needs a live klone master and Jon's go)
 
@@ -262,16 +404,21 @@ env are only read.
 1. **Login node:** a real write test (`dd` 8 MiB into `$W`, then remove it) and `hyakstorage /gscratch/scrubbed`.
    Clone this branch into `$W/sidewalk-validator-ai` (no submodule is needed) and `mkdir -p $W/logs`. Confirm with
    one connection that klone can reach the panorama store.
-2. **Stage** (decision 3 reuses a shared store, which needs the change in section 7 first): from the clone,
-   `python analysis/crop_constant_sweep.py stage-list --root $R3 --types CurbRamp,SurfaceProblem --out $W/stage_files.txt`,
-   then `sbatch --chdir=$W --time=24:00:00 --export=ALL,RUN=$W,DEST=$W/store analysis/ai_labels_stage.slurm`. On a
-   timeout or any rsync error other than 23, stop and do not resubmit.
-3. **Smoke:** `cd $W && SMOKE=1 REPO=$W/sidewalk-validator-ai R3=$R3 PANO_STORE=$W/store sbatch --array=0
-   $W/sidewalk-validator-ai/analysis/crop_constant_recrop.slurm`. It cuts 20 labels into `$W/smoke/` and prints the
-   seconds per label; if that is above 3.5 s, raise `RECROP_TIME` before step 4.
-4. **Submit** from the clone: `DRY_RUN=1 RESTAGE=0 R3=$R3 analysis/crop_constant_submit.sh` to read the commands,
-   then the same without `DRY_RUN`. It chains preflight → recrop (array) → gates → the trainings
-   (`RESTAGE=1` puts the stage job in front instead of step 2). Job ids go to `$W/crop_constant_jobs.txt`.
+2. **Stage** (decision 3: SurfaceProblem from the shared store, the rest into `$W/store`). Set
+   `S=/gscratch/scrubbed/$USER/pano-stage/context-arms`. Either let step 4 stage (`RESTAGE=1`, the default), or by
+   hand from the clone: `python analysis/crop_constant_sweep.py shared-store-check --root $R3 --shared-store $S
+   --search-store $W/store:$S --require-complete --missing-out $W/shared_store_missing.txt`, then `python analysis/crop_constant_sweep.py stage-list --root $R3
+   --types CurbRamp,SurfaceProblem --out $W/stage_files.txt --skip-store $S`, then `sbatch --chdir=$W
+   --time=24:00:00 --export=ALL,RUN=$W,DEST=$W/store analysis/ai_labels_stage.slurm`. On a timeout or any rsync
+   error other than 23, stop and do not resubmit.
+3. **Smoke** (after the stage): `cd $W && SMOKE=1 REPO=$W/sidewalk-validator-ai R3=$R3 PANO_STORE=$W/store:$S
+   sbatch --array=0 $W/sidewalk-validator-ai/analysis/crop_constant_recrop.slurm`. It cuts 20 labels into
+   `$W/smoke/` and prints the seconds per label; if that is above 3.5 s, raise `RECROP_TIME` before step 4.
+4. **Submit** from the clone: `DRY_RUN=1 SHARED_STORE=$S R3=$R3 analysis/crop_constant_submit.sh` to read the
+   shared-store check and the commands, then the same without `DRY_RUN`. With `RESTAGE=1` (the default) it puts the
+   stage job in front; after a hand stage (step 2) pass `RESTAGE=0`. It chains preflight → recrop (array) → gates →
+   the trainings. Job ids go to `$W/crop_constant_jobs.txt`. The launch refuses a shared store that would be more than
+   20 days old by the end of the re-cut, counting 2 days of jobs (section 7, decision 3).
 5. **Mac:** copy each arm's `split.csv` and `predictions_s*.csv`, `runs/*/*/*/training_run.json`, the logs,
    `preflight.json`, `gates.json` and `recrop_parity.csv` into `~/Data/sidewalk-validator-ai-crop-constant-2026-11/w`,
    then `compare --work <that copy> --control-root $R3 --logs-dir <logs> [--fixed238 <#51's CurbRamp predictions>]
