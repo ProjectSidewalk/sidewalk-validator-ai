@@ -1680,7 +1680,7 @@ def test_preflight_records_an_unavailable_store_as_a_failure(r3_400, tmp_path, m
     rec = _preflight(root, _store(tmp_path, panos))
     assert rec["g0"]["passed"] and not rec["store"]["passed"]
     assert "unavailable" in rec["store"]["failures"][0] and "Permission denied" in rec["store"]["failures"][0]
-    assert rec["store"]["panoramas"] is None and rec["store"]["missing_files"] == []
+    assert rec["store"]["panoramas"] is None and rec["store"]["missing_files"] is None     # unknown, not empty
 
 
 def test_the_preflight_command_writes_its_record_and_fails_on_an_unavailable_store(r3_400, tmp_path, monkeypatch):
@@ -1900,3 +1900,195 @@ def test_the_submit_script_refuses_a_dest_that_is_a_symlink(tmp_path):
     for dest, code in ((tmp_path / "link", 2), (tmp_path / "real", 0)):
         r = subprocess.run(["bash", "-c", f'DEST="{dest}"; {lines[0]}'], capture_output=True, text=True)
         assert r.returncode == code and (("is a symlink" in r.stderr) == (code == 2))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Post-merge review of #134 (2026-12-02): should-fix 4, the second review's findings and the nits
+# ---------------------------------------------------------------------------------------------------------------------
+
+def test_the_shared_store_check_record_carries_the_require_complete_failure(r3, tmp_path):
+    """agy 1: shared_store_check.json said passed with no failure while the command exited on the missing panorama."""
+    root, frame = r3
+    sp = files_of(frame, "SurfaceProblem")
+    shared = mkstore(tmp_path / "shared", sp[1:])
+    out = str(tmp_path / "check.json")
+    with pytest.raises(SystemExit) as e:
+        cc.main(["shared-store-check", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--shared-store", shared,
+                 "--require-complete", "--out", out])
+    assert "1 panoramas missing" in str(e.value.code)
+    with open(out) as f:
+        rec = json.load(f)
+    assert rec["passed"] is False and rec["failures"] == ["1 panoramas missing"] and rec["missing"] == 1
+    cc.main(["shared-store-check", "--root", root, "--types", "CurbRamp,SurfaceProblem", "--shared-store", shared,
+             "--out", out])                                                   # without it the record still passes
+    with open(out) as f:
+        assert json.load(f)["passed"] is True
+
+
+def test_an_unmarked_shared_store_is_not_searched(r3, tmp_path):
+    """agy 2: without its marker the store counts as holding nothing (in_shared_store 0), so its files are missing too,
+    not found by a stat that ignores the marker."""
+    root, frame = r3
+    sp = files_of(frame, "SurfaceProblem")
+    shared = mkstore(tmp_path / "shared", sp, marker=False)
+    rec = cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",))
+    assert not rec["passed"] and rec["per_type"]["SurfaceProblem"]["in_shared_store"] == 0
+    assert rec["missing"] == sorted(sp) and rec["per_type"]["SurfaceProblem"]["missing_from_search_stores"] == len(sp)
+    own = mkstore(tmp_path / "own", sp)                                       # another, marked store still counts
+    assert cc.shared_store_check(root, TYPES, shared, ("SurfaceProblem",),
+                                 search_stores=f"{own}:{shared}")["missing"] == []
+
+
+def test_the_recrop_command_stops_on_a_gone_shared_marker_when_pano_store_lists_it(r3, tmp_path):
+    """agy 3: the launcher always lists the shared store in --pano-store; its gone marker must still be
+    PanoStoreUnavailable from the shared-store check, not the marker loop's SystemExit."""
+    root, frame = r3
+    own = mkstore(tmp_path / "own", files_of(frame, "CurbRamp"))
+    shared = mkstore(tmp_path / "shared", files_of(frame, "SurfaceProblem"))
+    os.remove(os.path.join(shared, dg.PANO_STORE_MARKER))
+    with pytest.raises(dg.PanoStoreUnavailable, match="gone"):
+        cc.main(["recrop", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp,SurfaceProblem", "--work", str(tmp_path / "w"), "--chunk", "0", "--time-limit", "8:00:00",
+                 "--pano-store", f"{own}:{shared}", "--shared-store", shared, "--shared-staged",
+                 datetime.date.today().isoformat(), "--allow-cpu"])
+    assert not os.path.exists(str(tmp_path / "w" / "recrop"))
+
+
+@pytest.mark.parametrize("which", ["marker", "file"])
+def test_a_stat_error_in_the_stage_date_is_an_outage(tmp_path, monkeypatch, which):
+    """agy 4: an OSError other than a missing file is PanoStoreUnavailable, as in held(), not a bare traceback."""
+    store = mkstore(tmp_path / "s", ["pub-a/AA/AA1.jpg"])
+    bad = os.path.join(store, dg.PANO_STORE_MARKER if which == "marker" else "pub-a/AA/AA1.jpg")
+    real = os.stat
+
+    def stat(p, *a, **k):
+        if p == bad:
+            raise PermissionError(13, "Permission denied", p)
+        return real(p, *a, **k)
+    monkeypatch.setattr(cc.os, "stat", stat)
+    with pytest.raises(dg.PanoStoreUnavailable, match="Permission denied"):
+        cc.store_stage_date(store, ["pub-a/AA/AA1.jpg", "pub-a/ZZ/gone.jpg"])
+
+
+def test_preflight_refuses_a_complete_type_outside_its_types(r3_400, tmp_path):
+    """agy 5: a complete type that is not among the types selected no row and passed unread."""
+    root, panos = r3_400
+    rec = _preflight(root, _store(tmp_path, panos), complete_types=("Obstacle",))
+    assert not rec["store"]["passed"] and "Obstacle" in rec["store"]["failures"][0]
+
+
+def test_pano_stores_takes_path_objects():
+    """agy 6."""
+    import pathlib
+    assert cc.pano_stores(pathlib.Path("/w/store")) == ("/w/store",)
+    assert cc.pano_stores([pathlib.Path("/a"), "/b"]) == ("/a", "/b")
+
+
+def test_max_city_share_counts_rows_without_a_city_and_survives_none():
+    """agy 7: an all-null city raised IndexError, and a slice with one city in four rows read 100 %."""
+    part = pd.DataFrame({"slice": ["a"] * 4 + ["b"] * 2, "city": ["x", None, None, None, None, None],
+                         "label_class": ["incorrect", "correct"] * 3, "_row": range(6)})
+    rows = cc._slice_rows(part, part, np.zeros((1, 6)), np.zeros((1, 6)), "tag", "test", 4000)
+    assert {r["slice"]: r["max_city_share"] for r in rows} == {"a": 0.25, "b": None}
+
+
+def test_preflight_on_an_outage_leaves_the_missing_counts_unknown(r3_400, tmp_path, monkeypatch):
+    """Nit: an outage recorded "panoramas": null beside "missing_panoramas": 0 and wrote an empty missing list."""
+    root, panos = r3_400
+    store = _store(tmp_path, panos)
+    monkeypatch.setattr(cc, "locate_store", _unavailable)
+    rec = _preflight(root, store)
+    assert rec["store"]["panoramas"] is None and rec["store"]["missing_panoramas"] is None
+    assert rec["store"]["missing_files"] is None
+    out = str(tmp_path / "preflight.json")
+    stale = tmp_path / "preflight_missing.txt"
+    stale.write_text("an/earlier/run.jpg\n")
+    with pytest.raises(SystemExit):
+        cc.main(["preflight", "--root", root, "--rawlabels-dir", os.path.join(root, "rawlabels"), "--types",
+                 "CurbRamp", "--pano-store", store, "--out", out])
+    assert not stale.exists()                                                 # no list, and no earlier one left
+
+
+def test_the_module_docstring_gives_the_launchers_age_limit():
+    """Nit: the docstring said 20 days before the launch; the launcher refuses above 18 (20 less CHAIN_DAYS)."""
+    assert cc.MAX_SHARED_STORE_AGE_DAYS - cc.CHAIN_DAYS == 18
+    assert "at most 18 days before the launch" in " ".join(cc.__doc__.split())
+
+
+def _readout_record(test_within=True):
+    cell = {"unestimable": None, "k": 5, "point": -0.0044, "reg_lo": -0.0103, "reg_hi": 0.0011, "hier_lo": -0.0112,
+            "hier_hi": 0.0021, "seed_deltas": [-0.004] * 5, "heldout_within": -0.0095, "mdd": 0.0068}
+    if test_within:
+        cell["test_within"] = -0.0031
+    return {"git_commit": "x", "git_dirty": False, "seeds": [42, 43, 44, 45, 46], "alpha": 0.05, "m": 2,
+            "readout": {"outcome": "no_change", "reading": "", "caveat": None, "verdicts": {"CurbRamp": {4000: "fail"}},
+                        "why": {"CurbRamp": {4000: "lower bound"}}},
+            "types": {"CurbRamp": {"cells": {4000: cell}, "slices": []}}}
+
+
+def test_the_report_calls_the_mdd_a_lower_half_width_and_adds_the_within_city_test_delta():
+    """Should-fix 4: the generator kept the "MDD" label the doc disowns, and had no within-city test Δ."""
+    text = cc.report_tables(_readout_record(), set())
+    assert "MDD" not in text and "| lower half-width |" in text and "not a minimum detectable difference" in text
+    assert "| within-city Δ test |" in text and "| -0.0031 |" in text
+    head = [x for x in text.splitlines() if x.startswith("| type | arm | Δ test")][0]
+    row = [x for x in text.splitlines() if x.startswith("| CurbRamp | c4000 |")][0]
+    assert head.count("|") == row.count("|")                                 # the new column lines up
+    old = cc.report_tables(_readout_record(test_within=False), set())         # a compare.json from before
+    assert "within-city Δ test" not in old and "| lower half-width |" in old
+
+
+def test_compare_records_the_within_city_test_delta_and_prints_the_upper_ends(tmp_path, capsys, monkeypatch):
+    work = str(tmp_path / "w")
+    make_family(work, gain=0.8)
+    res = cc.compare_type(work, "CurbRamp", seeds=(42, 43, 44, 45, 46), n_boot=50)
+    for c in (4000, 8000):                                                    # a planted gain shows within city
+        assert res["cells"][c]["test_within"] is not None and res["cells"][c]["test_within"] > 0
+    cc.main(["compare", "--work", work, "--types", "CurbRamp", "--n-boot", "20", "--out", str(tmp_path / "c.json")])
+    out = capsys.readouterr().out
+    assert "MDD" not in out and "lower half-width" in out and "within-city Δ test +" in out
+    assert re.search(r"registered \[[-+]\d\.\d{4}, [-+]\d\.\d{4}\], hierarchical \[", out)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("env, word", [
+    ({"TYPES": "CurbRamp,SurfaceProblem"}, "TYPES="),                                         # agy 8
+    ({"SHARED_STORE": "/gscratch/scrubbed/tester/pano-stage/context-arms",
+      "SHARED_TYPES": "CurbRamp,SurfaceProblem"}, "SHARED_TYPES="),                           # agy 8
+    ({"RAWLABELS": "rel_probe"}, "must be an absolute path"),                                 # nit: RAWLABELS guard
+    ({"R3": "round3"}, "must be an absolute path"),
+    ({"RAWLABELS": "/x/raw,labels"}, "',' or a space"),
+    ({"RAWLABELS": "/x/raw labels"}, "',' or a space"),
+    ({"RESTAGE": "0", "PANO_STORE": "/path/a,/path/b"}, "',' or a space"),                   # agy 10
+    ({"RESTAGE": "0", "PANO_STORE": "/path/a /path/b"}, "',' or a space"),
+    ({"SHARED_STORE": "/"}, "file system root"),                                              # agy 11
+    ({"SHARED_STORE": "//"}, "file system root"),
+])
+def test_submit_refuses_what_sbatch_export_or_the_jobs_would_misread(tmp_path, env, word):
+    r = _dry_run(tmp_path, **env)
+    assert r.returncode == 2 and word in r.stderr and "sbatch" not in r.stdout, (r.returncode, r.stderr)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+def test_submit_drops_trailing_slashes_from_a_hand_set_pano_store(tmp_path):
+    """agy 9: PANO_STORE=$DEST:$SHARED_STORE/ was refused as not listing the shared store."""
+    shared = _shared_fixture(tmp_path)
+    W = "/gscratch/scrubbed/tester/crop-constant-2026-11"
+    r = _dry_run(tmp_path, SHARED_STORE=shared, PANO_STORE=f"{W}/store/:{shared}//")
+    assert r.returncode == 0, r.stderr
+    pre = [line for line in r.stdout.splitlines() if "STEP=preflight" in line][0]
+    assert f"PANO_STORE={W}/store:{shared}," in pre
+
+
+def test_every_set_e_job_file_clears_conda_prefix_before_loading_conda():
+    """Nit 18: 02a956c fixed one file; the six siblings with set -e had the same fatal `module load conda`."""
+    names = sorted(f for f in os.listdir(os.path.join(REPO, "analysis")) if f.endswith(".slurm"))
+    checked = []
+    for name in names:
+        lines = [x.strip() for x in read_launcher(name).splitlines()]
+        if "module load conda" not in lines or not any(x.startswith("set -e") for x in lines):
+            continue
+        assert "unset CONDA_PREFIX" in lines, name
+        assert lines.index("unset CONDA_PREFIX") < lines.index("module load conda"), name
+        checked.append(name)
+    assert len(checked) >= 7, checked

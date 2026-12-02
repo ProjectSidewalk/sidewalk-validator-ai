@@ -23,8 +23,8 @@ subcommand      where   what
 ==============  ======  ===========================================================================================
 
 ``shared-store-check`` (login node, run by the submit script when ``SHARED_STORE`` is set) checks a store another
-study staged before it is read in place: its marker, its stage date (at most 20 days before the launch) and the
-shared types' panoramas it lacks. ``--pano-store`` takes a colon-separated search path (this study's restage, then
+study staged before it is read in place: its marker, its stage date (at most 18 days before the launch: 20 less
+``CHAIN_DAYS``, the 2 days of jobs before the re-cut ends) and the shared types' panoramas it lacks. ``--pano-store`` takes a colon-separated search path (this study's restage, then
 the shared store); each panorama is read from the first store that holds it. Decision 3, doc section 7.
 
 Nothing here edits a hot file: ``data_generation``, ``crop_pose`` and ``analysis/depth_agreement`` are imported.
@@ -239,9 +239,9 @@ def pano_stores(value):
     """
     if not value:
         return ()
-    if isinstance(value, str):
-        return tuple(s for s in value.split(":") if s)
-    return tuple(value)
+    if isinstance(value, (str, os.PathLike)):
+        return tuple(s for s in os.fspath(value).split(":") if s)
+    return tuple(os.fspath(s) for s in value)
 
 
 def locate_store(stores, city, pano_id):
@@ -286,13 +286,21 @@ def store_stage_date(store, files=()):
     Change time, not modification time: the stage job copies files and the marker with ``rsync -a``, which keeps the
     lab store's modification times, so ``st_mtime`` says when the source was written, not the copy. ``st_ctime`` is
     set when the copy is written and cannot be set back. The earliest one is taken, so a pull that ran over several
-    days is dated by its first day (the conservative end for a purge window)."""
-    times = [os.stat(os.path.join(store, dg.PANO_STORE_MARKER)).st_ctime]
+    days is dated by its first day (the conservative end for a purge window). A member of ``files`` that is gone is
+    skipped; any other stat error, and a marker that cannot be read, raise
+    :class:`data_generation.PanoStoreUnavailable`, as :func:`held` does."""
+    marker = os.path.join(store, dg.PANO_STORE_MARKER)
+    try:
+        times = [os.stat(marker).st_ctime]
+    except OSError as e:
+        raise dg.PanoStoreUnavailable(f"cannot stat the pano store marker {marker}: {e}") from e
     for f in files:
         try:
             times.append(os.stat(os.path.join(store, f)).st_ctime)
         except FileNotFoundError:
             pass
+        except OSError as e:
+            raise dg.PanoStoreUnavailable(f"pano store stat failed for {os.path.join(store, f)}: {e}") from e
     return datetime.date.fromtimestamp(min(times))
 
 
@@ -326,8 +334,8 @@ def shared_store_check(root, types, shared_store, shared_types, search_stores=No
     stage date (:func:`store_stage_date`) plus ``chain_days`` (the chain's worst case through the re-cut,
     :data:`CHAIN_DAYS`) is more than ``max_age_days`` after it was staged, or when a type of ``shared_types`` is not
     in ``types``. ``missing`` lists the panoramas of ``shared_types`` found in none of ``search_stores`` (default: the
-    shared store alone), store-relative and sorted; the launcher refuses when it is not empty. Never writes into the
-    shared store. ``per_type`` counts, for every type, its panoramas and how many the shared store already holds.
+    shared store alone; never the shared store when it has no marker), store-relative and sorted; the launcher refuses
+    when it is not empty. Never writes into the shared store. ``per_type`` counts, for every type, its panoramas and how many the shared store already holds.
     """
     today = today or datetime.date.today()
     failures = []
@@ -358,6 +366,9 @@ def shared_store_check(root, types, shared_store, shared_types, search_stores=No
                             f"would be read at {age + chain_days} days, more than {max_age_days} (scrubbed purges "
                             f"after {SCRUBBED_PURGE_DAYS} days, around {purge})")
     search = pano_stores(search_stores) or (shared_store,)
+    if marker is None:                 # an unmarked shared store holds nothing, as in_shared_store already says
+        unmarked = os.path.realpath(shared_store)
+        search = tuple(s for s in search if os.path.realpath(s) != unmarked)
     missing = sorted({f for t in shared_types if t in wanted for f in wanted[t]
                       if not any(held(os.path.join(s, f)) for s in search)})
     lost = set(missing)
@@ -415,7 +426,8 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
     lists the missing panoramas, store-relative; ``store.read_from`` counts the panoramas each store will serve.
     With ``shared_store``, :func:`require_fresh_shared_store` runs again here (marker, at most 20 days old). A stat
     error other than a missing file (:class:`data_generation.PanoStoreUnavailable`) fails the store check and is
-    recorded in ``store.failures``, with ``panoramas`` None and no missing-file list."""
+    recorded in ``store.failures``, with ``panoramas``, ``missing_panoramas`` and ``missing_files`` None (unknown,
+    not zero). A type of ``complete_types`` outside ``types`` fails the store check."""
     failures = []
     pins, _ = da.input_pins(root, rawlabels_dir, types)
     bad = da.check_pins(pins, expected_pins)
@@ -430,6 +442,9 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
     if absent:
         failures.append(f"versions not recorded: {', '.join(absent)}")
     store_failures = []
+    outside = [t for t in complete_types if t not in types]
+    if outside:                        # it would select no rows and pass unread
+        store_failures.append(f"complete type(s) {', '.join(outside)} not among the types {', '.join(types)}")
     stores = pano_stores(pano_store)
     markers = []
     for s in stores:
@@ -447,7 +462,7 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
         # before it is written; the check fails, so the command still exits non-zero (review, 2026-11-29).
         files = None
         store_failures.append(f"a pano store is unavailable (not a missing panorama): {e}")
-    missing_files, missing_rows, read_from = [], None, {}
+    missing_files, missing_rows, read_from = None, None, {}   # None: unknown, the store could not be read
     if files is not None:
         status = pd.Series(["ok" if files[(c, p)] else "no_pano" for c, p in zip(frame.city, frame.pano_id)])
         g2 = gate_g2(frame, frame[["label_uid"]].assign(status=status.to_numpy()))
@@ -475,7 +490,8 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
                       "marker": markers[0] if len(markers) == 1 else markers,
                       "read_from": read_from,
                       "complete_types": list(complete_types), "shared_stage_date": shared_date,
-                      "panoramas": None if files is None else len(files), "missing_panoramas": len(missing_files),
+                      "panoramas": None if files is None else len(files),
+                      "missing_panoramas": None if missing_files is None else len(missing_files),
                       "missing_files": missing_files, "missing_rows": missing_rows},
             "pins": pins, "package_source": {"now": now, "round3": r3}, "versions": vers}
 
@@ -862,7 +878,9 @@ def paired_stats(y, arm, base, clusters, k, m=M_ARMS, n_boot=N_BOOT, seed=SEED, 
     as well), both at level ``1 - 0.05 / m`` from the same replicates (:func:`replicates`). ``mdd`` is the Δ that
     both lower bounds would have needed to clear 0 with the same interval widths: the lower half-width, so a true
     effect of exactly that size clears 0 only about half the time. It is not an 80 %-power minimum detectable
-    difference; the upper bounds (``reg_hi``, ``hier_hi``) say which gains the data rule out."""
+    difference; the upper bounds (``reg_hi``, ``hier_hi``) say which gains the data rule out. The key keeps its
+    first name so that a ``compare.json`` written before 2026-12-02 still renders; ``report`` and ``compare`` print
+    it as the "lower half-width"."""
     arm, base = np.atleast_2d(np.asarray(arm, float)), np.atleast_2d(np.asarray(base, float))
     y = np.asarray(y, bool)
     make = _scorer(stat, city)
@@ -1079,8 +1097,9 @@ def _slice_rows(part, train, A, B, by, split, arm):
             aa = [roc_auc_score(y, A[s, rows_idx]) for s in range(A.shape[0])]
             row.update(base_auc=float(np.mean(ba)), arm_auc=float(np.mean(aa)),
                        delta=float(np.mean(np.subtract(aa, ba))))
-        if "city" in g:
-            row["max_city_share"] = float(g.city.value_counts(normalize=True).iloc[0])
+        if "city" in g:                # of all the slice's rows; a row without a city counts for no deployment
+            counts = g.city.value_counts()
+            row["max_city_share"] = float(counts.iloc[0] / len(g)) if len(counts) else None
         tn = int((train["slice"] == name).sum()) if train is not None else 0
         row.update(train_n=tn, needs_data=tn < sl.THIN_TRAIN)
         rows.append(row)
@@ -1225,15 +1244,13 @@ def _score_arm(data, c, t, seeds, k, n_boot, seed, res):
     B = _matrix(base["preds"], seeds, test.label_uid, "c6100 test")
     s0 = sl.slice_seed(seed, f"{t}:{c}")
     cell = paired_stats(y, A, B, clusters, k, n_boot=n_boot, seed=s0)
+    cell["test_within"] = _within_delta(y, A, B, test.city)       # reported beside the pooled Δ, decides nothing
     held, yh, ch = _rows(split, "test_heldout")
     within = None
     if len(held):
         Ah = _matrix(arm["preds"], seeds, held.label_uid, f"{arm_name(c)} test_heldout")
         Bh = _matrix(base["preds"], seeds, held.label_uid, "c6100 test_heldout")
-        ones = np.ones(len(held))
-        w = [WithinCityScores(a, held.city).auc(yh, ones) - WithinCityScores(b, held.city).auc(yh, ones)
-             for a, b in zip(Ah, Bh)]
-        within = float(np.mean(w)) if np.all(np.isfinite(w)) else None
+        within = _within_delta(yh, Ah, Bh, held.city)
         if min(yh.sum(), (~yh).sum()) >= MIN_CLASS:
             res["heldout"][int(c)] = {
                 "pooled": paired_stats(yh, Ah, Bh, ch, k, n_boot=n_boot, seed=s0 + 1),
@@ -1251,6 +1268,14 @@ def _score_arm(data, c, t, seeds, k, n_boot, seed, res):
     res["train_counts"] = {"train": int((split.split == "train").sum()), "test": len(test),
                            "test_heldout": len(held)}
     return cell
+
+
+def _within_delta(y, A, B, city):
+    """The seed-mean within-city ΔAUC (arm minus baseline, :class:`WithinCityScores`, unweighted rows), or None when
+    a seed has no deployment that qualifies. ``A`` and ``B`` are ``k x n`` score arrays aligned with ``y``."""
+    ones = np.ones(len(y))
+    w = [WithinCityScores(a, city).auc(y, ones) - WithinCityScores(b, city).auc(y, ones) for a, b in zip(A, B)]
+    return float(np.mean(w)) if np.all(np.isfinite(w)) else None
 
 
 def _lodo(held, y, A, B):
@@ -1333,19 +1358,27 @@ def report_tables(out, public):
     lines += ["## Rule read-out (R3 as amended)", "", f"**Outcome: {ro['outcome']}.** {ro['reading']}", ""]
     if ro.get("caveat"):
         lines += [f"Caveat: {ro['caveat']}", ""]
+    # The within-city test Δ is a column only when compare recorded it (added 2026-12-02).
+    tw = any("test_within" in c for r in out["types"].values() for c in r["cells"].values())
     lines += ["| type | arm | Δ test (seed mean) | registered interval | hierarchical interval | seed Δs | "
-              "held-out within-city Δ | verdict | why | MDD |", "|---|---|---|---|---|---|---|---|---|---|"]
+              + ("within-city Δ test | " if tw else "")
+              + "held-out within-city Δ | verdict | why | lower half-width |",
+              "|---|---|---|---|---|---|---|---|---|---|" + ("---|" if tw else "")]
     for t, r in out["types"].items():
         for a, c in r["cells"].items():
             v = ro["verdicts"].get(t, {}).get(str(a), ro["verdicts"].get(t, {}).get(a, ""))
             w = ro["why"].get(t, {}).get(str(a), ro["why"].get(t, {}).get(a, ""))
             if c.get("unestimable"):
-                lines.append(f"| {t} | c{a} | | | | | | unestimable | {c['unestimable']} | |")
+                lines.append(f"| {t} | c{a} | | | | | {'| ' if tw else ''}| unestimable | {c['unestimable']} | |")
                 continue
             lines.append(f"| {t} | c{a} | {_f(c['point'])} | {_ci(c['reg_lo'], c['reg_hi'])} | "
                          f"{_ci(c['hier_lo'], c['hier_hi'])} | {', '.join(_f(d) for d in c['seed_deltas'])} | "
-                         f"{_f(c.get('heldout_within'))} | {v} | {w} | {_f(c.get('mdd'))} |")
-    lines += ["", "MDD: the Δ that both lower bounds would have needed to clear 0, at the same interval widths.", ""]
+                         + (f"{_f(c.get('test_within'))} | " if tw else "")
+                         + f"{_f(c.get('heldout_within'))} | {v} | {w} | {_f(c.get('mdd'))} |")
+    lines += ["", "Lower half-width: the Δ test minus the lower of the two lower bounds. It is not a minimum "
+              "detectable difference: a true Δ of that size would clear 0 only about half the time. The upper ends "
+              "of the two intervals bound the gains the data allow."
+              + (" Within-city Δ test is reported beside the pooled one and decides nothing." if tw else ""), ""]
     lines += ["## Test AUC per seed", "", "| type | arm | " + " | ".join(f"s{s}" for s in out["seeds"]) + " |",
               "|---|---|" + "---|" * len(out["seeds"])]
     for t, r in out["types"].items():
@@ -1519,8 +1552,10 @@ def cmd_shared_store_check(args):
         os.makedirs(os.path.dirname(os.path.abspath(args.missing_out)), exist_ok=True)
         with open(args.missing_out, "w") as f:
             f.write("\n".join(missing) + "\n" if missing else "")
-    if args.out:
-        write_json(args.out, {**rec, "missing": len(missing),
+    failures = rec["failures"] + ([f"{len(missing)} panoramas missing"] if missing and args.require_complete else [])
+    if args.out:                       # after the --require-complete failure, so the record agrees with the exit
+        write_json(args.out, {**rec, "missing": len(missing), "passed": not failures, "failures": failures,
+                              "require_complete": bool(args.require_complete),
                               "missing_sha256": sha256_file(args.missing_out) if args.missing_out else None})
     if rec["marker"] is not None:
         print(f"shared store {args.shared_store}: marker {rec['marker']!r}, staged {rec['stage_date']} "
@@ -1536,7 +1571,6 @@ def cmd_shared_store_check(args):
                   f"{', '.join(rec['shared_types'])} are in no store searched; the list: {where}", file=sys.stderr)
             for m in missing[:20]:
                 print(f"  missing {m}", file=sys.stderr)
-    failures = rec["failures"] + ([f"{len(missing)} panoramas missing"] if missing and args.require_complete else [])
     if failures:
         sys.exit("shared store check failed: " + "; ".join(failures))
     print(f"stage_date={rec['stage_date']}")              # read back by the launcher as SHARED_STAGED
@@ -1565,8 +1599,12 @@ def cmd_preflight(args):
     write_json(args.out, rec)
     missing = rec["store"]["missing_files"]
     missing_out = os.path.splitext(args.out)[0] + "_missing.txt"
-    with open(missing_out, "w") as f:
-        f.write("\n".join(missing) + "\n" if missing else "")
+    if missing is None:                # the store could not be read: no list, and no earlier list left to misread
+        if os.path.exists(missing_out):
+            os.remove(missing_out)
+    else:
+        with open(missing_out, "w") as f:
+            f.write("\n".join(missing) + "\n" if missing else "")
     print(json.dumps({"g0": rec["g0"], "store": {k: rec["store"][k] for k in ("passed", "failures", "read_from",
                                                                               "missing_panoramas")}}, indent=1))
     if missing:
@@ -1577,11 +1615,13 @@ def cmd_preflight(args):
 
 def cmd_recrop(args):
     types = split_types(args.types)
-    for s in pano_stores(args.pano_store):
-        dg.check_pano_store_marker(s)
+    # The shared store first, so that its gone marker is PanoStoreUnavailable whether or not --pano-store lists it
+    # (the launcher always does), not the SystemExit of the marker loop below.
     if args.shared_store:                    # again at every task's start: raises PanoStoreUnavailable, never no_pano
         date = require_fresh_shared_store(args.shared_store, args.shared_staged)
         print(f"shared store {args.shared_store}: marker present, staged {date.isoformat()}")
+    for s in pano_stores(args.pano_store):
+        dg.check_pano_store_marker(s)
     frame = load_frame(args.root, args.rawlabels_dir, types)
     device = dg.resolve_device(args.allow_cpu)
     out = recrop(frame, args.work, args.chunk, max_labels_for(args.time_limit), pano_store=args.pano_store,
@@ -1649,7 +1689,13 @@ def cmd_compare(args):
     print(f"Outcome: {ro['outcome']}. {ro['reading']}")
     for t in types:
         for a, v in ro["verdicts"][t].items():
-            print(f"  {t} {arm_name(a)}: {v} ({ro['why'][t][a]}); MDD {ro['mdd'][t].get(a)}")
+            print(f"  {t} {arm_name(a)}: {v} ({ro['why'][t][a]})")
+            c = res[t]["cells"].get(int(a), {})
+            if not c.get("unestimable") and "point" in c:
+                print(f"    Δ test {_f(c['point'])}, registered {_ci(c['reg_lo'], c['reg_hi'])}, hierarchical "
+                      f"{_ci(c['hier_lo'], c['hier_hi'])}; lower half-width {_f(c['mdd'], '{:.4f}')} (not a "
+                      f"detectable difference); within-city Δ test {_f(c.get('test_within')) or 'n/a'}, "
+                      f"held-out {_f(c.get('heldout_within')) or 'n/a'}")
     if ro["caveat"]:
         print(ro["caveat"])
 

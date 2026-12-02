@@ -1,7 +1,7 @@
 #!/bin/bash
 # Submit the crop-constant sweep (issue #21; docs/crop-constant-2026-11.md) on klone, from the repo root of the clone
-# the run uses ($W/sidewalk-validator-ai), with the conda env active. NOT RUN in the PR that adds it; the run waits
-# for Jon's go.
+# the run uses ($W/sidewalk-validator-ai), with the conda env active. Stage 1 ran 2026-11-28 to 11-29 (jobs in
+# $W/crop_constant_jobs.txt; result: docs/crop-constant-2026-11.md, section 8).
 #
 #   R3=/gscratch/makelab/$USER/sidewalk-validator-ai/retrain-2026-10 analysis/crop_constant_submit.sh
 #   DRY_RUN=1 R3=... analysis/crop_constant_submit.sh        # print every command, submit nothing
@@ -15,7 +15,7 @@
 #      DATA=$W/c<C> and RUNS=$W/runs/c<C> (one RUNS directory per arm), TAG=s<seed>, KEEP_CKPT=0.
 #
 # Everything is written under W=/gscratch/scrubbed/$USER/crop-constant-2026-11 (fixed). Settings, all optional:
-#   TYPES       label types (default "CurbRamp SurfaceProblem": stage 1)                decided 2026-11-25 (decision 1)
+#   TYPES       label types, space-separated (default "CurbRamp SurfaceProblem": stage 1)   decision 1, 2026-11-25
 # The seeds are not a setting: they are REGISTERED_SEEDS in analysis/crop_constant_sweep.py (42 to 46, decided
 # 2026-11-25, decision 2), read here through `registered-seeds`, and compare reads the same constant. Changing them is a commit.
 #   ARMS        arms to train (default "4000 6100 8000"; stage 2: "<the passing arm> 6100"; must include 6100)
@@ -32,13 +32,16 @@
 #               DEST:SHARED_STORE; preflight requires every SHARED_TYPES panorama in one of them, and preflight and
 #               each recrop task re-check the store's marker and age when they start. Paths are compared with
 #               symlinks resolved.
-#   SHARED_TYPES the types the shared store is meant to cover (default SurfaceProblem); only with SHARED_STORE
+#   SHARED_TYPES the types the shared store is meant to cover, space-separated like TYPES (default SurfaceProblem);
+#               only with SHARED_STORE. A ',' in either is refused: sbatch --export would cut the list there
 #   PANO_STORE  the store the re-cut reads (default DEST, or DEST:SHARED_STORE); a colon-separated list is searched
-#               in order, each panorama read from the first store that holds it
+#               in order, each panorama read from the first store that holds it. Trailing slashes are dropped from
+#               each entry; a ',' or a space is refused
 #   STAGE_TIME  the stage job's --time (default 24:00:00; about 215 to 260 GB for stage 1)
 #   RECROP_TIME the recrop array's --time (default 8:00:00); it also fixes the chunking (labels x 3.5 s x 1.5)
 #   RAWLABELS   round 3's rawLabels cache (default $(dirname $R3)/rawlabels: on klone it sits beside retrain-2026-10,
-#               not inside it; its pin is section 9 of the doc, and preflight checks it)
+#               not inside it; its pin is section 9 of the doc, and preflight checks it). R3 and RAWLABELS must be
+#               absolute (the jobs run in $W) and hold no ',' or space (sbatch --export)
 #   PARTITION_ARGS extra sbatch arguments for the trainings; PYTHON (default python)
 set -euo pipefail
 DRY_RUN="${DRY_RUN:-0}"; PYTHON="${PYTHON:-python}"
@@ -47,15 +50,37 @@ REPO=$(pwd -P)
 W="/gscratch/scrubbed/${USER:?}/crop-constant-2026-11"
 R3="${R3:?set R3 (round 3 data root: <type>/split.csv, generation_run.json, the stored crops)}"
 RAWLABELS="${RAWLABELS:-$(dirname "$R3")/rawlabels}"
+# Both reach the jobs through sbatch --export, and the jobs run in $W: a relative path would resolve there, and a ','
+# would cut the --export list (review of #134, 2026-12-02).
+for V in R3 RAWLABELS; do
+  case "${!V}" in
+    /*) ;;
+    *) echo "refusing: $V=${!V} must be an absolute path (the jobs run in $W)" >&2; exit 2 ;;
+  esac
+  case "${!V}" in
+    *,*|*" "*) echo "refusing: $V=${!V} contains ',' or a space (sbatch --export would split it)" >&2; exit 2 ;;
+  esac
+done
 # Fail here, not in preflight after the chain is queued: an empty glob hashes to e3b0c442... and fails G0 (2026-11-28).
 compgen -G "$RAWLABELS/*.csv" >/dev/null || { echo "refusing: no rawLabels CSVs in $RAWLABELS (set RAWLABELS)" >&2; exit 2; }
 [ -z "${SEEDS:-}" ] || { echo "refusing: SEEDS is not a setting; edit REGISTERED_SEEDS and commit" >&2; exit 2; }
 TYPES="${TYPES:-CurbRamp SurfaceProblem}"; ARMS="${ARMS:-4000 6100 8000}"
 RESTAGE="${RESTAGE:-1}"; DEST="${DEST:-$W/store}"; SHARED_STORE="${SHARED_STORE:-}"
 SHARED_TYPES="${SHARED_TYPES:-SurfaceProblem}"
+for V in TYPES SHARED_TYPES; do   # space-separated; a ',' would pass the Python checks and then cut sbatch --export
+  case "${!V}" in
+    *,*) echo "refusing: $V=\"${!V}\" contains ','; list the types separated by spaces" >&2; exit 2 ;;
+  esac
+done
 strip_slashes() { local p="$1"; while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done; echo "$p"; }
 DEST=$(strip_slashes "$DEST"); SHARED_STORE=$(strip_slashes "$SHARED_STORE")   # before PANO_STORE is built from them
 if [ -n "$SHARED_STORE" ]; then PANO_STORE="${PANO_STORE:-$DEST:$SHARED_STORE}"; else PANO_STORE="${PANO_STORE:-$DEST}"; fi
+case "$PANO_STORE" in
+  *,*|*" "*) echo "refusing: PANO_STORE=$PANO_STORE contains ',' or a space (sbatch --export would split it)" >&2; exit 2 ;;
+esac
+# Each entry without trailing slashes, as DEST and SHARED_STORE, so a hand-set PANO_STORE still lists the shared store.
+IFS=: read -ra PANO_PARTS <<< "$PANO_STORE"; PANO_STORE=""
+for P in "${PANO_PARTS[@]}"; do [ -z "$P" ] || PANO_STORE="${PANO_STORE:+$PANO_STORE:}$(strip_slashes "$P")"; done
 STAGE_TIME="${STAGE_TIME:-24:00:00}"; RECROP_TIME="${RECROP_TIME:-8:00:00}"; PARTITION_ARGS="${PARTITION_ARGS:-}"
 # A path with every symlink resolved, without klone's /mmfs1 prefix (/gscratch and /mmfs1/gscratch are one tree), so
 # an alias, a doubled slash or a symlink cannot get past the containment guards below. Missing parts are kept as
@@ -84,6 +109,7 @@ esac
 # symlink is resolved.
 if [ -n "$SHARED_STORE" ]; then
   case "$SHARED_STORE" in
+    /) echo "refusing: SHARED_STORE=/ is the file system root, not a store" >&2; exit 2 ;;
     /*) ;;
     *) echo "refusing: SHARED_STORE=$SHARED_STORE must be an absolute path" >&2; exit 2 ;;
   esac
@@ -189,5 +215,6 @@ for C in $ARMS; do
     done
   done
 done
-echo "compare (on the Mac, from a copy of $W): python analysis/crop_constant_sweep.py compare --work <copy> \\"
-echo "    --types $TYPES_CSV --control-root <round 3 root> --logs-dir <copy of logs> --out compare.json"
+echo "compare (a CPU job on klone, as stage 1's read-out was, or from a copy of $W):"
+echo "    python analysis/crop_constant_sweep.py compare --work $W --types $TYPES_CSV --control-root <round 3 root> \\"
+echo "    --logs-dir <the clone's logs/, where the trainings write> --out $W/readout/compare.json"

@@ -9,8 +9,8 @@
 #SBATCH --mem=48G
 #SBATCH --time=8:00:00
 #SBATCH --output=logs/%x-%A_%a.out
-# Issue #21, the crop-constant sweep (docs/crop-constant-2026-11.md). NOT RUN in the PR that adds it; the run waits
-# for Jon's go. One job file, four steps (STEP):
+# Issue #21, the crop-constant sweep (docs/crop-constant-2026-11.md). Stage 1 ran 2026-11-28 to 11-29 (doc, section
+# 8). One job file, four steps (STEP):
 #
 #   preflight  CPU   G0 (round 3's pins, the panorama-tools commit, versions) and the store check -> preflight.json
 #   recrop     GPU   one array task per panorama chunk: one read and one torch render per label, three crops
