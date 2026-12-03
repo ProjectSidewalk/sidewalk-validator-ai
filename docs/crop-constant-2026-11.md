@@ -261,6 +261,14 @@ Stage 1 (CurbRamp, SurfaceProblem), seeds 42 to 46, all 30 trainings at code `99
 [`crop_constant.png`](crop-constant-2026-11/crop_constant.png), and
 [`provenance.json`](crop-constant-2026-11/provenance.json).
 
+**Regenerated 2026-12-02** at master `f5c8a78` (clean tree): klone CPU job 43734921 (`ckpt-all`, 8 CPUs, 2 min 32 s,
+exit 0) ran `compare` on the kept records (section 9) with `--control-root` at round 3's root and `--logs-dir` at the
+kept `training_logs/`, then `report` with the same saved listing (`cities_20261129.json`). The new `compare.json` read
+the same 72 inputs (every sha256 equal to the stage-1 record's) and only adds `test_within` per cell and
+`max_city_share` per slice. `tables.md` gains the within-city `test` Δ column and the `max city share` column, and
+calls the old `MDD` column "lower half-width"; every Δ, interval, verdict and the outcome are unchanged. The figure is
+byte-identical. `provenance.json` records the new `compare.json` and `tables.md` hashes and the date.
+
 `crop_constant_jobs.txt` records three submission chains. The first launch (2026-11-27: stage 43577058, then
 preflight 43577059) staged CurbRamp's panoramas and never trained: preflight failed on an inherited `CONDA_PREFIX`
 under `set -e`. The second (2026-11-28, preflight 43595364) failed on a rawLabels default (`$R3/rawlabels`) that does
@@ -283,7 +291,7 @@ rows and from both stores read), so the regenerated baseline is round 3's crops 
 
 **Outcome: `no_change`.** No arm passes for every swept type; no arm passes for any type.
 
-| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | lower half-width (`tables.md`: MDD) |
+| type | arm | Δ test AUC (seed mean) | registered interval (97.5%) | hierarchical interval | seeds ahead | held-out within-city Δ | verdict | lower half-width (`tables.md` before 2026-12-02: MDD) |
 |---|---|---|---|---|---|---|---|---|
 | CurbRamp | c4000 | −0.0044 | [−0.0103, +0.0011] | [−0.0112, +0.0021] | 0 of 5 | −0.0095 | fail | 0.0068 |
 | CurbRamp | c8000 | −0.0001 | [−0.0045, +0.0039] | [−0.0064, +0.0060] | 3 of 5 | −0.0134 | fail | 0.0063 |
@@ -294,7 +302,7 @@ Every pooled point estimate is at or below zero on `test`, and every held-out wi
 the 97.5 % intervals bound the gain: on `test`, the data rule out gains above about +0.006 AUC for CurbRamp
 (hierarchical upper end at c8000, +0.0060) and +0.009 for SurfaceProblem (hierarchical upper end at c4000,
 +0.0089). The registered intervals' upper ends are lower still (+0.0011 to +0.0066). The lower half-width (0.006 to
-0.010; `tables.md` calls it MDD) is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
+0.010; `tables.md` called it MDD before the 2026-12-02 regeneration) is not a detection threshold: it is the interval's lower half-width, so a true gain of that size would clear 0 only
 about half the time ("Corrections after review" below). A smaller crop (c4000) is behind for CurbRamp on all five
 seeds, and a larger one (c8000) for SurfaceProblem on all five. **6100 is at or near the best of the three constants for both types.**
 
@@ -326,15 +334,16 @@ SurfaceProblem +0.0003 [−0.0041, +0.0048]. The regenerated baseline reproduces
   Held-out SurfaceProblem at c4000 shows the effect: +0.0169 pooled against −0.0089 within-city (section 8.3). It
   caused no false positive here, since no pooled `test` point estimate is above zero and every held-out within-city
   Δ is negative. Future sweeps should report the within-city `test` ΔAUC beside the pooled one. Since 2026-12-02
-  `compare` records it (`test_within`) and `report` adds the column; stage 1's committed tables predate that. Computed
-  on 2026-12-02 from the kept predictions (section 9) with the same code, stage 1's within-city `test` Δs are:
+  `compare` records it (`test_within`) and `report` adds the column; the regenerated `tables.md` (2026-12-02) shows
+  it. Computed from the kept predictions (section 9), stage 1's within-city `test` Δs are:
   CurbRamp c4000 −0.0040 and c8000 −0.0016; SurfaceProblem c4000 +0.0066 and c8000 −0.0051. They are seed means with
   no interval and decide nothing. SurfaceProblem at c4000 is the one above zero, where the pooled Δ is −0.0007 and the
   held-out within-city Δ −0.0089; it does not change the read-out, which needs both intervals' lower bounds above
   zero on the pooled statistic.
-- **The slice tables lack `max_city_share`**, the largest one-deployment share of each slice, which
+- **The slice tables lacked `max_city_share`**, the largest one-deployment share of each slice, which
   [`decisions.md`](decisions.md) asks every slice table to report. `compare` now records it and `report` adds the
-  column when it is present (see "Corrections after review" below). Stage 1's `tables.md` predates that fix.
+  column when it is present (see "Corrections after review" below). The regenerated `tables.md` (2026-12-02) has
+  it.
 - **GPU models differed across arms.** `ckpt-all` placed the 30 trainings on A40, L40, L40S and A100 nodes
   (`tables.md`, "GPU per run"). For example, SurfaceProblem's c6100 ran four seeds on A40 and one on L40, and its
   c4000 two on A100, two on L40S and one on A40. So a seed pair was not trained on one GPU model, which adds training
@@ -358,7 +367,8 @@ and stage 2 is not run. No committed output was regenerated or edited.
   cites the upper ends of the 97.5 % intervals in `tables.md`'s rule read-out instead: gains above +0.0060
   (CurbRamp) and +0.0089 (SurfaceProblem) on `test` are ruled out. The held-out within-city intervals are wider,
   with hierarchical upper ends of +0.0214 to +0.0309 (`tables.md`, "Held-out deployments"), so a held-out gain of
-  that size is not ruled out. The `MDD` column and its footnote in `tables.md` are generated and unchanged; the
+  that size is not ruled out. The `MDD` column and its footnote in `tables.md` were generated and left unchanged until
+  the 2026-12-02 regeneration renamed them (section 8); the
   code's docstring now says what the number is (and, since 2026-12-02, so do `report` and `compare`; next section).
 - **#51's fixed-238 context row.** Section 5 listed it as reported, but `compare` ran without `--fixed238`, so
   `tables.md` has no such row. Section 5 now says so.
@@ -378,23 +388,22 @@ and stage 2 is not run. No committed output was regenerated or edited.
   predate the fix. Re-running `compare` on the klone copies would add the field to every slice in `compare.json`
   and the column to `tables.md`, and change both files' sha256. The fix touches no Δ, interval, verdict or
   outcome.
-  That re-run needs the predictions on klone and is deferred to Jon.
+  That re-run was done on 2026-12-02 (section 8, "Regenerated"); it changed exactly those things.
 
 ### Follow-ups after the post-merge review (2026-12-02)
 
 A post-merge review of PR #134, with a second opinion, found no blocking problem; the result stands. Its fixes went
-into a follow-up PR. None changes a committed output or any number above: `tables.md`, the figure and
-`provenance.json` are as the read-out wrote them.
+into a follow-up PR. None changes any number above. When written, `tables.md`, the figure and `provenance.json`
+were as the read-out wrote them; `tables.md` and `provenance.json` were regenerated on 2026-12-02 (next bullets).
 
 - **The generator's labels.** `report` now calls the old `MDD` column "lower half-width", with a footnote that says it
   is not a minimum detectable difference, and `compare` prints both intervals with their upper ends instead of the
   bare MDD. `compare.json` keeps the key `mdd`, so stage 1's record still renders.
 - **The within-city `test` ΔAUC** is now recorded by `compare` (`test_within`, reported beside the pooled Δ, deciding
   nothing) and shown by `report` when present.
-- **Deferred to Jon: one regeneration** on klone from the kept predictions (section 9), which would add the within-city
-  `test` Δ and `max_city_share` and rename the column. It would change `tables.md`'s and `compare.json`'s sha256 (and
-  `provenance.json`'s record of them), and nothing else: the decision rule, its inputs and every Δ and interval are
-  unchanged code.
+- **One regeneration** on klone from the kept predictions (section 9), to add the within-city `test` Δ and
+  `max_city_share` and rename the column. Done 2026-12-02 (job 43734921, master `f5c8a78`; section 8): it changed
+  `tables.md`'s and `compare.json`'s sha256 and `provenance.json`'s record of them, and nothing else.
 - **The evidence was preserved** before the scrubbed purge could reach it (about 2026-12-19): section 9 lists the
   kept records.
 - **Code hardening**, none of which the stage-1 run met: the shared-store check's record now agrees with its exit
@@ -433,6 +442,7 @@ run (2026-11-29):
 | record | sha256 |
 |---|---|
 | `compare.json` (kept off the repo, like every record below; see "Kept records") | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
+| `compare.json` regenerated 2026-12-02 at `f5c8a78` (job 43734921; same 72 input sha256s; in the regeneration's scrubbed output directory, not in the kept records) | `32b149940e7d9a6df342ce17048c1787007d0c013e6cac9a743aeb70f9901ca0` |
 | `gates.json` | `a19dd54920ac4acccd41a73be1254844ae70b97ac01848bde52c91c2d626ad2e` |
 | `preflight.json` | `681eb0ff5c5390ed2fe049b1a134ff7371468a3e63cfcded9724e20dc7cfb1c8` |
 | `recrop_parity.csv` (per label, off the repo) | `a293a0a414e888aa938d270b92f70655ab88814a2194fc40b546f425dc6121e8` |
@@ -497,7 +507,8 @@ env are only read.
    `compare --work $W --control-root $R3 --logs-dir <the clone>/logs --out $W/readout/compare.json`, then
    `report --compare $W/readout/compare.json --cities-json $W/cities_20261129.json --out-dir $W/readout/report`,
    with the listing saved from `/v3/api/cities` the same day. The three files in `readout/report/` were copied into
-   `docs/crop-constant-2026-11/`. The training logs are in the clone's `logs/`, where the trainings write. The same
+   `docs/crop-constant-2026-11/`; `tables.md` and `provenance.json` were replaced on 2026-12-02 by the regeneration
+   at `f5c8a78` (job 43734921, section 8), which ran these two commands on the kept records. The training logs are in the clone's `logs/`, where the trainings write. The same
    two commands run anywhere from a copy of the kept records: point `--work` at the copy and `--logs-dir` at its
    `training_logs/` (the registered seeds come from the code; copy every seed's files, since a seed left behind reads
    as missing; `--fixed238 <#51's CurbRamp predictions>` adds the context row). **The negative control (section 8.5)

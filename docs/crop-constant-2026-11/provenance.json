@@ -1,9 +1,9 @@
 {
- "compare_sha256": "92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365",
- "date": "2026-11-29",
+ "compare_sha256": "32b149940e7d9a6df342ce17048c1787007d0c013e6cac9a743aeb70f9901ca0",
+ "date": "2026-12-02",
  "outputs": {
   "crop_constant.png": "8130d26d92b0ca06d71d08c10b7261e939862104e592774c2ed0677cf3a76a56",
-  "tables.md": "29016409b0d4434da7ad176fa84ee2988ae5284b008503a690c270317b09f0aa"
+  "tables.md": "af690e116c6c42591d11c19e38b6924086eeff665d2ed492af2d8ece4188071e"
  },
  "public_listing": {
   "fetched_on": null,

@@ -243,7 +243,7 @@ Stage 1 (seed 42) and Stage 2 (seeds 43, 44) ran 2026-11-26 to 11-27 at commit `
 outputs: [`split-leak-2026-11/tables.md`](split-leak-2026-11/tables.md),
 [`seeds.md`](split-leak-2026-11/seeds.md), [`slices.md`](split-leak-2026-11/slices.md) and
 [`results.json`](split-leak-2026-11/results.json); none names a deployment (checked against the live city list on
-2026-11-29).
+2026-11-29, and again on 2026-12-03 for the regenerated `seeds.md`, `slices.md` and `results.json`).
 
 **The inflation is descriptive, not confirmatory (J1).** There is no fresh grouped arm: G is round 3's stored runs,
 trained on other dates in another environment. Every L − G number below (inflation, held-out, singleton, gap of
@@ -340,7 +340,8 @@ with no GPU. All are **post hoc**: chosen after seeing the results, and to be la
   Obstacle +0.0245, SurfaceProblem +0.0162 in `tables.md`) sit in the k ≥ 2 rows the contrast could not see.
 - Within-city AUC for L − G on test and `test_heldout`, since pooled AUC mixes the city–class confound
   ([`retrain-2026-10.md`](retrain-2026-10.md)).
-- Regenerating `seeds.md`, `slices.md` and `results.json` with the fixed code (Corrections, below).
+- ~~Regenerating `seeds.md`, `slices.md` and `results.json` with the fixed code.~~ Done 2026-12-02 (Corrections,
+  below).
 
 ### Corrections after review (2026-11-29)
 
@@ -355,9 +356,11 @@ rule does not read the corrected columns.
   those headings and that line change. Averaging slices over seeds is a separate decision for Jon.
 - **The Agree threshold in `seeds.md` had no Agree floor.** `secondary()` took the precision-0.92 threshold on
   `p_correct` over all val rows. On a near-separable val that can fall under 0.5, which Agrees labels the model
-  calls Disagree. That happened for Crosswalk: all six committed Crosswalk thresholds are 0.000221 to 0.011899
-  (`seeds.md`), so its committed held-out precisions (0.7901 to 0.8714) describe that threshold. Every other type's
-  committed threshold is 0.844 or higher, and for those the fixed code gives the same threshold and precision. The
+  calls Disagree. That happened for Crosswalk: all six pre-fix Crosswalk thresholds were 0.000221 to 0.011899
+  (`seeds.md` before the 2026-12-02 regeneration), so its pre-fix held-out precisions (0.7901 to 0.8714) described
+  that threshold. Every other type's pre-fix threshold was 0.844 or higher, and for those the fixed code gives the
+  same threshold and precision (confirmed by the regeneration). Regenerated, the six Crosswalk thresholds are
+  0.571818 to 0.834327 and their held-out precisions 0.8824 to 0.9180. The
   fix searches only thresholds ≥ 0.5 (Agree verdicts, the API's tie rule), because calibration gates each verdict
   on its own (`calibration/calibrate.py`, `evaluate_map`). `evaluate.recall_at_precision` itself has no floor; it is
   a per-class ranking figure, not an Agree gate.
@@ -370,9 +373,13 @@ rule does not read the corrected columns.
 - **The Agree floor is recorded on regeneration** (added 2026-12-02, from the post-merge review). The floor of 0.5
   was added after the results, so `report` writes it to `results.json` as `post_result_constants.agree_floor`,
   beside the pre-registered `constants` block, which stays as registered.
-- Regenerating these outputs is a CPU `report` job on klone from the saved outputs. It is deferred to Jon. Until
-  then the committed `seeds.md`, `slices.md` and `results.json` predate these fixes, and `results.json`'s sha256
-  in Provenance is the committed file's.
+- **Regenerated 2026-12-02** on klone: CPU job `43734918` (`ckpt-all`, 4 CPUs, 5 min 54 s, exit 0) at master
+  `f5c8a78`, clean tree, reading only the durable copy (`--runs /gscratch/makelab/$USER/split-leak-2026-11`,
+  `--g-source stored`, seeds 42–44 in both arms). `tables.md` came out byte-identical, so the rule, both labels and
+  every estimate are unchanged. `seeds.md`, `slices.md` and `results.json` changed exactly as the three bullets
+  above say: the Crosswalk thresholds and precisions, the recall/gate-coverage columns and fields, the seed-naming
+  headings and line in `slices.md`, and `post_result_constants.agree_floor` (0.5). `results.json`'s `commit` is now
+  `f5c8a78`; its input sha256s are unchanged. Its sha256 in Provenance is the regenerated file's.
 - **Deferred, no effect here:** when both intervals agree on "unresolved", `rule_outcome()` reports the bootstrap
   upper bound, not the larger of the bootstrap and t bounds as it does on disagreement. Here that is +0.0094 against
   a Welch +0.0088, so the label is the same either way. The rule is post-result code and stays as it ran.
@@ -415,7 +422,8 @@ rule does not read the corrected columns.
 - Commit of every Stage 0–2 job: `ee2f046`, clean tree.
 - `design.json` `2c6202de20fe4de9bca6346b71f59d751c437f36d4240b0eced3c71080a90d0a`, `bound.json`
   `897bff44eb56cd8914d0d3c5297fee157f16c0034840f32282ed1083ad01410b`, `results.json`
-  `d335021375c88dfa3ba323b0382f6f797b97010a0108d6c80e6107e96b0a6899`, all three committed beside this page in
+  `132ba484bc1ff0c1e093219b538999aae55353a1064a42995524c1a888f67357` (regenerated 2026-12-02 at `f5c8a78`, job
+  `43734918`; the Stage 2 original was `d335021375c88dfa3ba323b0382f6f797b97010a0108d6c80e6107e96b0a6899`), all three committed beside this page in
   [`split-leak-2026-11/`](split-leak-2026-11/) (`design.json` and `bound.json` since 2026-12-02, copied byte for
   byte from the durable copy below and checked against the live city list's ids and display names first).
   `results.json` also lists the sha256 of every input it read.
