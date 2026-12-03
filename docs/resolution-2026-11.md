@@ -43,6 +43,8 @@ All 50 main-stage runs (5 types × {224, 448} × seeds 42–46, klone array 4357
 [`resolution-2026-11/`](resolution-2026-11/) ([`decision.md`](resolution-2026-11/decision.md),
 [`runs.md`](resolution-2026-11/runs.md), [`slices.md`](resolution-2026-11/slices.md),
 [`cost.md`](resolution-2026-11/cost.md), [`gate.md`](resolution-2026-11/gate.md), [`env.md`](resolution-2026-11/env.md)).
+`gate.md` and `provenance.json` were regenerated on 2026-12-02 at master `f5c8a78` (klone CPU job 43734924, 11 min 28 s;
+[Corrections](#corrections-after-review-2026-11-29)); the other six outputs came out byte-identical.
 
 **448 px: NO WIN (0 of 3 target types win; 2 needed). Keep 224 px.**
 
@@ -109,9 +111,10 @@ in each bullet.
   Coverage barely moved (0.714 → 0.712) because it is the prior-weighted share of *each arm's own* Agree verdicts
   that pass 0.92 (`calibrate.evaluate_map`), and 448 gave more Agree verdicts in total: a flat share of more Agree
   verdicts means more gated votes. `gate.md` has no per-arm Agree totals, so that follows from the arithmetic,
-  167 / 0.714 ≈ 234 against 177 / 0.712 ≈ 249 (approximate, since coverage is prior-weighted and gated n a count). 448 also passed about 12 held-out Disagree verdicts per seed (seed mean) at
-  0.660 precision, below the 0.92 the gate is fitted to, where 224 passed none (that precision may rest on fewer than
-  five seeds; see [Corrections](#corrections-after-review-2026-11-29)). Most of the +0.037 AUC comes from private
+  167 / 0.714 ≈ 234 against 177 / 0.712 ≈ 249 (approximate, since coverage is prior-weighted and gated n a count). 448 also passed held-out Disagree verdicts in only
+  one of its five seeds (`gate.md`'s gated n of 12 is the five-seed mean, so all of them come from that seed), at
+  0.660 precision in that seed, below the 0.92 the gate is fitted to; 224 passed none
+  ([Corrections](#corrections-after-review-2026-11-29)). Most of the +0.037 AUC comes from private
   city A (+0.044 on 76.3% of the weight; `runs.md`).
 - **Against the +0.015 bar.** The 95% upper ends fall below it on SurfaceProblem (+0.0004) and NoCurbRamp (+0.013),
   not on Obstacle (+0.030; `decision.json`). For those two types the data argue against even a bar-sized gain, not
@@ -148,7 +151,8 @@ in each bullet.
 - **CurbRamp at 448, on round 4's fresh held-out deployments only.** Put gated volume at fixed precision in the bar
   beside within-city AUC: the number of Agree votes passing 0.92 at a precision no lower than 224's, not coverage
   alone, whose denominator moves with the arm. Report the Disagree votes the gate passes with their precision too:
-  here 448 passed about 12 held-out Disagree votes per seed at 0.660 precision, where 224 passed none. Note the 3.4×
+  here 448 passed held-out Disagree votes in one seed of five (five-seed mean 12) at 0.660 precision in that
+  seed, where 224 passed none. Note the 3.4×
   serving cost at batch 1.
 - **Future studies** report the equal-weighted deployment mean beside the n_correct × n_incorrect weighted one, so
   a single dominant deployment is visible in the headline table.
@@ -177,14 +181,19 @@ Code fixed after the run. None of these changes the outcome:
   least one label, while the `seeds` column showed the full count. A precision cell resting on fewer seeds now reads
   e.g. `0.660 (2 of 5 seeds)`. The committed `gate.md` predates this fix. Its hash is pinned in `provenance.json`, and
   it keeps only seed means, so which rows are affected cannot be read from the repo. The candidates are the Disagree
-  rows with a small gated n, such as CurbRamp 448 on held-out (gated n 12, precision 0.660). Regenerating it needs
-  `report` on the `$KEEP` copy (deferred, Jon). On regeneration only those precision cells can change in `gate.md`;
-  `provenance.json` changes too (next bullet).
+  rows with a small gated n, such as CurbRamp 448 on held-out (gated n 12, precision 0.660). Regenerated on 2026-12-02
+  (`report` on the `$KEEP` copy at master `f5c8a78`, klone CPU job 43734924): four precision cells changed, all
+  Disagree rows, and no other cell. Crosswalk 224 on `test` (1.000) and on `test_heldout` (0.800) each rest on 4 of 5
+  seeds; CurbRamp 448 on `test` (0.954) and on `test_heldout` (0.660) each rest on 1 of 5 seeds. So the held-out
+  0.660 is one seed's precision, not a five-seed mean (the reading and next-step bullets above now say so).
+  `provenance.json` changed too (next bullet).
 - `provenance.json` now records `epochs`, `min_boot`, `allow_gc` and `allow_batch`. The committed file predates this
   and lacks the four keys. Its output hashes stay valid, and `decision.json` (`rule.min_boot` 200) and `cost.md`
   (full step counts, no gradient checkpointing) show that the registered defaults were used. On regeneration
   `provenance.json` gains these keys and a new `report_git`; `gate.md` and its hash change too if a precision cell
-  does (above). No other output changes.
+  does (above). No other output changes. Confirmed on 2026-12-02: the four keys are `epochs` 25, `min_boot` 200,
+  `allow_gc` false and `allow_batch` false; `report_git`'s commit moved from `9daf84d` to `f5c8a78`; the `gate.md`
+  hash changed; every input hash in `files_read` is unchanged, and the other six output hashes are unchanged.
 - `consistency` and the job's pre-scoring check now test the saved processor's shortest-edge resize
   (`backbones.input_sizes`: 256 / 512 / 592), not only its crop. The 50 committed runs pass. `provenance.json` pins
   one processor hash per size, and both hashes rebuild from repo files: the hub's processor at 224, and
@@ -202,7 +211,7 @@ No committed output was regenerated or edited, and the outcome does not change:
   0.712). Coverage is a share of each arm's own Agree verdicts; on the same 546 held-out rows the gated count rose
   from 167 to 177 at 0.996 precision (`gate.md`). That bullet and the CurbRamp next step now quote gated volume at
   fixed precision, and the held-out Disagree votes 448 passes (about 12 per seed at 0.660 precision; 224 passes
-  none). Obstacle (coverage +0.028, gated n +1) and SurfaceProblem (+0.051, +3) show the same mismatch on held-out.
+  none). The 2026-12-02 regeneration showed those votes all come from one seed of five; the bullets above now say so. Obstacle (coverage +0.028, gated n +1) and SurfaceProblem (+0.051, +3) show the same mismatch on held-out.
 - The note on the bootstrap's degrees of freedom said "slices of 30 to 80 rows". It now names the three texture
   checks with 66–78 rows and says no verdict depends on them.
 - The two "on regeneration" sentences above now name `report_git`, `gate.md` and `gate.md`'s hash too.
