@@ -1,5 +1,6 @@
 """Tests for analysis/vlm_gemini.py (issue #63, the Gemini leg). CPU only, no network: ``post`` is a stub, and the
 google-genai SDK is never imported except by the one adapter test that skips without it."""
+import datetime
 import doctest
 import json
 import os
@@ -127,10 +128,27 @@ class _Stub:
         q = request["contents"][-1]
         if os.path.basename(q["parts"][0]["image"]) in self.bad:
             return {"text": "Yes.", "finish_reason": "STOP", "usage": {"prompt": 300, "output": 2}}
-        no = "obstacle" in q["parts"][1]["text"]
+        no = "obstacle" in q["parts"][-1]["text"]
         return {"text": json.dumps({"answer": "no" if no else "yes", "confidence": 80 if no else 70}),
                 "finish_reason": "STOP", "model_version": "gemini-x-001",
                 "usage": {"prompt": 300, "output": 10, "thinking": 5, "cached": 0, "total": 315}}
+
+
+def _ledger_by_type(path):
+    """Ledger rows summed per label type, in first-appearance order (the ledger is written per chunk since #47)."""
+    out = {}
+    for line in open(path):
+        r = json.loads(line)
+        a = out.setdefault(r["label_type"], {"model_versions": set(), "est_cost_usd": 0.0})
+        for k in ("n_calls", "n_attempts", "n_scored", "n_unscored", "n_failed", "n_timeouts", "input_tokens",
+                  "output_tokens", "thinking_tokens"):
+            a[k] = a.get(k, 0) + r[k]
+        a["est_cost_usd"] += r["est_cost_usd"] or 0.0
+        a["model_versions"] |= set(r["model_versions"])
+        a["leg"] = r["leg"]
+    for a in out.values():
+        a["model_versions"] = sorted(a["model_versions"])
+    return out
 
 
 def _args(root, tmp_path, **kw):
@@ -165,18 +183,18 @@ def test_scores_listed_deployments_only_and_resumes(tmp_path):
     assert meta["n_crops_listed"] == 24 and meta["n_crops_heldout"] == 48 and len(meta["cities_sha256"]) == 64
     assert meta["finish_reasons"] == {"STOP": 24} and meta["n_unscored"] == 2 and meta["runs"][0]["n_failed"] == 0
     assert UNLISTED not in json.dumps(meta) and "label_uid" not in json.dumps(meta)
-    usage = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
-    assert [u["label_type"] for u in usage] == ["CurbRamp", "Obstacle"]
-    u = usage[1]
+    usage = _ledger_by_type(tmp_path / "usage.jsonl")
+    assert list(usage) == ["CurbRamp", "Obstacle"]
+    u = usage["Obstacle"]
     # 22 scored replies (300 in, 10 out, 5 thinking) and 2 unscored ones (300 in, 2 out), Obstacle as CurbRamp
     assert (u["n_calls"], u["n_scored"], u["n_unscored"], u["n_failed"]) == (24, 22, 2, 0)
     assert (u["input_tokens"], u["output_tokens"], u["thinking_tokens"]) == (24 * 300, 22 * 10 + 2 * 2, 22 * 5)
     assert u["est_cost_usd"] == pytest.approx((24 * 300 * 0.75 + (22 * 15 + 2 * 2) * 3.75) / 1e6)
     assert u["model_versions"] == ["gemini-x-001"] and u["leg"] == "gemini-3.8-flash"
     # resume: nothing left, nothing sent, no ledger line
-    n = len(stub.requests)
+    n, n_lines = len(stub.requests), len(open(tmp_path / "usage.jsonl").readlines())
     vg.main(_args(root, tmp_path), post=stub)
-    assert len(stub.requests) == n and len(open(tmp_path / "usage.jsonl").readlines()) == 2
+    assert len(stub.requests) == n and len(open(tmp_path / "usage.jsonl").readlines()) == n_lines
     # a partial CSV is completed without duplicates
     pd.read_csv(leg / "Obstacle.csv").head(5).to_csv(leg / "Obstacle.csv", index=False)
     vg.main(_args(root, tmp_path), post=stub)
@@ -256,10 +274,12 @@ def test_retries_then_records_failures_for_the_next_run(tmp_path, monkeypatch):
         if key.endswith(f"{LISTED}_test_1.webp") or calls[key] <= 2:
             raise ApiError(503 if key.endswith("_test_1.webp") else 429)
     stub = _Stub(fail=flaky)
-    vg.main(_args(root, tmp_path, retries=2, limit=0, **{"label-types": "CurbRamp"}), post=stub)
+    with pytest.raises(SystemExit) as e:          # crops left unscored after retries: a non-zero exit (#47)
+        vg.main(_args(root, tmp_path, retries=2, limit=0, **{"label-types": "CurbRamp"}), post=stub)
+    assert e.value.code == vg.EXIT_UNSCORED_LEFT
     cr = pd.read_csv(tmp_path / "scores" / "gemini-3.8-flash" / "CurbRamp.csv")
     assert len(cr) == 22 and not cr.label_uid.str.contains(r"-test-(?:in)?correct-1$").any()
-    u = json.loads(open(tmp_path / "usage.jsonl").read())
+    u = _ledger_by_type(tmp_path / "usage.jsonl")["CurbRamp"]
     assert u["n_failed"] == 2 and u["n_calls"] == 22 and u["n_attempts"] == 22 * 3 + 2 * 3
     stub.fail = None                                    # the next run retries only the two failures
     vg.main(_args(root, tmp_path, **{"label-types": "CurbRamp"}), post=stub)
@@ -455,8 +475,10 @@ def test_usage_ledger_line_is_written_when_the_run_is_interrupted(tmp_path):
     with pytest.raises(KeyboardInterrupt):
         vg.main(_args(root, tmp_path, concurrency=1, chunk=4, **{"label-types": "CurbRamp"}), post=stub)
     assert len(pd.read_csv(tmp_path / "scores" / "gemini-3.8-flash" / "CurbRamp.csv")) == 8
-    (u,) = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
-    assert u["label_type"] == "CurbRamp" and u["n_calls"] == len(stub.requests) - 1 >= 9
+    rows = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
+    assert [r["status"] for r in rows] == ["ok", "ok", "interrupted"]   # one row per chunk (#47)
+    u = _ledger_by_type(tmp_path / "usage.jsonl")["CurbRamp"]
+    assert u["n_calls"] == len(stub.requests) - 1 >= 9
     assert u["input_tokens"] == 300 * u["n_calls"]
 
 
@@ -543,3 +565,294 @@ def test_city_is_derived_from_label_uid_when_split_has_no_city_column(tmp_path):
     cr = pd.read_csv(tmp_path / "scores" / "gemini-3.8-flash" / "CurbRamp.csv")
     assert len(cr) == 24 and cr.label_uid.str.startswith(LISTED + ":").all()
     assert not any(UNLISTED in json.dumps(r) for r in stub.requests)
+
+
+# ---- the arms and run control of #47 ------------------------------------------------------------------------------
+
+LEG_1112_QUERY_TEXT_SHA256 = {
+    # The query texts the 2026-11-12 leg (gemini-3.8-flash, zero-shot) was scored with, read from its metas' query_text.
+    # A change to the default prompt path would silently make leg Z (its replicate) a different arm.
+    "CurbRamp": "8e8a3d393001cd309d6a8fb86e00dd31b724d134176a0e63552331c8e8cf37d2",
+    "NoCurbRamp": "1ab573544c09bf6f022bf8f85e9a2d63599eefef3996983fefcb194da63e2c71",
+    "Obstacle": "13f72ae2581d97f4c73fa8a0c3298e3f3f307f456411321861d0713cc31e088d",
+    "SurfaceProblem": "5985c6ce142e59f9d00fd180c7f8eaf4844a0d1a86ac5433a298cf5fb57bd5f1",
+    "Crosswalk": "29342da6b41e4c77291885fd493186ca8e5014a23cf2550083b0c64dfaf1bcba",
+}
+
+
+def test_default_query_text_is_the_1112_legs():
+    import hashlib
+    for t, h in LEG_1112_QUERY_TEXT_SHA256.items():
+        assert hashlib.sha256(vg.query_text(t).encode()).hexdigest() == h
+        b = vg.type_binding(vg.leg_binding(SimpleNamespace(model="m", variant="definition", fewshot=0,
+                                                           thinking_level="low"), "c"), t, "definition")
+        assert b["query_text_sha256"] == h and b["definitions_sha256"] is None and b["context_sentence"] is None
+        assert vg.prompt_text(t, definitions=vb.DEFINITIONS) == vb.build_prompt(t)   # same template
+
+
+def _defs(tmp_path, **override):
+    d = {t: f"Rewritten {t} definition." for t in vb.LABEL_TYPES}
+    d.update(override)
+    p = tmp_path / "defs.json"
+    p.write_text(json.dumps(d))
+    return p, d
+
+
+def test_definitions_file_replaces_the_definition_and_is_bound(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    defs, d = _defs(tmp_path)
+    vg.main(_args(root, tmp_path, name="r", limit=2, **{"definitions-file": defs}), post=stub)
+    for r in stub.requests:
+        text = r["contents"][-1]["parts"][-1]["text"]
+        t = "Obstacle" if "obstacle label" in text else "CurbRamp"
+        assert text == d[t] + " " + vb.CENTRE_SENTENCE + " " + vb.build_prompt(t, "no-definition").split(
+            vb.CENTRE_SENTENCE + " ")[1] + " " + vg.JSON_SENTENCE
+    meta = json.load(open(tmp_path / "scores" / "r" / "CurbRamp.meta.json"))
+    assert meta["binding"]["definitions_sha256"] == vg.definitions_sha256(d) and meta["definition"] == d["CurbRamp"]
+    n = len(stub.requests)
+    with pytest.raises(SystemExit, match="definitions_sha256"):      # the same leg without the file: refused
+        vg.main(_args(root, tmp_path, name="r", limit=4), post=stub)
+    defs2, _ = _defs(tmp_path, CurbRamp="Another wording.")
+    with pytest.raises(SystemExit, match="definitions_sha256"):
+        vg.main(_args(root, tmp_path, name="r", limit=4, **{"definitions-file": defs2}), post=stub)
+    assert len(stub.requests) == n
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"CurbRamp": "x"}))
+    with pytest.raises(SystemExit, match="missing or empty"):
+        vg.main(_args(root, tmp_path, name="r2", limit=2, **{"definitions-file": bad}), post=stub)
+
+
+def test_wave_sample_is_seeded_stratified_and_a_run_without_it_fills_the_remainder(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    vg.main(_args(root, tmp_path, name="a", **{"sample-per-type": 6}), post=stub)
+    vg.main(_args(root, tmp_path, name="b", **{"sample-per-type": 6}), post=_Stub())
+    a = pd.read_csv(tmp_path / "scores" / "a" / "CurbRamp.csv")
+    b = pd.read_csv(tmp_path / "scores" / "b" / "CurbRamp.csv")
+    assert len(a) == 6 and sorted(a.label_uid) == sorted(b.label_uid)                 # same crops in every leg
+    assert a.label_uid.str.contains("-incorrect-").sum() == 3                          # 12/12 classes: 3 + 3
+    meta = json.load(open(tmp_path / "scores" / "a" / "CurbRamp.meta.json"))
+    assert meta["runs"][0]["sample_sha256"] == vg.uid_sha256(a.label_uid)
+    assert meta["runs"][0]["sample_seed"] == vg.SAMPLE_SEED
+    n = len(stub.requests)
+    vg.main(_args(root, tmp_path, name="a"), post=stub)                                 # wave 2: the remainder
+    a2 = pd.read_csv(tmp_path / "scores" / "a" / "CurbRamp.csv")
+    assert len(a2) == 24 and a2.label_uid.is_unique and len(stub.requests) == n + 2 * 18
+    with pytest.raises(SystemExit, match="--limit and --sample-per-type"):
+        vg.main(_args(root, tmp_path, name="c", limit=2, **{"sample-per-type": 6}), post=stub)
+
+
+def test_sample_subcommand_matches_the_scored_sample(tmp_path):
+    root, _ = _data_root(tmp_path)
+    cities = tmp_path / "cities.txt"
+    cities.write_text(LISTED + "\n")
+    out, summary = tmp_path / "sample", tmp_path / "summary.json"
+    vg.main(["sample", "--data-root", str(root), "--cities-file", str(cities), "--label-types", "CurbRamp,Obstacle",
+             "--sample-per-type", "6", "--out", str(out), "--summary", str(summary)])
+    got = json.load(open(summary))
+    uids = open(out / "CurbRamp.txt").read().split()
+    assert got["types"]["CurbRamp"]["sample_sha256"] == vg.uid_sha256(uids) and len(uids) == 6
+    assert got["sample_seed"] == vg.SAMPLE_SEED and "label_uid" not in json.dumps(got) and LISTED not in json.dumps(got)
+    vg.main(_args(root, tmp_path, name="a", **{"sample-per-type": 6, "label-types": "CurbRamp"}), post=_Stub())
+    assert sorted(pd.read_csv(tmp_path / "scores" / "a" / "CurbRamp.csv").label_uid) == sorted(uids)
+
+
+class _ApiError(Exception):
+    def __init__(self, code):
+        super().__init__(f"HTTP {code}")
+        self.code = code
+
+
+def test_stop_after_is_checked_before_every_attempt_retries_included():
+    clock = {"t": datetime.datetime(2026, 12, 7, 4, 59, tzinfo=datetime.timezone.utc)}
+    stop = datetime.datetime(2026, 12, 7, 5, 0, tzinfo=datetime.timezone.utc)
+    calls = []
+
+    def post(req):            # every attempt fails retryably and moves the clock a minute on
+        calls.append(req)
+        clock["t"] += datetime.timedelta(minutes=1)
+        raise _ApiError(429)
+    sc = vg.Scorer(post, retries=6, sleep=lambda s: None, stop_after=stop, now=lambda: clock["t"])
+    r = sc.score({"contents": []})
+    assert len(calls) == 1 and r["stopped"] and r["retryable"] and r["_attempts"] == 1
+
+
+def test_stop_after_in_the_past_sends_nothing_and_exits_with_its_status(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    with pytest.raises(SystemExit) as e:
+        vg.main(_args(root, tmp_path, limit=4, **{"stop-after": "2020-01-01T00:00-08:00"}), post=stub)
+    assert e.value.code == vg.EXIT_STOP_TIME and not stub.requests
+    with pytest.raises(SystemExit, match="UTC offset"):
+        vg.main(_args(root, tmp_path, limit=4, **{"stop-after": "2026-12-07T05:00"}), post=stub)
+
+
+def test_max_cost_stops_before_a_chunk_that_would_pass_it_and_counts_earlier_runs(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    per_call = (300 * 0.75 + 15 * 3.75) / 1e6           # the stub's usage at gemini-3.8-flash prices
+    cap = 2.5 * 4 * per_call                            # room for two chunks of 4
+    kw = {"label-types": "CurbRamp", "concurrency": 1, "chunk": 4, "max-cost-usd": cap}
+    with pytest.raises(SystemExit) as e:
+        vg.main(_args(root, tmp_path, **kw), post=stub)
+    assert e.value.code == vg.EXIT_COST_CAP and len(stub.requests) == 8
+    with pytest.raises(SystemExit) as e:                # a relaunch counts the leg's ledger rows: nothing sent
+        vg.main(_args(root, tmp_path, **kw), post=stub)
+    assert e.value.code == vg.EXIT_COST_CAP and len(stub.requests) == 8
+    with pytest.raises(SystemExit) as e:                # another experiment's spend is its own
+        vg.main(_args(root, tmp_path, experiment="other", **kw), post=stub)
+    assert e.value.code == vg.EXIT_COST_CAP and len(stub.requests) == 16
+    with pytest.raises(SystemExit, match="--max-cost-usd"):
+        vg.main(_args(root, tmp_path, **{**kw, "usage-log": "none"}), post=stub)
+
+
+def test_ledger_has_a_row_per_chunk_with_run_id_status_experiment_and_timeouts(tmp_path, monkeypatch):
+    monkeypatch.setattr(vg, "backoff_s", lambda attempt: 0.0)
+    root, _ = _data_root(tmp_path)
+    seen = set()
+
+    def once_timeout(req):
+        key = req["contents"][-1]["parts"][0]["image"]
+        if key.endswith(f"{LISTED}_test_3.webp") and key not in seen:
+            seen.add(key)
+            raise TimeoutError("read timed out")
+    vg.main(_args(root, tmp_path, concurrency=1, chunk=8, experiment="exp-1", **{"label-types": "CurbRamp"}),
+            post=_Stub(fail=once_timeout))
+    rows = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
+    assert len(rows) == 3 and [r["chunk"] for r in rows] == [0, 1, 2]
+    assert len({r["run_id"] for r in rows}) == 1 and {r["status"] for r in rows} == {"ok"}
+    assert {r["experiment"] for r in rows} == {"exp-1"} and sum(r["n_timeouts"] for r in rows) == 2
+
+
+def test_requests_carry_vertex_billing_labels(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    vg.main(_args(root, tmp_path, limit=2, name="g-3.8", experiment="gemini-arms-2026-12"), post=stub)
+    assert {json.dumps(r["config"]["labels"], sort_keys=True) for r in stub.requests} == {
+        json.dumps({"experiment": "gemini-arms-2026-12", "leg": "g-3_8"}, sort_keys=True)}
+    types = pytest.importorskip("google.genai.types")
+    cfg = vg.to_sdk_config(stub.requests[0]["config"], types)
+    assert cfg.labels == {"experiment": "gemini-arms-2026-12", "leg": "g-3_8"}
+
+
+def test_request_timeout_defaults_to_300_s():
+    import inspect
+    assert vg.DEFAULT_TIMEOUT_S == 300
+    assert inspect.signature(vg.VertexGemini).parameters["timeout_s"].default == 300
+
+
+def test_raw_dir_keeps_one_line_per_request_with_image_hashes(tmp_path, monkeypatch):
+    import hashlib
+    monkeypatch.setattr(vg, "backoff_s", lambda attempt: 0.0)
+    root, _ = _data_root(tmp_path)
+
+    def bad(req):
+        if req["contents"][-1]["parts"][0]["image"].endswith(f"{LISTED}_test_1.webp"):
+            raise _ApiError(503)
+    stub = _Stub(fail=bad)
+    raw = tmp_path / "raw"
+    with pytest.raises(SystemExit):
+        vg.main(_args(root, tmp_path, retries=1, fewshot=2, **{"raw-dir": raw, "label-types": "CurbRamp"}),
+                post=stub)
+    lines = [json.loads(x) for x in open(raw / "gemini-3.8-flash-fewshot2" / "CurbRamp.jsonl")]
+    assert len(lines) == 24 and len({x["label_uid"] for x in lines}) == 24
+    err = [x for x in lines if "error" in x]
+    assert len(err) == 2 and all(x["attempts"] == 2 for x in err)
+    ok = next(x for x in lines if "error" not in x)
+    assert json.loads(ok["text"])["answer"] == "yes" and ok["usage"]["prompt"] == 300
+    assert len(ok["image_sha256"]) == 3 and ok["image_sha256"][-1] == hashlib.sha256(b"RIFF0000WEBP").hexdigest()
+    inside = os.path.join(vg.REPO_DIR, "raw-should-not-exist")
+    with pytest.raises(SystemExit, match="--raw-dir"):
+        vg.main(_args(root, tmp_path, limit=2, **{"raw-dir": inside}), post=stub)
+    assert not os.path.exists(inside)
+
+
+def test_fewshot_examples_are_resolved_and_checked_for_every_heldout_row_first(tmp_path):
+    """A clash-replacement example used only by a crop outside this run's --limit is still checked: its file
+    missing stops the leg before any request."""
+    root, split = _data_root(tmp_path)
+    train = vg.with_city(vb.load_split_rows(str(root), "CurbRamp", ("train",)))
+    pools = {c: p[p.city == LISTED].reset_index(drop=True) for c, p in vb.fewshot_pools(train).items()}
+    held = vg.with_city(vb.load_split_rows(str(root), "CurbRamp"))
+    base, by_uid = vg.resolve_examples(held[held.city == LISTED], pools, 2)
+    extra = {u for e in by_uid.values() for u in e.label_uid} - set(base.label_uid)
+    assert extra                                                  # the fixture has clashes
+    row = train[train.label_uid == sorted(extra)[0]].iloc[0]
+    os.remove(row.image)
+    stub = _Stub()
+    with pytest.raises(SystemExit, match="missing"):
+        vg.main(_args(root, tmp_path, limit=2, fewshot=2, **{"label-types": "CurbRamp"}), post=stub)
+    assert not stub.requests
+
+
+def test_fewshot_seed_draws_another_order_and_is_bound(tmp_path):
+    root, _ = _data_root(tmp_path)
+    stub = _Stub()
+    vg.main(_args(root, tmp_path, limit=2, fewshot=2, name="f2", **{"fewshot-seed": 7, "label-types": "CurbRamp"}),
+            post=stub)
+    meta = json.load(open(tmp_path / "scores" / "f2-fewshot2" / "CurbRamp.meta.json"))
+    train = vg.with_city(vb.load_split_rows(str(root), "CurbRamp", ("train",)))
+    pools = {c: p[p.city == LISTED].reset_index(drop=True) for c, p in vb.fewshot_pools(train, seed=7).items()}
+    assert meta["fewshot_seed"] == 7 and meta["binding"]["fewshot_seed"] == 7
+    assert meta["fewshot_examples"] == vb.fewshot_examples(pools, None, 2).label_uid.tolist()
+    with pytest.raises(SystemExit, match="fewshot_seed"):
+        vg.main(_args(root, tmp_path, limit=4, fewshot=2, name="f2", **{"label-types": "CurbRamp"}), post=stub)
+    with pytest.raises(SystemExit, match="--fewshot-seed needs"):
+        vg.main(_args(root, tmp_path, limit=4, **{"fewshot-seed": 7}), post=stub)
+
+
+def test_examples_subcommand_lists_every_file_a_fewshot_leg_sends(tmp_path):
+    root, _ = _data_root(tmp_path)
+    cities = tmp_path / "cities.txt"
+    cities.write_text(LISTED + "\n")
+    out = tmp_path / "examples.txt"
+    vg.main(["examples", "--data-root", str(root), "--cities-file", str(cities), "--label-types", "CurbRamp",
+             "--fewshot", "2", "--out", str(out)])
+    listed = set(open(out).read().split())
+    stub = _Stub()
+    vg.main(_args(root, tmp_path, fewshot=2, **{"label-types": "CurbRamp"}), post=stub)
+    sent = {os.path.relpath(p, str(root)).replace(os.sep, "/") for r in stub.requests
+            for c in r["contents"][:-1] for p in [x["image"] for x in c["parts"] if "image" in x]}
+    assert sent == listed and all(x.startswith("CurbRamp/") for x in listed)
+
+
+def _context(root, types=("NoCurbRamp",), drop=None):
+    for t in types:
+        split = pd.read_csv(root / t / "split.csv")
+        cdir = root / t / "context"
+        rows = []
+        for r in split.itertuples():
+            stem = r.crop_path[:-len(".webp")]
+            (cdir / "wide" / os.path.dirname(stem)).mkdir(parents=True, exist_ok=True)
+            (cdir / "wide" / f"{stem}.webp").write_bytes(b"RIFF0000WEBPwide")
+            if r.label_uid != drop:
+                rows.append({"label_uid": r.label_uid, "wide_path": f"wide/{stem}.webp",
+                             "view_path": f"view/{stem}.webp", "wide_half_px": 1024, "wide_clipped": r.Index % 2 == 0})
+        pd.DataFrame(rows).to_csv(cdir / "index.csv", index=False)
+
+
+def test_context_root_sends_the_wide_crop_second_and_is_bound(tmp_path):
+    root, split = _data_root(tmp_path)
+    _context(root, ("CurbRamp",))
+    stub = _Stub()
+    vg.main(_args(root, tmp_path, limit=2, name="c", **{"context-root": root, "label-types": "CurbRamp"}), post=stub)
+    for r in stub.requests:
+        (turn,) = r["contents"]
+        tight, wide, text = turn["parts"]
+        assert "/context/wide/" in wide["image"].replace(os.sep, "/")
+        assert os.path.basename(wide["image"]) == os.path.basename(tight["image"])
+        assert text["text"] == vg.CONTEXT_SENTENCE + " " + vg.query_text("CurbRamp")
+    meta = json.load(open(tmp_path / "scores" / "c" / "CurbRamp.meta.json"))
+    assert meta["binding"]["context_sentence"] == vg.CONTEXT_SENTENCE and meta["n_wide_clipped_listed"] == 12
+    with pytest.raises(SystemExit, match="context_sentence"):
+        vg.main(_args(root, tmp_path, limit=4, name="c", **{"label-types": "CurbRamp"}), post=stub)
+    with pytest.raises(SystemExit, match="--context-root with --fewshot"):
+        vg.main(_args(root, tmp_path, limit=2, fewshot=2, **{"context-root": root}), post=stub)
+    drop = split[(split.label_type == "CurbRamp") & (split.city == LISTED) & (split.split == "test")].label_uid.iloc[-1]
+    _context(root, ("CurbRamp",), drop=drop)
+    n = len(stub.requests)
+    with pytest.raises(SystemExit, match="no wide crop"):
+        vg.main(_args(root, tmp_path, limit=2, name="c2", **{"context-root": root, "label-types": "CurbRamp"}),
+                post=stub)
+    assert len(stub.requests) == n
