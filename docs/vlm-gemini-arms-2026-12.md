@@ -111,17 +111,21 @@ cost cap or the stop time.
 
 ### Key takeaways
 
-1. **No prompt change to Gemini 3.8 Flash raised macro-AUC.** Rewritten definitions (R, −0.026) and the two-scale
-   context (C, −0.061) lowered it, and both stay below each single zero-shot run with intervals that exclude 0. Four
-   exemplars (F) did not move it: F minus the Z run is +0.002 [−0.011, +0.009].
+1. **No prompt change to Gemini 3.8 Flash raised macro-AUC.** Against each single zero-shot run:
+   - rewritten definitions (R) are 0.008 to 0.015 lower (R − Z −0.008 [−0.016, −0.002], R − 11-12 −0.015
+     [−0.022, −0.008]). That is one to two replicate gaps (takeaway 3), so read R as no better, not as a 0.026 loss;
+   - the two-scale context (C) is 0.040 to 0.049 lower, several replicate gaps;
+   - four exemplars (F) are unchanged: F − Z +0.002 [−0.011, +0.009].
 2. **`gemini-4-neon`, zero-shot, is the one arm that moves up**: +0.069 [+0.052, +0.089] on the 2,690 wave-1 crops,
    and +0.081 and +0.086 against each single zero-shot run. That closes about two thirds of the gap to round 3 on
    those crops (macro-AUC 0.890 against 0.922). It equals round 3 on CurbRamp (0.971 both) and is still 0.07 below
    it on NoCurbRamp. It costs $8.54 per 1,000 labels against $2.27 for Flash zero-shot.
-3. **The two zero-shot runs differ.** Z, a second run of the 11-12 settings, is 0.007 [0.000, 0.011] below the 11-12
-   run. Their per-crop mean scores higher than either run alone (0.832 against 0.813 and 0.821 on all 7,572 crops),
-   so "arm minus the mean" is biased against any single-run arm by about 0.01 to 0.02. The same-sign clause guards
-   against this only in part (see F2 below).
+3. **The two zero-shot runs differ.** Z, a second run of the 11-12 settings, is 0.007 [0.0002, 0.011] below the
+   11-12 run. The deployment bootstrap resamples deployments, not runs, so none of its intervals includes this
+   run-to-run variation. The two runs' per-crop mean also scores higher than either run alone (0.832 against 0.813
+   and 0.821 on all 7,572 crops), so "arm minus the mean" is biased against any single-run arm by about 0.01 to 0.02.
+   The same-sign clause guards against this only in part (see F2 below). For these reasons the table below leads
+   with the single-run differences.
 
 ![Each arm minus zero-shot, macro-AUC, 95% interval resampling deployments](vlm-gemini-arms-2026-12/primary.png)
 
@@ -130,14 +134,29 @@ cost cap or the stop time.
 Macro-AUC on the crops both the arm and the Z run finished ([`coverage.csv`](vlm-gemini-arms-2026-12/coverage.csv)).
 Intervals are 2,000 deployment-resampling draws, seed 47 ([`primary.csv`](vlm-gemini-arms-2026-12/primary.csv)).
 
-| Arm | Crops | Deployments | Macro-AUC arm | Zero-shot mean | Arm − mean [95%] | − 11-12 run [95%] | − Z run [95%] | Moves |
-|---|---|---|---|---|---|---|---|---|
-| Z (replicate, Z − 11-12) | 7,572 | 40 | 0.813 | 0.821 (11-12) | −0.007 [−0.011, −0.000] | | | |
-| R rewritten definitions | 7,572 | 40 | 0.806 | 0.832 | −0.026 [−0.033, −0.020] | −0.015 [−0.022, −0.008] | −0.008 [−0.016, −0.002] | yes, down |
-| F 4-shot, seed 1 | 7,572 | 40 | 0.815 | 0.832 | −0.016 [−0.027, −0.009] | −0.005 [−0.014, −0.000] | +0.002 [−0.011, +0.009] | no |
-| F2 4-shot, seed 2 | 2,690 | 37 | 0.799 | 0.821 | −0.022 [−0.037, −0.004] | −0.010 [−0.026, +0.007] | −0.005 [−0.019, +0.012] | yes, down |
-| C two-scale (3 types) | 6,083 | 39 | 0.704 | 0.765 | −0.061 [−0.084, −0.039] | −0.049 [−0.071, −0.027] | −0.040 [−0.065, −0.021] | yes, down |
-| N `gemini-4-neon` | 2,690 | 37 | 0.890 | 0.821 | +0.069 [+0.052, +0.089] | +0.081 [+0.066, +0.102] | +0.086 [+0.068, +0.110] | **yes, up** |
+Read the single-run columns first; the last two columns are the pre-registered rule.
+
+| Arm | Crops | Deployments | Macro-AUC | − 11-12 run [95%] | − Z run [95%] | − two-run mean [95%] (rule) | Moves (rule) |
+|---|---|---|---|---|---|---|---|
+| Z (replicate, Z − 11-12) | 7,572 | 40 | 0.813 | −0.007 [−0.011, −0.0002] | | | |
+| R rewritten definitions | 7,572 | 40 | 0.806 | −0.015 [−0.022, −0.008] | −0.008 [−0.016, −0.002] | −0.026 [−0.033, −0.020] | yes, down |
+| F 4-shot, seed 1 | 7,572 | 40 | 0.815 | −0.005 [−0.014, −0.0004] | +0.002 [−0.011, +0.009] | −0.016 [−0.027, −0.009] | no |
+| F2 4-shot, seed 2 | 2,690 | 37 | 0.799 | −0.010 [−0.026, +0.007] | −0.005 [−0.019, +0.012] | −0.022 [−0.037, −0.004] | yes, down |
+| C two-scale (3 types) | 6,083 | 39 | 0.704 | −0.049 [−0.071, −0.027] | −0.040 [−0.065, −0.021] | −0.061 [−0.084, −0.039] | yes, down |
+| N `gemini-4-neon` | 2,690 | 37 | 0.890 | +0.081 [+0.066, +0.102] | +0.086 [+0.068, +0.110] | +0.069 [+0.052, +0.089] | **yes, up** |
+
+The zero-shot mean's macro-AUC is 0.832 on all 7,572 crops, 0.821 on the 2,690 wave-1 crops and 0.765 on C's 6,083.
+Two bounds sit close to 0 and are printed to four decimals: Z − 11-12 (upper bound −0.000171) and F − 11-12 (upper
+bound −0.000377). A reviewer's rerun with another seed and 6,000 draws kept both below 0 (−0.000060 and −0.000710),
+and no verdict depends on either.
+
+**R is no better than zero-shot, and its size is uncertain.** Its loss against each single run (−0.008 and −0.015) is
+one to two times the replicate gap (−0.007). Against the two-run mean it is −0.026, which adds the ensemble bias of
+takeaway 3. The direction holds against both runs; the magnitude does not.
+
+**Wave 1 covers 37 of the 40 deployments.** The three it misses have 6, 1 and 1 listed held-out crops (8 of 7,572),
+and the seeded per-type sample drew none of them. So F2 and N are read on 37 deployments. The plan expected that a leg
+cut short would still cover every deployment; that does not hold for this sample, though no leg was cut short.
 
 **F2 meets the rule but is not a robust decrease.** Its interval against the mean excludes 0 and both single-run
 differences are negative, so it "moves" as pre-registered. Neither single-run interval excludes 0, though, and F2 −
@@ -157,9 +176,9 @@ AUCs there:
 
 | Crop set | Round 3 | Previous production | Gemma 4 31B 8-shot | Zero-shot mean | Best arm |
 |---|---|---|---|---|---|
-| All 7,572 (Z, R, F) | 0.921 | 0.920 | 0.786 | 0.832 | F 0.815 |
+| All 7,572 (Z, R, F) | 0.921 | 0.919 | 0.786 | 0.832 | F 0.815 |
 | Wave 1, 2,690 (F2, N) | 0.922 | 0.919 | 0.780 | 0.821 | N 0.890 |
-| C's 6,083 (three types) | 0.885 | 0.888 | 0.702 | 0.765 | C 0.704 |
+| C's 6,083 (three types) | 0.885 | 0.887 | 0.702 | 0.765 | C 0.704 |
 
 - **F** helps NoCurbRamp a little (0.789 against 0.765 and 0.781 for the two runs) and costs on Obstacle (0.698
   against 0.707 and 0.713). Across the five types it is a wash.
@@ -204,16 +223,30 @@ All dated 2026-12-06.
 - **The wide crops were 1.15 GB**, not the planned ~750 MB, copied once from klone.
 - **A chunk's `wall_s` in the ledger is cumulative** since its type's run began, not that chunk's own time.
   `cost.csv` takes the largest value per run and type.
-- **Costs are estimates** from ledger tokens at the per-token prices. The leg-level reconcile against the billing
-  export is not done: the export had no rows from 2026-12-05 onward when read on 2026-12-06, and the project's
-  request counts include other runs. Every request carries the `experiment` and `leg` labels, so the reconcile can be
-  done by label once the export catches up.
+- **Costs are estimates, and the billing reconcile is still open** (see "Open: billing reconcile" below).
 - **Neon: 5 requests timed out at 300 s** and were retried; every crop was scored. The price page says that, from
   2026-11-13, a Gemini 4 completion longer than 32K tokens is charged even if the request fails on a timeout. The 5
   timed-out requests are not in the ledger, and whether any was charged is not known.
 - **Durable copies are on klone's `/gscratch/makelab`, which is not backed up.**
 - **The zero-shot reference is an ensemble of two runs** (takeaway 3). This was not foreseen in the plan. The reading
   above follows the pre-registered rule and adds the single-run intervals beside it; no rule was changed.
+
+## Open: billing reconcile
+
+The plan's step 6 asked for two checks against billed usage. Neither is done, and this report reads no billing data
+beyond the 2026-12-06 check that found the export empty from 2026-12-05 on.
+
+1. **Per leg.** Once the billing export covers 2026-12-06, sum the billed Vertex cost of requests labelled
+   `experiment=gemini-arms-2026-12`, grouped by the `leg` label (and `gemini-arms-2026-12-pilot` for the pilots).
+   Compare each leg with `est_cost_usd` in `cost.csv` and `cost_pilot.csv`. The labels make this possible even
+   though other runs billed to the same project on that day.
+2. **Calibration.** Compare the billed cost of the 11-12 leg with its ledger estimate ($16.43 in `cost.csv`). Its
+   requests carry no labels, so this needs the day's `gemini-3.8-flash` usage and the assurance that no other Flash
+   run shared it.
+
+Until then $131.70 is an estimate from token counts at the listed rates. It may undercount N: any of the 5 timed-out
+Neon requests that ran past 32K completion tokens would be billed but is not in the ledger. The billed N cost minus
+its ledger estimate bounds that amount.
 
 ## Replication
 
@@ -269,7 +302,18 @@ python analysis/vlm_gemini_arms.py figures --out docs/vlm-gemini-arms-2026-12
 ```
 
 `$D/staging/scores` holds the 11-12 leg (`gemini-3.8-flash`) and the reference legs; `$D/vlm-gemini-usage.jsonl` is
-its ledger. Rerunning `tables` on the same inputs rewrites the CSVs byte for byte (a test checks this on a fixture).
+its ledger. Rerunning `tables` on the same inputs rewrites the CSVs byte for byte. `figures` rewrites the PNGs byte for
+byte and writes the SVGs with LF line ends on every OS (`.gitattributes` also pins `*.svg eol=lf`). The tests run
+`tables` on a synthetic tree with every arm and compare the result with a committed fixture
+(`tests/fixtures/vlm_gemini_arms/`).
+
+## Changes after review 1 (2026-12-06)
+
+Review 1 of the PR re-derived every number above. In response, the wording of the R result and the primary table were
+changed to lead with the single-run differences; the billing reconcile was restated as open; two reference cells
+were corrected (production 0.920 → 0.919 on all crops, 0.888 → 0.887 on C's); the two bounds near 0 are printed to
+four decimals in this document and in `primary.png`/`.svg`; and the 37-of-40 deployments of wave 1 are explained. No
+CSV, rule or computed value changed.
 
 ## Where each number lives
 
