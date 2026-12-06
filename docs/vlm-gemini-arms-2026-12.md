@@ -102,3 +102,187 @@ Prices (`vlm_gemini.PRICES_USD_PER_MTOK`, read from the Vertex price page on 202
   the hashes pin them exactly (`vlm_gemini.py sample` regenerates the lists from `split.csv`, the cities list and the
   seed).
 - **2026-12-06. Few-shot with the wide crop is refused** (`--context-root` with `--fewshot`): not a designed arm.
+
+## Results (run 2026-12-06)
+
+The pre-registration (commit `9229f4f`) was pushed at 08:40:43 PST. The first pilot request started at 08:41:57 and the
+first scored request of a leg at 08:43:54. Every leg finished with no unscored or failed crop, and none reached its
+cost cap or the stop time.
+
+### Key takeaways
+
+1. **No prompt change to Gemini 3.8 Flash raised macro-AUC.** Rewritten definitions (R, −0.026) and the two-scale
+   context (C, −0.061) lowered it, and both stay below each single zero-shot run with intervals that exclude 0. Four
+   exemplars (F) did not move it: F minus the Z run is +0.002 [−0.011, +0.009].
+2. **`gemini-4-neon`, zero-shot, is the one arm that moves up**: +0.069 [+0.052, +0.089] on the 2,690 wave-1 crops,
+   and +0.081 and +0.086 against each single zero-shot run. That closes about two thirds of the gap to round 3 on
+   those crops (macro-AUC 0.890 against 0.922). It equals round 3 on CurbRamp (0.971 both) and is still 0.07 below
+   it on NoCurbRamp. It costs $8.54 per 1,000 labels against $2.27 for Flash zero-shot.
+3. **The two zero-shot runs differ.** Z, a second run of the 11-12 settings, is 0.007 [0.000, 0.011] below the 11-12
+   run. Their per-crop mean scores higher than either run alone (0.832 against 0.813 and 0.821 on all 7,572 crops),
+   so "arm minus the mean" is biased against any single-run arm by about 0.01 to 0.02. The same-sign clause guards
+   against this only in part (see F2 below).
+
+![Each arm minus zero-shot, macro-AUC, 95% interval resampling deployments](vlm-gemini-arms-2026-12/primary.png)
+
+### Primary reading
+
+Macro-AUC on the crops both the arm and the Z run finished ([`coverage.csv`](vlm-gemini-arms-2026-12/coverage.csv)).
+Intervals are 2,000 deployment-resampling draws, seed 47 ([`primary.csv`](vlm-gemini-arms-2026-12/primary.csv)).
+
+| Arm | Crops | Deployments | Macro-AUC arm | Zero-shot mean | Arm − mean [95%] | − 11-12 run [95%] | − Z run [95%] | Moves |
+|---|---|---|---|---|---|---|---|---|
+| Z (replicate, Z − 11-12) | 7,572 | 40 | 0.813 | 0.821 (11-12) | −0.007 [−0.011, −0.000] | | | |
+| R rewritten definitions | 7,572 | 40 | 0.806 | 0.832 | −0.026 [−0.033, −0.020] | −0.015 [−0.022, −0.008] | −0.008 [−0.016, −0.002] | yes, down |
+| F 4-shot, seed 1 | 7,572 | 40 | 0.815 | 0.832 | −0.016 [−0.027, −0.009] | −0.005 [−0.014, −0.000] | +0.002 [−0.011, +0.009] | no |
+| F2 4-shot, seed 2 | 2,690 | 37 | 0.799 | 0.821 | −0.022 [−0.037, −0.004] | −0.010 [−0.026, +0.007] | −0.005 [−0.019, +0.012] | yes, down |
+| C two-scale (3 types) | 6,083 | 39 | 0.704 | 0.765 | −0.061 [−0.084, −0.039] | −0.049 [−0.071, −0.027] | −0.040 [−0.065, −0.021] | yes, down |
+| N `gemini-4-neon` | 2,690 | 37 | 0.890 | 0.821 | +0.069 [+0.052, +0.089] | +0.081 [+0.066, +0.102] | +0.086 [+0.068, +0.110] | **yes, up** |
+
+**F2 meets the rule but is not a robust decrease.** Its interval against the mean excludes 0 and both single-run
+differences are negative, so it "moves" as pre-registered. Neither single-run interval excludes 0, though, and F2 −
+F on the same 2,690 crops is −0.008 [−0.024, +0.014]
+([`f_vs_f2.csv`](vlm-gemini-arms-2026-12/f_vs_f2.csv)). Read it as two exemplar draws that agree within noise and do
+not help. R and C fall below each single run with intervals that exclude 0; N rises above each.
+
+The crop-level bootstrap agrees in sign for every arm (`crop_diff_lo`, `crop_diff_hi` in `primary.csv`).
+
+### Per type, beside the references
+
+![Per-type AUC of each arm, the zero-shot mean and round 3, on each arm's crops](vlm-gemini-arms-2026-12/per_type.png)
+
+Per-type AUC, the two zero-shot runs and the reference rows on each arm's crops are in
+[`per_type.csv`](vlm-gemini-arms-2026-12/per_type.csv). Macro-AUC of the references, the mean of their per-type
+AUCs there:
+
+| Crop set | Round 3 | Previous production | Gemma 4 31B 8-shot | Zero-shot mean | Best arm |
+|---|---|---|---|---|---|
+| All 7,572 (Z, R, F) | 0.921 | 0.920 | 0.786 | 0.832 | F 0.815 |
+| Wave 1, 2,690 (F2, N) | 0.922 | 0.919 | 0.780 | 0.821 | N 0.890 |
+| C's 6,083 (three types) | 0.885 | 0.888 | 0.702 | 0.765 | C 0.704 |
+
+- **F** helps NoCurbRamp a little (0.789 against 0.765 and 0.781 for the two runs) and costs on Obstacle (0.698
+  against 0.707 and 0.713). Across the five types it is a wash.
+- **N** gains on every type but Crosswalk, where the zero-shot runs were already at 0.96 to 0.97: CurbRamp 0.971
+  (round 3 0.971), NoCurbRamp 0.864 (0.936), Obstacle 0.826 (0.874), SurfaceProblem 0.822 (0.849).
+- **C** is below the zero-shot mean on all three types whether or not the wide crop was clipped to the whole view
+  ([`twoscale_by_clipping.csv`](vlm-gemini-arms-2026-12/twoscale_by_clipping.csv)). Five of the six crop-level
+  intervals exclude 0 and the sixth (NoCurbRamp, not clipped) reaches 0, so the drop does not come from the clipped
+  crops.
+
+### Operating points (exploratory)
+
+[`operating_points.csv`](vlm-gemini-arms-2026-12/operating_points.csv) has balanced accuracy and the recall of
+incorrect labels at 0.92 and 0.95 precision, for each arm and the zero-shot mean on its crops. Only N changes the
+picture at 0.92 precision. It reaches a recall of 0.921 on CurbRamp (zero-shot 0.186) and 0.236 on Obstacle (0.007).
+On NoCurbRamp and SurfaceProblem no Gemini score reaches 0.92 precision at any useful recall.
+
+### Cost and time
+
+Estimated from the ledger's token counts at the prices above. Flash is billed at its introductory rate; at the list
+rate ($1.50 / $7.50) the Flash rows would double. Times are wall clock on 2026-12-06, PST, first to last ledger row
+of the leg. `scoring_hours` in [`cost.csv`](vlm-gemini-arms-2026-12/cost.csv) sums the per-type runs.
+
+| Leg | Crops scored | Est. cost | $ per 1,000 labels | Ran (PST) | Status |
+|---|---|---|---|---|---|
+| Z `gemini-3.8-flash-z2` | 7,572 | $17.19 | 2.27 | 08:44–10:53 | done, both waves |
+| R `gemini-3.8-flash-rewrite` | 7,572 | $18.55 | 2.45 | 08:44–11:02 | done, both waves |
+| F `gemini-3.8-flash-fewshot4` | 7,572 | $39.58 | 5.23 | 08:44–10:33 | done, both waves |
+| F2 `gemini-3.8-flash-s2-fewshot4` | 2,690 | $13.96 | 5.19 | 08:44–09:22 | done, wave 1 (as planned) |
+| C `gemini-3.8-flash-twoscale` | 6,083 | $18.40 | 3.03 | 08:44–10:32 | done, both waves |
+| N `gemini-4-neon` | 2,690 | $22.98 | 8.54 | 08:44–10:23 | done, wave 1 (as planned); 5 timeouts, retried |
+| Pilots and the Neon smoke test | 250 | $1.04 | | 08:42–08:43 | done ([`cost_pilot.csv`](vlm-gemini-arms-2026-12/cost_pilot.csv)) |
+| **Total** | | **$131.70** | | | |
+
+## Deviations recorded after the run
+
+All dated 2026-12-06.
+
+- **The six legs ran concurrently, not one after another.** They started within 21 seconds of each other at 08:44,
+  Z first. Each had its own cost cap and none was reached, so the planned order (Z, then N, R, F, F2, C) would have
+  changed nothing about which legs ran.
+- **The wide crops were 1.15 GB**, not the planned ~750 MB, copied once from klone.
+- **A chunk's `wall_s` in the ledger is cumulative** since its type's run began, not that chunk's own time.
+  `cost.csv` takes the largest value per run and type.
+- **Costs are estimates** from ledger tokens at the per-token prices. The leg-level reconcile against the billing
+  export is not done: the export had no rows from 2026-12-05 onward when read on 2026-12-06, and the project's
+  request counts include other runs. Every request carries the `experiment` and `leg` labels, so the reconcile can be
+  done by label once the export catches up.
+- **Neon: 5 requests timed out at 300 s** and were retried; every crop was scored. The price page says that, from
+  2026-11-13, a Gemini 4 completion longer than 32K tokens is charged even if the request fails on a timeout. The 5
+  timed-out requests are not in the ledger, and whether any was charged is not known.
+- **Durable copies are on klone's `/gscratch/makelab`, which is not backed up.**
+- **The zero-shot reference is an ensemble of two runs** (takeaway 3). This was not foreseen in the plan. The reading
+  above follows the pre-registered rule and adds the single-run intervals beside it; no rule was changed.
+
+## Replication
+
+Interpreters: scoring used `D:/Git/RampNet/.venv` (Python 3.12.10, `google-genai` 2.14.0); tables, figures and the
+tests used a venv with the CI dependencies (Python 3.12.10, pandas 2.3.1, scikit-learn 1.9.1, matplotlib 3.11.2,
+NumPy 2.5.5). CI runs the tests on Linux with pandas 2.3.1 and 3.1.1.
+
+Inputs: the round-3 held-out crops and `split.csv` files (hashes above), the cities list, and the two crop tars on
+durable storage. The run's outputs (score CSVs and metas, raw replies, pilot outputs, logs, wave-1 lists, the ledger,
+the two launch scripts and the price page as read) are `gemini-arms-2026-12-results.tar`, sha256
+`99b05dcf04328255c9b01b7c6948b8636746c45ae8a252142970701a2a2e64c2`. All three tars, the file lists and `SHA256SUMS`
+are in `/gscratch/makelab/jfroehli/vlm-gemini-arms-2026-12-keep/` on klone.
+
+```bash
+D=/path/to/sidewalk-validator-ai-vlm-gemini     # holds round3/, public_cities_2026-11-12.txt, staging/
+A=$D/arms-2026-12
+export GOOGLE_GENAI_USE_VERTEXAI=true GOOGLE_CLOUD_PROJECT=<project> GOOGLE_CLOUD_LOCATION=global
+COMMON="--data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt --thinking-level low \
+  --stop-after 2026-12-07T05:00-08:00"
+OUT="--out-dir $A/scores --usage-log $A/ledger.jsonl --raw-dir $A/raw --experiment gemini-arms-2026-12"
+
+# Wave-1 sample and the few-shot examples (lists to $A; the committed JSON pins their sha256)
+python analysis/vlm_gemini.py sample --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \
+  --sample-per-type 600 --out $A/wave1_sample --summary docs/vlm-gemini-arms-2026-12/wave1_sample.json
+for s in 20261021 20261207; do
+  python analysis/vlm_gemini.py examples --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \
+    --fewshot 4 --fewshot-seed $s --out $A/lists/examples_seed$s.txt
+done
+
+# One leg, e.g. R: wave 1, then wave 2 (the remainder) by resume. The launcher relaunches on exit 2.
+ARGS="--model gemini-3.8-flash --name gemini-3.8-flash-rewrite \
+  --definitions-file docs/vlm-gemini-arms-2026-12/definitions.json --max-cost-usd 22"
+python analysis/vlm_gemini_launch.py --log $A/logs/R_wave1.log --watch-dir $A/scores/gemini-3.8-flash-rewrite \
+  --stop-after 2026-12-07T05:00-08:00 -- python analysis/vlm_gemini.py score $ARGS $COMMON $OUT --sample-per-type 600
+python analysis/vlm_gemini_launch.py --log $A/logs/R_wave2.log --watch-dir $A/scores/gemini-3.8-flash-rewrite \
+  --stop-after 2026-12-07T05:00-08:00 -- python analysis/vlm_gemini.py score $ARGS $COMMON $OUT
+# Other legs' ARGS:
+#   Z  --model gemini-3.8-flash --name gemini-3.8-flash-z2 --max-cost-usd 22
+#   F  --model gemini-3.8-flash --fewshot 4 --max-cost-usd 65
+#   F2 --model gemini-3.8-flash --name gemini-3.8-flash-s2 --fewshot 4 --fewshot-seed 20261207 --max-cost-usd 22  (wave 1 only)
+#   C  --model gemini-3.8-flash --name gemini-3.8-flash-twoscale --context-root $A/context \
+#        --label-types NoCurbRamp,Obstacle,SurfaceProblem --max-cost-usd 35
+#   N  --model gemini-4-neon --max-cost-usd 60  (wave 1 only)
+# Pilots: the same ARGS with --limit 10, --out-dir $A/pilot/scores, --raw-dir $A/pilot/raw,
+#   --experiment gemini-arms-2026-12-pilot.
+
+# Tables (from score files and ledgers only), then figures (from the committed CSVs only)
+python analysis/vlm_gemini_arms.py tables --arms-dir $A/scores --staging-dir $D/staging/scores \
+  --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt --sample-dir $A/wave1_sample \
+  --context-root $A/context --ledger $A/ledger.jsonl --ledger-1112 $D/vlm-gemini-usage.jsonl \
+  --out docs/vlm-gemini-arms-2026-12
+python analysis/vlm_gemini_arms.py figures --out docs/vlm-gemini-arms-2026-12
+```
+
+`$D/staging/scores` holds the 11-12 leg (`gemini-3.8-flash`) and the reference legs; `$D/vlm-gemini-usage.jsonl` is
+its ledger. Rerunning `tables` on the same inputs rewrites the CSVs byte for byte (a test checks this on a fixture).
+
+## Where each number lives
+
+| Number | File | Columns |
+|---|---|---|
+| Arm − zero-shot, intervals, single-run differences, "moves" | `primary.csv` | `diff*`, `diff_vs_1112*`, `diff_vs_z*`, `moves` |
+| Crop-level intervals | `primary.csv` | `crop_diff_lo`, `crop_diff_hi` |
+| Crop set and wave per arm | `coverage.csv` | `wave`, `n_set`, `n_compared` |
+| Per-type AUC, the two runs, reference rows | `per_type.csv` | `auc_*`, `n_*` |
+| Reference macro-AUCs in the table above | `per_type.csv` | mean of `auc_round3` etc. over an arm's rows |
+| Recall at 0.92 / 0.95 precision, balanced accuracy | `operating_points.csv` | |
+| F against F2 | `f_vs_f2.csv` | |
+| C by clipping | `twoscale_by_clipping.csv` | |
+| Tokens, cost, $ per 1,000 labels, hours | `cost.csv`, `cost_pilot.csv` | |
+| Start and end times, timeouts, ledger total | `ledger.jsonl` in the results tar | `timestamp`, `n_timeouts`, `est_cost_usd` |
+| Figures | `primary.png`/`.svg`, `per_type.png`/`.svg` | drawn from `primary.csv` and `per_type.csv` |

@@ -1,0 +1,7 @@
+arm,what,label_types,n_crops,n_deployments,macro_auc_arm,macro_auc_zero_shot,diff,diff_lo,diff_hi,diff_vs_1112,diff_vs_1112_lo,diff_vs_1112_hi,diff_vs_z,diff_vs_z_lo,diff_vs_z_hi,moves,crop_diff_lo,crop_diff_hi
+Z,zero-shot replicate (Z minus 11-12),"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem",7572,40,0.813394,0.820518,-0.007124,-0.011126,-0.000171,,,,,,,,,
+R,rewritten definitions,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem",7572,40,0.805844,0.831736,-0.025892,-0.032899,-0.020190,-0.014674,-0.021785,-0.007697,-0.007550,-0.016068,-0.002243,True,-0.032857,-0.018940
+F,"4-shot, seed 1","Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem",7572,40,0.815311,0.831736,-0.016425,-0.027336,-0.009367,-0.005207,-0.013645,-0.000377,0.001917,-0.010747,0.009393,False,-0.022965,-0.010049
+F2,"4-shot, seed 2","Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem",2690,37,0.798960,0.821451,-0.022491,-0.037288,-0.003651,-0.010224,-0.025600,0.007014,-0.004818,-0.019334,0.011923,True,-0.033530,-0.011447
+C,two-scale (tight + 4x wide),"NoCurbRamp,Obstacle,SurfaceProblem",6083,39,0.703663,0.764883,-0.061221,-0.083809,-0.039310,-0.049206,-0.071274,-0.026819,-0.039798,-0.064969,-0.020891,True,-0.071971,-0.050613
+N,gemini-4-neon zero-shot,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem",2690,37,0.890158,0.821451,0.068708,0.052488,0.088581,0.080974,0.065524,0.101906,0.086380,0.068112,0.109851,True,0.056528,0.081137
