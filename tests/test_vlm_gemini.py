@@ -909,7 +909,17 @@ def test_harness_ledger_feeds_the_arms_cost_table(tmp_path):
     rows = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
     assert len(rows) == 6 and all(r["run_id"] == rows[0]["run_id"] and r["run_id"] for r in rows)
     walls = [r["wall_s"] for r in rows]
-    assert walls == sorted(walls) and walls[0] > 0
+    # cumulative since the type's run began: six chunks of 4 calls at >= 30 ms each, so the last is several times
+    # the first (a per-chunk or constant wall_s would not be)
+    assert walls == sorted(walls) and walls[0] > 0 and walls[-1] > 3 * walls[0]
     c = va.ledger_costs(str(tmp_path / "usage.jsonl"), "exp-1").set_index("leg").loc["gemini-3.8-flash"]
     assert c.n_calls == 24 and c.est_cost_usd == pytest.approx(sum(r["est_cost_usd"] for r in rows))
     assert c.scoring_hours == pytest.approx(max(walls) / 3600)
+
+
+def test_preregistered_exemplar_seed_and_context_sentence_are_pinned():
+    """The pre-registration (``docs/vlm-gemini-arms-2026-12.md``) fixes leg F's seed and leg C's sentence."""
+    import hashlib
+    assert vb.FEWSHOT_SEED == 20261021
+    assert (hashlib.sha256(vg.CONTEXT_SENTENCE.encode("utf-8")).hexdigest()
+            == "9fc79cf23bbe022ef5fe7cbbfc05ab89145652d8d5ec86ffc9228cd7a3e76190")

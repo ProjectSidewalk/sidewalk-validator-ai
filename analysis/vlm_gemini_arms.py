@@ -57,6 +57,7 @@ ARM_LABELS = {"Z": "zero-shot replicate (Z minus 11-12)", "R": "rewritten defini
 REFERENCES = {"round3": "round3", "production": "production", "gemma4-31b-fewshot8": "gemma4-31b-fewshot8"}
 N_BOOT, SEED = 2000, 47
 FLOAT_FORMAT = "%.6f"
+FIGURE_TITLE = "Does a tuned prompt move Gemini 3.8 Flash's macro-AUC? Each arm minus the two-run zero-shot mean"
 
 
 # ---- pure pieces --------------------------------------------------------------------------------------------------
@@ -139,12 +140,20 @@ def moves(diff_lo, diff_hi, d_1112, d_z):
 
 
 def fmt_diff(v):
-    """A signed difference at three decimals, or four when three would print a nonzero value as 0.
+    """A signed difference at three decimals; below 0.0005, at the fewest decimals (four or more) that show a nonzero
+    digit, so a nonzero value never prints as 0. Zero, of either sign, prints as ``+0.000``.
 
-    >>> fmt_diff(-0.0071), fmt_diff(-0.000171), fmt_diff(0.0)
-    ('-0.007', '-0.0002', '+0.000')
+    >>> fmt_diff(-0.0071), fmt_diff(-0.000171), fmt_diff(-0.00004), fmt_diff(0.0), fmt_diff(-0.0)
+    ('-0.007', '-0.0002', '-0.00004', '+0.000', '+0.000')
     """
-    return f"{v:+.4f}" if v and abs(v) < 0.0005 else f"{v:+.3f}"
+    if not v:
+        return "+0.000"
+    if abs(v) >= 0.0005:
+        return f"{v:+.3f}"
+    d = 4
+    while round(abs(v), d) == 0:
+        d += 1
+    return f"{v:+.{d}f}"
 
 
 def save_figure(fig, stem, meta):
@@ -399,10 +408,11 @@ def run_figures(a):
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=8.5, color=ink)
     ax.axvline(0, color=muted, lw=1, ls="--")
     ax.set_yticks(ypos, [f"{r.arm}: {r.what}" for r in p.itertuples()])
-    ax.set_xlabel("macro-AUC difference from zero-shot (95% interval, deployments resampled);\n"
+    # The comparison is the pre-registered rule's: against the two-run zero-shot mean, which scores above either run
+    # alone (the doc's takeaway 3), so the labels say so; the single-run differences are in the doc's table.
+    ax.set_xlabel("macro-AUC difference from the two-run zero-shot mean (95% interval, deployments resampled);\n"
                   "filled = moves under the pre-registered rule; Z is the replicate (Z minus 11-12)", color=ink)
-    fig.suptitle("Does a tuned prompt move Gemini 3.8 Flash's macro-AUC? Each arm minus zero-shot", x=0.01,
-                 ha="left", fontsize=11, color=ink)
+    fig.suptitle(FIGURE_TITLE, x=0.01, ha="left", fontsize=11, color=ink)
     xmin, xmax = min(p.diff_lo.min(), 0), max(p.diff_hi.max(), 0)
     span = xmax - xmin
     ax.set_xlim(xmin - 0.05 * span - 0.005, xmax + 0.9 * span + 0.02)

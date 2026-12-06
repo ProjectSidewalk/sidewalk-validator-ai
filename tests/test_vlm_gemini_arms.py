@@ -24,14 +24,23 @@ def test_doctests():
     assert res.failed == 0 and res.attempted > 0
 
 
-def test_bootstrap_settings_are_the_preregistered_ones():
+def test_bootstrap_settings_are_the_preregistered_ones(monkeypatch):
     assert (va.N_BOOT, va.SEED) == (2000, 47)
+    seen = {}
+    monkeypatch.setattr(va, "run_tables", lambda a: seen.update(n_boot=a.n_boot, seed=a.seed))
+    va.main(["tables"] + [x for k in ("arms-dir", "staging-dir", "data-root", "cities-file", "sample-dir", "ledger",
+                                      "ledger-1112", "out") for x in (f"--{k}", "x")])
+    assert seen == {"n_boot": 2000, "seed": 47}                           # the CLI defaults the doc's command uses
 
 
 def test_moves_needs_the_interval_and_both_single_run_signs():
     assert va.moves(0.01, 0.05, 0.02, 0.03) and va.moves(-0.05, -0.01, -0.02, -0.03)
     assert not va.moves(0.01, 0.05, 0.02, -0.01) and not va.moves(-0.01, 0.05, 0.02, 0.03)
     assert not va.moves(0.0, 0.05, 0.02, 0.03) and not va.moves(-0.05, 0.0, -0.02, -0.03)   # touching 0 is not out
+    # each single-run clause, on each side: one disagreeing run is enough to stop a move (F's published row is
+    # an interval below 0 with d_1112 < 0 < d_z, so "no")
+    assert not va.moves(0.01, 0.05, -0.02, 0.03) and not va.moves(0.01, 0.05, 0.02, -0.03)
+    assert not va.moves(-0.05, -0.01, -0.02, 0.03) and not va.moves(-0.05, -0.01, 0.02, -0.03)
 
 
 def test_crop_set_is_wave_2_only_when_arm_and_z_cover_every_listed_crop():
@@ -57,6 +66,9 @@ def _boot_frame():
     return pd.DataFrame(rows)
 
 
+PINNED_INTERVAL = (-0.1727109375, 0.04)   # read off this code on 2026-12-06
+
+
 def test_deployment_bootstrap_interval_is_pinned():
     """Whole deployments, all of them per draw, one draw for all types, the 2.5/97.5 percentiles: one seeded interval
     pinned (seed 47, 300 draws)."""
@@ -66,23 +78,54 @@ def test_deployment_bootstrap_interval_is_pinned():
     assert (lo, hi) == pytest.approx(PINNED_INTERVAL, abs=1e-9)
 
 
-PINNED_INTERVAL = (-0.1727109375, 0.04)   # read off this code on 2026-12-06
+def test_deployment_bootstrap_ignores_row_order_and_redraws_one_class_draws():
+    """Deployments are drawn from the sorted list, so a seeded result does not depend on row order; a draw in which
+    a type has only one class (either one) is redrawn, never scored."""
+    f = _boot_frame()
+    shuffled = f.sample(frac=1, random_state=2).reset_index(drop=True)
+    a = va.deployment_bootstrap(f, ["s"], n_boot=50, seed=47)
+    assert np.array_equal(a, va.deployment_bootstrap(shuffled, ["s"], n_boot=50, seed=47))
+    # one type whose deployments each hold a single class: many draws have only positives or only negatives
+    g = pd.DataFrame({"label_type": "A", "city": [f"d{d}" for d in range(4) for _ in range(4)],
+                      "y": [1] * 8 + [0] * 8, "s": np.linspace(0, 1, 16)})
+    b = va.deployment_bootstrap(g, ["s"], n_boot=100, seed=47)
+    assert np.isfinite(b).all()
+
+
+def _single_run_frame(rng):
+    y = np.array([0, 1] * 20)
+    return pd.DataFrame({"label_type": "A", "city": [f"c{i % 4}" for i in range(40)], "y": y,
+                         "arm": y * 0.3 + rng.random(40) * 0.6, "bad": rng.random(40), "good": y + 0.0})
 
 
 def test_primary_row_reads_both_single_runs_and_the_sign(monkeypatch):
-    """An arm above the 11-12 run but below Z does not move, however its interval against the mean lies; ``diff`` is
-    arm minus zero-shot."""
-    rng = np.random.default_rng(3)
-    y = np.array([0, 1] * 20)
-    f = pd.DataFrame({"label_type": "A", "city": [f"c{i % 4}" for i in range(40)], "y": y,
-                      "arm": y * 0.3 + rng.random(40) * 0.6, "zs_1112": rng.random(40), "zs_z": y + 0.0})
-    f["zs_mean"] = (f.zs_1112 + f.zs_z) / 2
-    boot = np.column_stack([0.90 + 0.001 * np.arange(10), np.full(10, 0.88), np.full(10, 0.5), np.full(10, 1.0)])
-    monkeypatch.setattr(va, "deployment_bootstrap", lambda *a, **k: boot)
-    monkeypatch.setattr(va, "crop_bootstrap", lambda *a, **k: boot[:, :2])
-    r = va.primary_row("R", f, 10, 47)
-    assert r["diff_lo"] > 0 and r["diff_vs_1112"] > 0 > r["diff_vs_z"] and not r["moves"]
-    assert r["diff"] == pytest.approx(r["macro_auc_arm"] - r["macro_auc_zero_shot"])
+    """An arm between the two zero-shot runs (above one, below the other) does not move, whichever run is which and
+    however its interval against the mean lies; ``diff`` is arm minus zero-shot."""
+    for zs_1112, zs_z in (("bad", "good"), ("good", "bad")):
+        f = _single_run_frame(np.random.default_rng(3))
+        f["zs_1112"], f["zs_z"] = f[zs_1112], f[zs_z]
+        f["zs_mean"] = (f.zs_1112 + f.zs_z) / 2
+        boot = np.column_stack([0.90 + 0.001 * np.arange(10), np.full(10, 0.88), f.zs_1112.mean() + np.zeros(10),
+                                f.zs_z.mean() + np.zeros(10)])
+        monkeypatch.setattr(va, "deployment_bootstrap", lambda *a, **k: boot)
+        monkeypatch.setattr(va, "crop_bootstrap", lambda *a, **k: boot[:, :2])
+        r = va.primary_row("R", f, 10, 47)
+        assert r["diff_lo"] > 0 and (r["diff_vs_1112"] > 0) != (r["diff_vs_z"] > 0) and not r["moves"], zs_1112
+        assert r["diff"] == pytest.approx(r["macro_auc_arm"] - r["macro_auc_zero_shot"])
+
+
+def test_ledger_costs_sums_runs_and_types_and_counts_timeouts(tmp_path):
+    """Elapsed time is the largest cumulative ``wall_s`` per (run, type), summed; timeouts are summed."""
+    rows = [("r1", "A", 0, 10.0, 1), ("r1", "A", 1, 20.0, 0), ("r1", "B", 0, 5.0, 2), ("r1", "B", 1, 15.0, 0),
+            ("r2", "A", 0, 7.0, 2)]
+    p = tmp_path / "ledger.jsonl"
+    p.write_text("".join(json.dumps({"leg": "L", "label_type": t, "run_id": r, "chunk": c, "experiment": "x",
+                                     "n_calls": 10, "n_scored": 10, "n_unscored": 0, "n_failed": 0, "n_timeouts": k,
+                                     "input_tokens": 1, "output_tokens": 1, "thinking_tokens": 1,
+                                     "est_cost_usd": 0.1, "wall_s": w}) + "\n" for r, t, c, w, k in rows))
+    c = va.ledger_costs(str(p), "x").set_index("leg").loc["L"]
+    assert c.n_calls == 50 and c.n_timeouts == 5
+    assert c.scoring_hours == pytest.approx((20 + 15 + 7) / 3600)
 
 
 def _tree(tmp_path):
@@ -238,3 +281,26 @@ def test_tables_are_byte_stable_read_the_rule_and_match_the_fixture(tmp_path):
     for n in ("primary.svg", "per_type.svg"):
         assert b"\r" not in (out1 / n).read_bytes(), n                  # LF on every OS
     assert (out1 / "primary.png").exists() and (out1 / "per_type.png").exists()
+
+
+def test_figure_content(tmp_path):
+    """The primary figure from a committed fixture with one bound near 0: matplotlib writes each text as an SVG
+    comment, so the title, the axis label and every annotation can be read back; the PNG is 200 dpi; the SVG has no
+    date or creator and no CR."""
+    from PIL import Image
+    for n in TABLES:
+        p = pd.read_csv(os.path.join(FIXTURE, f"{n}.csv"))
+        if n == "primary":
+            p.loc[p.arm == "Z", "diff_hi"] = -0.000171                    # the real Z row's upper bound
+        va.write_csv(p, str(tmp_path / f"{n}.csv"))
+    va.main(["figures", "--out", str(tmp_path)])
+    raw = (tmp_path / "primary.svg").read_bytes()
+    svg = raw.decode("utf-8")
+    assert b"\r" not in raw and "<dc:date>" not in svg and "<dc:creator>" not in svg
+    assert f"<!-- {va.FIGURE_TITLE} -->" in svg
+    assert "difference from the two-run zero-shot mean" in svg
+    p = pd.read_csv(tmp_path / "primary.csv")
+    for r in p.itertuples():
+        assert f"<!-- {va.fmt_diff(r.diff)}  [{va.fmt_diff(r.diff_lo)}, {va.fmt_diff(r.diff_hi)}]" in svg, r.arm
+    assert ", -0.0002]" in svg                                            # four decimals near 0, not -0.000
+    assert Image.open(tmp_path / "primary.png").size == (2000, round(200 * (0.55 * len(p) + 1.8)))
