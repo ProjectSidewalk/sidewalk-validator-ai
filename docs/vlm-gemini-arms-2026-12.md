@@ -115,7 +115,8 @@ cost cap or the stop time.
    - rewritten definitions (R) are 0.008 to 0.015 lower (R − Z −0.008 [−0.016, −0.002], R − 11-12 −0.015
      [−0.022, −0.008]). That is one to two replicate gaps (takeaway 3), so read R as no better, not as a 0.026 loss;
    - the two-scale context (C) is 0.040 to 0.049 lower, several replicate gaps;
-   - four exemplars (F) are unchanged: F − Z +0.002 [−0.011, +0.009].
+   - four exemplars (F) are unchanged: F − Z +0.002 [−0.011, +0.009] and F − 11-12 −0.005 [−0.014, −0.0004]. The
+     second interval excludes 0 by 0.0004, but −0.005 is inside the replicate gap of 0.007.
 2. **`gemini-4-neon`, zero-shot, is the one arm that moves up**: +0.069 [+0.052, +0.089] on the 2,690 wave-1 crops,
    and +0.081 and +0.086 against each single zero-shot run. That closes about two thirds of the gap to round 3 on
    those crops (macro-AUC 0.890 against 0.922). It equals round 3 on CurbRamp (0.971 both) and is still 0.07 below
@@ -127,7 +128,11 @@ cost cap or the stop time.
    The same-sign clause guards against this only in part (see F2 below). For these reasons the table below leads
    with the single-run differences.
 
-![Each arm minus zero-shot, macro-AUC, 95% interval resampling deployments](vlm-gemini-arms-2026-12/primary.png)
+![Each arm minus the two-run zero-shot mean, macro-AUC, 95% interval resampling deployments](vlm-gemini-arms-2026-12/primary.png)
+
+*The figure shows each arm against the two-run zero-shot mean: the pre-registered rule's comparison, which carries
+the ensemble bias of takeaway 3 (R's −0.026 is the clearest case). The Z row is Z − 11-12. The differences against
+each single run are in the table below.*
 
 ### Primary reading
 
@@ -312,8 +317,15 @@ byte and writes the SVGs with LF line ends on every OS (`.gitattributes` also pi
 Review 1 of the PR re-derived every number above. In response, the wording of the R result and the primary table were
 changed to lead with the single-run differences; the billing reconcile was restated as open; two reference cells
 were corrected (production 0.920 → 0.919 on all crops, 0.888 → 0.887 on C's); the two bounds near 0 are printed to
-four decimals in this document and in `primary.png`/`.svg`; and the 37-of-40 deployments of wave 1 are explained. No
+four decimals in this document, and the Z row's also in `primary.png`/`.svg` (the figure's other rows are against
+the two-run mean, so F − 11-12 is not in it); and the 37-of-40 deployments of wave 1 are explained. No
 CSV, rule or computed value changed.
+
+## Changes after review 2 (2026-12-06)
+
+The figure's title and axis label now say the differences are against the two-run zero-shot mean, and a caption
+under it says so too; only those labels changed in `primary.png`/`.svg`. Takeaway 1 gives both single-run
+differences for F. No CSV, rule or computed value changed.
 
 ## Where each number lives
 
