@@ -138,6 +138,26 @@ def moves(diff_lo, diff_hi, d_1112, d_z):
     return False
 
 
+def fmt_diff(v):
+    """A signed difference at three decimals, or four when three would print a nonzero value as 0.
+
+    >>> fmt_diff(-0.0071), fmt_diff(-0.000171), fmt_diff(0.0)
+    ('-0.007', '-0.0002', '+0.000')
+    """
+    return f"{v:+.4f}" if v and abs(v) < 0.0005 else f"{v:+.3f}"
+
+
+def save_figure(fig, stem, meta):
+    """``<stem>.png`` and ``<stem>.svg`` without version or date; the SVG with LF line ends on every OS (matplotlib
+    writes a named SVG file in text mode, so CRLF on Windows)."""
+    import io
+    fig.savefig(stem + ".png", dpi=200, metadata=meta["png"])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="svg", dpi=200, metadata=meta["svg"])
+    with open(stem + ".svg", "wb") as f:
+        f.write(buf.getvalue().replace(b"\r\n", b"\n"))
+
+
 def write_csv(df, path):
     """LF line ends and six-decimal floats on every OS (a byte-stable committed file)."""
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -374,7 +394,8 @@ def run_figures(a):
         ax.plot([r.diff_lo, r.diff_hi], [yv, yv], color=col, lw=2, solid_capstyle="round")
         ax.plot(r.diff, yv, "o", ms=8, color=col, markerfacecolor=col if moved else "white", markeredgewidth=2)
         tag = "  moves" if moved else ""
-        ax.annotate(f"{r.diff:+.3f}  [{r.diff_lo:+.3f}, {r.diff_hi:+.3f}]  n={r.n_crops:,}{tag}", (r.diff_hi, yv),
+        ax.annotate(f"{fmt_diff(r.diff)}  [{fmt_diff(r.diff_lo)}, {fmt_diff(r.diff_hi)}]  n={r.n_crops:,}{tag}",
+                    (r.diff_hi, yv),
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=8.5, color=ink)
     ax.axvline(0, color=muted, lw=1, ls="--")
     ax.set_yticks(ypos, [f"{r.arm}: {r.what}" for r in p.itertuples()])
@@ -386,8 +407,7 @@ def run_figures(a):
     span = xmax - xmin
     ax.set_xlim(xmin - 0.05 * span - 0.005, xmax + 0.9 * span + 0.02)
     fig.tight_layout()
-    for ext in ("png", "svg"):
-        fig.savefig(os.path.join(a.out, f"primary.{ext}"), dpi=200, metadata=meta[ext])
+    save_figure(fig, os.path.join(a.out, "primary"), meta)
     plt.close(fig)
     t = pd.read_csv(os.path.join(a.out, "per_type.csv"))
     types = [x for x in vb.LABEL_TYPES if x in set(t.label_type)]
@@ -413,8 +433,7 @@ def run_figures(a):
     fig.suptitle("Per-type AUC of each arm beside zero-shot and round 3, on the arm's crops", x=0.01, ha="left",
                  fontsize=11, color=ink)
     fig.tight_layout(rect=(0, 0.08, 1, 1))
-    for ext in ("png", "svg"):
-        fig.savefig(os.path.join(a.out, f"per_type.{ext}"), dpi=200, metadata=meta[ext])
+    save_figure(fig, os.path.join(a.out, "per_type"), meta)
     plt.close(fig)
     print("wrote primary.png/.svg, per_type.png/.svg")
 

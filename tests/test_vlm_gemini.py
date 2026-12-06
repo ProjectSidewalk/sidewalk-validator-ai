@@ -789,17 +789,23 @@ def test_fewshot_examples_are_resolved_and_checked_for_every_heldout_row_first(t
 def test_fewshot_seed_draws_another_order_and_is_bound(tmp_path):
     root, _ = _data_root(tmp_path)
     stub = _Stub()
-    vg.main(_args(root, tmp_path, limit=2, fewshot=2, name="f2", **{"fewshot-seed": 7, "label-types": "CurbRamp"}),
+    vg.main(_args(root, tmp_path, limit=2, fewshot=2, name="f2", **{"fewshot-seed": 1, "label-types": "CurbRamp"}),
             post=stub)
     meta = json.load(open(tmp_path / "scores" / "f2-fewshot2" / "CurbRamp.meta.json"))
     train = vg.with_city(vb.load_split_rows(str(root), "CurbRamp", ("train",)))
-    pools = {c: p[p.city == LISTED].reset_index(drop=True) for c, p in vb.fewshot_pools(train, seed=7).items()}
-    assert meta["fewshot_seed"] == 7 and meta["binding"]["fewshot_seed"] == 7
-    assert meta["fewshot_examples"] == vb.fewshot_examples(pools, None, 2).label_uid.tolist()
+
+    def examples(seed):
+        pools = {c: p[p.city == LISTED].reset_index(drop=True) for c, p in vb.fewshot_pools(train, seed=seed).items()}
+        return vb.fewshot_examples(pools, None, 2).label_uid.tolist()
+    # seed 1 and the default seed give disjoint examples on this fixture (seed 7 did not), so a run that ignored the
+    # seed would be caught here
+    assert set(examples(1)).isdisjoint(examples(vb.FEWSHOT_SEED))
+    assert meta["fewshot_seed"] == 1 and meta["binding"]["fewshot_seed"] == 1
+    assert meta["fewshot_examples"] == examples(1)
     with pytest.raises(SystemExit, match="fewshot_seed"):
         vg.main(_args(root, tmp_path, limit=4, fewshot=2, name="f2", **{"label-types": "CurbRamp"}), post=stub)
     with pytest.raises(SystemExit, match="--fewshot-seed needs"):
-        vg.main(_args(root, tmp_path, limit=4, **{"fewshot-seed": 7}), post=stub)
+        vg.main(_args(root, tmp_path, limit=4, **{"fewshot-seed": 1}), post=stub)
 
 
 def test_examples_subcommand_lists_every_file_a_fewshot_leg_sends(tmp_path):
@@ -856,3 +862,54 @@ def test_context_root_sends_the_wide_crop_second_and_is_bound(tmp_path):
         vg.main(_args(root, tmp_path, limit=2, name="c2", **{"context-root": root, "label-types": "CurbRamp"}),
                 post=stub)
     assert len(stub.requests) == n
+
+
+# ---- review 1 of #139: pins for the pre-registered settings and the run control ------------------------------------
+
+def test_wave_sample_is_pinned_on_a_synthetic_frame():
+    """Seed 20261206, rows sorted by ``label_uid`` before the permutation (so the input order does not matter),
+    largest-remainder allocation: the exact sample of a frame CI holds."""
+    df = pd.DataFrame({"label_uid": [f"d{i % 3}:{i:02d}" for i in range(30)],
+                       "label_class": ["incorrect" if i % 3 == 0 else "correct" for i in range(30)]})
+    shuffled = df.sample(frac=1, random_state=5).reset_index(drop=True)
+    want = ["d0:06", "d0:18", "d1:28", "d2:02", "d2:11", "d2:14", "d2:20"]
+    assert vg.SAMPLE_SEED == 20261206
+    assert vg.wave_sample(shuffled, 7).label_uid.tolist() == vg.wave_sample(df, 7).label_uid.tolist() == want
+
+
+def test_committed_definitions_hash_is_the_preregistered_one():
+    path = os.path.join(vg.REPO_DIR, "docs", "vlm-gemini-arms-2026-12", "definitions.json")
+    _, digest = vg.load_definitions(path, vb.LABEL_TYPES)
+    assert digest == "26b3bf9b2010abbb1a2b33e4e5ee5d370dca5bf4b9050a08a8e6b3fb5f277e3d"
+
+
+def test_ledger_spend_counts_only_this_experiment_and_leg(tmp_path):
+    p = tmp_path / "ledger.jsonl"
+    rows = [{"experiment": "x", "leg": "a", "est_cost_usd": 1.0}, {"experiment": "x", "leg": "b", "est_cost_usd": 10.0},
+            {"experiment": "y", "leg": "a", "est_cost_usd": 100.0}, {"leg": "a", "est_cost_usd": 1000.0},
+            {"experiment": vg.DEFAULT_EXPERIMENT, "leg": "a", "est_cost_usd": 2.0}]
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert vg.ledger_spent_usd(str(p), "x", "a") == (1.0, 1.0)
+    assert vg.ledger_spent_usd(str(p), vg.DEFAULT_EXPERIMENT, "a") == (1002.0, 2.0)   # no key = the default
+
+
+def test_cost_cap_allows_a_next_chunk_that_lands_exactly_on_it():
+    led = vg.Ledger(None, "gemini-3.8-flash", "leg", "x", "r", prior=(1.0, 0.5))
+    assert not led.would_pass(1.5) and led.would_pass(1.49) and not led.would_pass(None)
+
+
+def test_harness_ledger_feeds_the_arms_cost_table(tmp_path):
+    """Rows the harness writes (cumulative ``wall_s`` per chunk, a ``run_id``) give ``vlm_gemini_arms.ledger_costs``
+    the run's calls, cost and elapsed time: the largest ``wall_s``, not the sum."""
+    import time
+    from analysis import vlm_gemini_arms as va
+    root, _ = _data_root(tmp_path)
+    vg.main(_args(root, tmp_path, concurrency=1, chunk=4, experiment="exp-1", **{"label-types": "CurbRamp"}),
+            post=_Stub(fail=lambda req: time.sleep(0.03)))
+    rows = [json.loads(x) for x in open(tmp_path / "usage.jsonl")]
+    assert len(rows) == 6 and all(r["run_id"] == rows[0]["run_id"] and r["run_id"] for r in rows)
+    walls = [r["wall_s"] for r in rows]
+    assert walls == sorted(walls) and walls[0] > 0
+    c = va.ledger_costs(str(tmp_path / "usage.jsonl"), "exp-1").set_index("leg").loc["gemini-3.8-flash"]
+    assert c.n_calls == 24 and c.est_cost_usd == pytest.approx(sum(r["est_cost_usd"] for r in rows))
+    assert c.scoring_hours == pytest.approx(max(walls) / 3600)

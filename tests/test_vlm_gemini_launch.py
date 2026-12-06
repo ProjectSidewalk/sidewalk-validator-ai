@@ -57,3 +57,10 @@ def test_no_relaunch_after_the_stop_time(tmp_path):
 def test_a_stalled_leg_is_killed_and_relaunched(tmp_path):
     code, n, log = _run(tmp_path, ["hang", "0"], stall_s=1.5)
     assert (code, n) == (0, 2) and "killed: stalled" in log
+
+
+def test_exit_codes_agree_with_the_scorer():
+    """The launcher keeps its own constants (it never imports the scorer); they must be the scorer's codes."""
+    from analysis import vlm_gemini as vg
+    assert vl.RELAUNCH_CODE == vg.EXIT_UNSCORED_LEFT and vl.STOP_TIME_CODE == vg.EXIT_STOP_TIME
+    assert set(vl.DONE_CODES) == {0, vg.EXIT_COST_CAP, vg.EXIT_STOP_TIME}
