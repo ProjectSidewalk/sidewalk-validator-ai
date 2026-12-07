@@ -9,8 +9,10 @@ The reading is the pre-registered one (the doc's "Reading the result"):
 * **B.** NF (four exemplars) and NR (rewritten definitions) minus N on the arm's crops, read with the replicate N2 by
   ``outcome``: an arm moves only if the interval excludes 0, both point differences on the N2 crops (against N and
   against N2) have the interval's sign, and its difference exceeds ``|N2 - N|`` on the N2 crops.
-* A leg that did not score every crop of its pre-registered set gets per-type rows for the types it finished, no
-  macro row and no verdict ("not read").
+* A leg that did not score every crop of its pre-registered set (a crop with only an unscored row counts as not
+  scored) gets per-type rows for the types it finished, no macro row and no verdict ("not read").
+* ``sensitivity`` (exploratory, added after review 1): NF minus N's interval at other bootstrap seeds and at 40,000
+  draws, because the registered interval's lower bound (-0.0003) is within the bootstrap's Monte Carlo error.
 
 Every interval: #139's ``deployment_bootstrap``, 2,000 draws, seed 47, one draw for all types. No reading uses the
 mean of two runs. CSVs are written byte-stable (LF, six decimals) by #139's ``write_csv``; ``figures`` redraws the
@@ -23,7 +25,9 @@ Usage::
         --cities-file $D/public_cities_2026-11-12.txt
     python analysis/vlm_gemini_neon.py tables --scores-dir $B/scores --arms-dir $D/arms-2026-12/scores \\
         --staging-dir $D/staging/scores --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \\
-        --ledger $B/ledger.jsonl --nf-n 300 --out docs/vlm-gemini-neon-2026-12
+        --ledger $B/ledger.jsonl --nf-n 400 --out docs/vlm-gemini-neon-2026-12
+    python analysis/vlm_gemini_neon.py sensitivity <the same inputs as tables> --nf-n 400 \
+        --out docs/vlm-gemini-neon-2026-12
     python analysis/vlm_gemini_neon.py figures --out docs/vlm-gemini-neon-2026-12
 
 Example (the outcome rule)::
@@ -94,7 +98,11 @@ def a_verdict(lo, hi):
 
 
 def complete_types(expected, written):
-    """The types (sorted) of ``expected`` (``label_uid, label_type``) whose every crop is in ``written``."""
+    """The types (sorted) of ``expected`` (``label_uid, label_type``) whose every crop is in ``written``.
+
+    >>> complete_types(pd.DataFrame({"label_uid": list("abc"), "label_type": ["A", "A", "B"]}), {"a", "b"})
+    ['A']
+    """
     return sorted(t for t, g in expected.groupby("label_type") if set(g.label_uid) <= written)
 
 
@@ -141,9 +149,10 @@ def run_tables(a):
     listed = va.load_listed(a.data_root, cities)
     expected = {"N": listed, "NR": sample(listed, a.nr_n), "NF": sample(listed, a.nf_n), "N2": sample(listed, a.n2_n)}
     wave1 = set(expected["NR"].label_uid)
-    s, written = {}, {}
+    s, written, scored = {}, {}, {}
     for k, leg in LEGS.items():
         s[k], written[k] = va.leg_rows(os.path.join(a.scores_dir, leg))
+        scored[k] = set(s[k].dropna().index)       # a crop with only an unscored row is not complete
     s1112, _ = va.leg_rows(os.path.join(a.staging_dir, FLASH_1112))
     sz, _ = va.leg_rows(os.path.join(a.arms_dir, FLASH_Z))
     d3, _ = vs.load_leg(os.path.join(a.staging_dir, "round3"))
@@ -154,7 +163,7 @@ def run_tables(a):
     cov, done = [], {}
     for k, leg in LEGS.items():
         e = expected[k]
-        ct = complete_types(e, written[k])
+        ct = complete_types(e, scored[k])
         done[k] = len(ct) == e.label_type.nunique()
         cov.append({"leg": leg, "key": k, "n_expected": int(len(e)),
                     "n_written": int(len(set(e.label_uid) & written[k])), "complete": done[k],
@@ -162,16 +171,16 @@ def run_tables(a):
     out = {"coverage": pd.DataFrame(cov)}
 
     # A: N against round 3 (and each Flash zero-shot run), on all listed crops and on wave 2 alone
-    a_cols = ["crops", "n_crops", "n_deployments", "macro_auc_n", "macro_auc_round3", "diff", "diff_lo", "diff_hi",
+    a_cols = ["crops", "label_types", "n_crops", "n_deployments", "macro_auc_n", "macro_auc_round3", "diff", "diff_lo", "diff_hi",
               "verdict", "macro_auc_1112", "diff_vs_1112", "diff_vs_1112_lo", "diff_vs_1112_hi", "macro_auc_z",
               "diff_vs_z", "diff_vs_z_lo", "diff_vs_z_hi"]
     rows_a, per_type, ops = [], [], []
     sets_a = {"all": set(listed.label_uid), "wave2": set(listed.label_uid) - wave1}
     for name, uids in sets_a.items():
-        ct = complete_types(listed[listed.label_uid.isin(uids)], written["N"])
+        ct = complete_types(listed[listed.label_uid.isin(uids)], scored["N"])
         f = va.compare(listed[listed.label_type.isin(ct)], uids,
                        {"n": s["N"], "round3": r3, "f1112": s1112, "fz": sz})
-        _need(f, set(listed.label_uid[listed.label_type.isin(ct)]) & uids, f"A ({name}): a Flash run or round 3")
+        _need(f, set(listed.label_uid[listed.label_type.isin(ct)]) & uids, f"A ({name}): a Flash zero-shot run")
         key = "N" if name == "all" else "N-wave2"
         for t, g in f.groupby("label_type", sort=True):
             per_type.append({"leg": key, "label_type": t, "n": int(len(g)), "n_incorrect": int(g.y.sum()),
@@ -186,7 +195,7 @@ def run_tables(a):
         lo, hi = va.interval(boot[:, 0] - boot[:, 1])
         lo1, hi1 = va.interval(boot[:, 0] - boot[:, 2])
         loz, hiz = va.interval(boot[:, 0] - boot[:, 3])
-        rows_a.append({"crops": name, "n_crops": int(len(f)), "n_deployments": int(f.city.nunique()),
+        rows_a.append({"crops": name, "label_types": ",".join(sorted(f.label_type.unique())), "n_crops": int(len(f)), "n_deployments": int(f.city.nunique()),
                        "macro_auc_n": m["n"], "macro_auc_round3": m["round3"], "diff": m["n"] - m["round3"],
                        "diff_lo": lo, "diff_hi": hi, "verdict": a_verdict(lo, hi), "macro_auc_1112": m["f1112"],
                        "diff_vs_1112": m["n"] - m["f1112"], "diff_vs_1112_lo": lo1, "diff_vs_1112_hi": hi1,
@@ -199,7 +208,7 @@ def run_tables(a):
     rep = {"n_crops": int(len(n2u)), "complete": done["N2"], "macro_auc_n2": None, "macro_auc_n": None,
            "diff": None, "diff_lo": None, "diff_hi": None}
     g2 = None
-    if done["N2"]:
+    if done["N2"] and n2u <= scored["N"]:          # the replicate also needs N on every N2 crop
         g2 = va.compare(listed, n2u, {"n2": s["N2"], "n": s["N"]})
         _need(g2, n2u, "N on the N2 crops")
         m2, mn, d, lo, hi = paired(g2, "n2", "n", a.n_boot, a.seed)
@@ -219,14 +228,14 @@ def run_tables(a):
         e = expected[k]
         uids = set(e.label_uid)
         row = {"arm": k, "what": LEG_LABELS[k], "n_crops": int(len(e)), "complete": done[k]}
-        for t in complete_types(e, written[k]):
+        for t in complete_types(e, scored[k] & scored["N"]):
             g = va.compare(listed[listed.label_type == t], uids, {"arm": s[k], "n": s["N"]})
             per_type.append({"leg": k, "label_type": t, "n": int(len(g)), "n_incorrect": int(g.y.sum()),
                              "auc_leg": va.auc(g.y, g.arm), "auc_n": va.auc(g.y, g.n),
                              "auc_round3": va.auc(g.y, g.label_uid.map(r3)),
                              "auc_1112": va.auc(g.y, g.label_uid.map(s1112)), "auc_z": va.auc(g.y, g.label_uid.map(sz))})
             ops += va.ops_rows(k, g, "arm", "arm") + va.ops_rows(k, g, "n", "n")
-        if not done[k]:
+        if not done[k] or not uids <= scored["N"]:   # the arm, or N on its crops, is incomplete
             row["outcome"] = "not run" if not (uids & written[k]) else "not read"
             rows_b.append(row)
             continue
@@ -271,6 +280,35 @@ def run_tables(a):
     for name, df in out.items():
         va.write_csv(df, os.path.join(a.out, f"{name}.csv"))
         print(f"wrote {name}.csv ({len(df)} rows)")
+
+
+SENSITIVITY_SEEDS = tuple(range(1, 41))
+SENSITIVITY_LONG = (40000, 12345)            # (draws, seed) of the long run
+
+
+def run_sensitivity(a):
+    """Exploratory: NF minus N on NF's crops, the deployment-bootstrap interval at seeds 1 to 40 (2,000 draws each)
+    and once at 40,000 draws, with the share of draws at or below 0. Writes ``nf_seed_sensitivity.csv``."""
+    cities, _ = vg.load_cities_file(a.cities_file)
+    listed = va.load_listed(a.data_root, cities)
+    uids = set(sample(listed, a.nf_n).label_uid)
+    s_nf, _ = va.leg_rows(os.path.join(a.scores_dir, LEGS["NF"]))
+    s_n, _ = va.leg_rows(os.path.join(a.scores_dir, LEGS["N"]))
+    f = va.compare(listed, uids, {"arm": s_nf, "n": s_n})
+    _need(f, uids, "NF or N on NF's crops")
+    runs = [(n_boot, seed) for seed in a.seeds for n_boot in [a.n_boot]] + [tuple(a.long)]
+    rows = []
+    for n_boot, seed in runs:
+        b = va.deployment_bootstrap(f, ["arm", "n"], n_boot, seed)
+        d = b[:, 0] - b[:, 1]
+        lo, hi = va.interval(d)
+        rows.append({"n_boot": n_boot, "seed": seed, "diff_lo": lo, "diff_hi": hi,
+                     "share_at_or_below_0": float(np.mean(d <= 0))})
+    os.makedirs(a.out, exist_ok=True)
+    va.write_csv(pd.DataFrame(rows), os.path.join(a.out, "nf_seed_sensitivity.csv"))
+    short = [r for r in rows if r["n_boot"] == a.n_boot and (r["n_boot"], r["seed"]) != tuple(a.long)]
+    print(f"wrote nf_seed_sensitivity.csv: lower bound above 0 at {sum(r['diff_lo'] > 0 for r in short)} of "
+          f"{len(short)} seeds; {a.long[0]:,} draws: [{rows[-1]['diff_lo']:+.6f}, {rows[-1]['diff_hi']:+.6f}]")
 
 
 def run_nf_size(a):
@@ -378,6 +416,14 @@ def main(argv=None):
     t.add_argument("--n2-n", type=int, default=N2_N)
     t.add_argument("--n-boot", type=int, default=N_BOOT)
     t.add_argument("--seed", type=int, default=SEED)
+    v = sub.add_parser("sensitivity", help="exploratory: NF minus N's interval at other bootstrap seeds and draws")
+    for k in ("scores-dir", "data-root", "cities-file", "out"):
+        v.add_argument(f"--{k}", required=True)
+    v.add_argument("--nf-n", type=int, required=True)
+    v.add_argument("--n-boot", type=int, default=N_BOOT)
+    v.add_argument("--seeds", type=lambda x: [int(y) for y in x.split(",")], default=list(SENSITIVITY_SEEDS))
+    v.add_argument("--long", type=lambda x: [int(y) for y in x.split(",")], default=list(SENSITIVITY_LONG),
+                   help="draws,seed of the long run")
     s = sub.add_parser("nf-size", help="NF's sample size from its pilot (the pre-registered rule)")
     for k in ("ledger", "data-root", "cities-file"):
         s.add_argument(f"--{k}", required=True)
@@ -385,7 +431,7 @@ def main(argv=None):
     f = sub.add_parser("figures", help="draw the figures from the committed CSVs")
     f.add_argument("--out", required=True)
     a = p.parse_args(argv)
-    {"tables": run_tables, "nf-size": run_nf_size, "figures": run_figures}[a.cmd](a)
+    {"tables": run_tables, "nf-size": run_nf_size, "sensitivity": run_sensitivity, "figures": run_figures}[a.cmd](a)
 
 
 if __name__ == "__main__":

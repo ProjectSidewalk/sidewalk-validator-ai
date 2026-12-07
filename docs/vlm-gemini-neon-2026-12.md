@@ -109,23 +109,33 @@ N2 runs on 1,490 crops; the $200 limit is this addendum's own total; clause (3) 
 
 ## Results (run 2026-12-06)
 
-The pre-registration (commit `e7d5803`) was pushed at 21:15:56 PST. The first scored requests (legs A and N2, and the
-NF pilot) started at 21:16:28. NF's size (commit `1eb6ce5`) was pushed at 21:27:14, and NF's first scored request
-started at 21:27:25. Every leg scored every crop of its set. None reached its cost cap or the stop time.
+The pre-registration (commit `e7d5803`, committed 21:15:56 PST) was pushed at 21:16:00 by GitHub's activity log. Legs A
+and N2 and the NF pilot launched at 21:16:28. NF's size (commit `1eb6ce5`, committed 21:27:14) was pushed at
+21:27:17, and NF launched at 21:27:25. Every leg scored every crop of its set. None reached its cost cap or the stop time.
 
 ### Key takeaways
 
 1. **On all 7,572 held-out crops, `gemini-4-neon` zero-shot is below round 3.** Its macro-AUC is 0.894 against 0.921,
-   a difference of −0.026 [−0.049, −0.012]: "below" under the rule. On wave 2 alone (the 4,882 crops #139 did not
-   score) it is 0.876 against 0.904, −0.028 [−0.054, −0.010]. #139's wave-1 reading (0.890 against 0.922) holds on
-   the rest of the set.
+   a difference of −0.026 [−0.049, −0.012]: "below" under the rule (`primary_a.csv`, row `all`). Wave 2 alone (the
+   4,882 crops #139 did not score) has **four types**, since all 290 Crosswalk crops were in wave 1. Its macro-AUC is
+   0.876 against 0.904, −0.028 [−0.054, −0.010] (row `wave2`). On the same four types, wave 1 gives 0.871 against
+   0.908 (`per_type.csv`, rows `NR`, column `auc_n` and `auc_round3`), so Neon does not drop on wave 2. #139's
+   wave-1 reading (0.890 against 0.922, five types) holds on the rest of the set.
 2. **Neon stays well above Gemini 3.8 Flash on every crop**: +0.074 [+0.064, +0.090] against the 11-12 run and
-   +0.081 [+0.071, +0.093] against #139's Z run, on all 7,572 crops.
+   +0.081 [+0.071, +0.093] against #139's Z run, on all 7,572 crops (`primary_a.csv`, `diff_vs_1112`, `diff_vs_z`).
 3. **Neither prompt change moves Neon under the rule.** Four exemplars (NF) are +0.008 [−0.0003, +0.013] against N on
-   1,890 crops; rewritten definitions (NR) are −0.001 [−0.010, +0.004] on 2,690. Both read "no difference". NF
-   meets clauses (2) and (3) and misses clause (1) by 0.0003, so a small gain is not ruled out; it is not shown either.
-4. **Neon's own run-to-run gap is 0.003**: N2 minus N is −0.003 [−0.010, +0.001] on 1,490 crops, half the 0.007 that
-   #139 measured between two Flash runs.
+   1,890 crops; rewritten definitions (NR) are −0.001 [−0.010, +0.004] on 2,690 (`primary_b.csv`, `outcome`). Both
+   read "no difference". NF meets clauses (2) and (3) and misses clause (1) by 0.0003.
+   - *Exploratory sensitivity, added after review (not the registered reading):* NF's miss is within the bootstrap's
+     own Monte Carlo error. At seeds 1 to 40 (2,000 draws each) the lower bound is above 0 in 32 of 40 (range
+     −0.0003 to +0.0009), and at 40,000 draws it is [+0.0004, +0.0133], with 2.2% of draws at or below 0
+     ([`nf_seed_sensitivity.csv`](vlm-gemini-neon-2026-12/nf_seed_sensitivity.csv)). A converged interval would
+     read "moves up" under the same rule. The registered verdict stays "no difference"; read NF as a small gain
+     (about +0.008, twice the replicate gap) that the registered interval just fails to separate from 0.
+4. **Neon's own run-to-run gap is 0.003**: N2 minus N is −0.003 [−0.010, +0.001] on 1,490 crops (`replicate.csv`).
+   On the same 1,490 crops the two Flash zero-shot runs differ by 0.012 (`per_type.csv`, rows `N2`, `auc_z` minus
+   `auc_1112`); on wave 1 they differ by 0.005, and on all crops by 0.007. Each is one pair of runs, so this says
+   Neon's gap is no larger than Flash's, not by how much it is smaller.
 
 ![NF and NR minus N, macro-AUC, with the replicate N2 minus N and its gap shaded](vlm-gemini-neon-2026-12/arms.png)
 
@@ -134,14 +144,17 @@ the N2 crops, the replicate gap that clause (3) uses. A filled marker would mean
 
 ### Primary reading, A
 
-From [`primary_a.csv`](vlm-gemini-neon-2026-12/primary_a.csv), 2,000 deployment-resampling draws, seed 47.
+From [`primary_a.csv`](vlm-gemini-neon-2026-12/primary_a.csv), 2,000 deployment-resampling draws, seed 47. The
+`label_types` column names the types each macro averages.
 
 | Crops | n | Deployments | Neon | Round 3 | Neon − round 3 [95%] | Verdict | Neon − Flash 11-12 [95%] | Neon − Flash Z [95%] |
 |---|---|---|---|---|---|---|---|---|
 | All | 7,572 | 40 | 0.894 | 0.921 | −0.026 [−0.049, −0.012] | **below** | +0.074 [+0.064, +0.090] | +0.081 [+0.071, +0.093] |
-| Wave 2 only | 4,882 | 39 | 0.876 | 0.904 | −0.028 [−0.054, −0.010] | below | +0.086 [+0.077, +0.100] | +0.096 [+0.083, +0.109] |
+| Wave 2 only (four types, no Crosswalk) | 4,882 | 39 | 0.876 | 0.904 | −0.028 [−0.054, −0.010] | below | +0.086 [+0.077, +0.100] | +0.096 [+0.083, +0.109] |
 
 ![Per-type AUC of gemini-4-neon on all held-out crops beside round 3 and the two Flash zero-shot runs](vlm-gemini-neon-2026-12/per_type.png)
+
+*Point values only, no intervals; per-type intervals are not part of the pre-registered reading.*
 
 Per type on all crops ([`per_type.csv`](vlm-gemini-neon-2026-12/per_type.csv), rows `N`), with round 3 in brackets:
 CurbRamp 0.958 (0.967), NoCurbRamp 0.883 (0.934), Obstacle 0.823 (0.867), SurfaceProblem 0.839 (0.854), Crosswalk
@@ -151,8 +164,8 @@ all-crop CurbRamp gap is 0.009.
 
 **Operating points (exploratory,** [`operating_points.csv`](vlm-gemini-neon-2026-12/operating_points.csv)**).** At
 0.92 precision, Neon's recall of incorrect labels is 0.889 on CurbRamp (round 3 0.910) and 0.958 on Crosswalk
-(0.979). On NoCurbRamp, Obstacle and SurfaceProblem it reaches 0.92 precision at no recall. Round 3 does so on
-NoCurbRamp (0.632).
+(0.979). On NoCurbRamp, Obstacle and SurfaceProblem it does not reach 0.92 precision at any recall. Round 3 reaches
+it on NoCurbRamp with recall 0.632, and not on Obstacle or SurfaceProblem.
 
 ### Primary reading, B
 
@@ -165,13 +178,23 @@ From [`primary_b.csv`](vlm-gemini-neon-2026-12/primary_b.csv) and [`replicate.cs
 | N2 − N (replicate) | 1,490 | 32 | 0.882 | 0.885 | −0.003 [−0.010, +0.001] | | | |
 
 NF's interval reaches 0 by 0.0003 (the lower bound is −0.000285). Its two signs on the N2 crops agree and its
-difference is more than twice the replicate gap, so clause (1) alone keeps it from "moves". Per type, NF's gain is
+difference is more than twice the replicate gap, so clause (1) alone keeps it from "moves".
+
+*Exploratory sensitivity (added after review 1; the registered verdict is unchanged):* the registered lower bound,
+−0.000285, is smaller than the bootstrap's Monte Carlo error. Rerunning the same deployment bootstrap on NF's 1,890
+crops at seeds 1 to 40 with 2,000 draws puts the lower bound above 0 in 32 of 40 runs (−0.000333 to +0.000934); one
+run of 40,000 draws (seed 12345) gives [+0.000406, +0.013286], with 2.2% of draws at or below 0
+([`nf_seed_sensitivity.csv`](vlm-gemini-neon-2026-12/nf_seed_sensitivity.csv), `python analysis/vlm_gemini_neon.py
+sensitivity`). Since clauses (2) and (3) hold, a converged bootstrap would read "moves up". The rule fixed seed 47 and
+2,000 draws, so the verdict stays "no difference". It is one exemplar draw and one run per arm.
+
+Per type, NF's gain is
 largest on NoCurbRamp (0.866 against 0.844) and Obstacle (0.840 against 0.828), and it is slightly below N on
 CurbRamp (0.977 against 0.982). NR's per-type differences are all within 0.009 of N.
 
 **Exploratory.** NF minus NR on NF's 1,890 crops is +0.010 [+0.002, +0.019]
 ([`nf_vs_nr.csv`](vlm-gemini-neon-2026-12/nf_vs_nr.csv)). That interval excludes 0, but it was not a pre-registered
-comparison and it is mostly NR's small loss added to NF's small gain.
+comparison. On NF's crops it is mostly NF's gain (+0.008 against N) and a little of NR's loss (−0.002).
 
 ### Cost and time
 
@@ -191,12 +214,27 @@ Estimated from the ledger's token counts at the prices above ([`cost.csv`](vlm-g
 
 The projections were A $43.3, N2 $12.5, NR $24.8, NF $42.4 and pilots $1.7. A finished $1.90 under its cap.
 
+**NF's cost is an upper bound.** The estimate prices every input token at the full rate. 7,407,533 of NF's 11,646,230
+input tokens (64%) were implicit-cache hits (`cached_tokens` in the ledger; 53,354 in the NF pilot; 0 in every other
+leg), which bill at a lower rate, so NF's $41.58, and the total, are upper bounds on the token cost. The cached rate
+was not read, so no lower figure is given.
+
 ## Deviations recorded after the run
 
 All dated 2026-12-06.
 
-- **None from the pre-registered rules.** Every leg ran as registered, and the contention rule was not needed: at
-  23:00 only A was running, and its projected end was 23:38.
+- **No pre-registered rule changed.** Every leg ran as registered. The contention rule was not needed: at 23:00 only A
+  was running, and the status script then projected its end at 23:38 (that printout is not in the results tar; the
+  logs show A alone after 22:51 and ending at 23:41).
+- **A pre-registered test was corrected after scoring began.** `e7d5803` asserted that `outcome(-0.05, -0.01, -0.02,
+  -0.03, -0.03, -0.04)` is "moves down", which contradicts clause (3) as written: |−0.03| is not above |−0.04|. The
+  first test run against the module showed it. `2cf1a94` (pushed 21:23:03, seven minutes after the first scored
+  request) changed that gap to −0.02, added the opposite case, and rebuilt the synthetic test tree (larger sizes,
+  N2 as a perturbed copy of N), whose first version was too small for its rule checks to hold. The rule text in this
+  document is unchanged since `e7d5803`, the code implements it as written, and no leg had finished when the test
+  changed.
+- **NF's size was committed while the NR pilot was still running** (NR's pilot ended at 21:28:31). The pre-registration
+  says the pilots run first. The size rule reads only NF's pilot, which had ended at 21:26:50.
 - **Retried requests are not in the ledger.** Four requests ended in a 504 after the server's deadline and were
   retried. As in #139, whether a failed Gemini 4 request was charged is not known, so the total may undercount by
   those requests.
@@ -248,6 +286,8 @@ python analysis/vlm_gemini_neon.py tables --scores-dir $B/scores --arms-dir $D/a
   --staging-dir $D/staging/scores --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \
   --ledger $B/ledger.jsonl --nf-n 400 --out docs/vlm-gemini-neon-2026-12
 python analysis/vlm_gemini_neon.py figures --out docs/vlm-gemini-neon-2026-12
+# Exploratory, added after review 1: NF minus N at seeds 1-40 and at 40,000 draws (about 45 minutes)
+python analysis/vlm_gemini_neon.py sensitivity --scores-dir $B/scores --data-root $D/round3   --cities-file $D/public_cities_2026-11-12.txt --nf-n 400 --out docs/vlm-gemini-neon-2026-12
 ```
 
 Checks made on this run: the copied N files match #139's by sha256; N's macro-AUC on the 2,690 wave-1 crops is
@@ -259,10 +299,12 @@ with a committed fixture (`tests/fixtures/vlm_gemini_neon/`).
 
 | Number | File | Columns |
 |---|---|---|
-| Neon on all crops and on wave 2, against round 3 and each Flash run, verdict | `primary_a.csv` | `macro_auc_*`, `diff*`, `verdict` |
+| Neon on all crops and on wave 2, against round 3 and each Flash run, verdict | `primary_a.csv` | `label_types`, `macro_auc_*`, `diff*`, `verdict` |
 | NF and NR minus N, clauses (2) and (3), outcome | `primary_b.csv` | `diff*`, `diff_vs_n_on_n2`, `diff_vs_n2_on_n2`, `gap_n2`, `outcome` |
 | N2 minus N | `replicate.csv` | `diff`, `diff_lo`, `diff_hi` |
 | NF minus NR | `nf_vs_nr.csv` | |
+| NF minus N at other bootstrap seeds and at 40,000 draws (exploratory) | `nf_seed_sensitivity.csv` | `diff_lo`, `diff_hi`, `share_at_or_below_0` |
+| Cached input tokens (NF's cost is an upper bound) | `ledger.jsonl` in the results tar | `cached_tokens` |
 | Per-type AUC of each leg, N, round 3 and both Flash runs on the same crops | `per_type.csv` | `auc_*` (rows `N` = all crops, `N-wave2`, `NF`, `NR`, `N2`) |
 | Recall at 0.92 / 0.95 precision, balanced accuracy | `operating_points.csv` | |
 | Crops expected and written per leg | `coverage.csv` | |
@@ -270,3 +312,23 @@ with a committed fixture (`tests/fixtures/vlm_gemini_neon/`).
 | Start and end times, retries | the logs in the results tar | |
 | NF's size | `lists/nf_size.txt` in the results tar; the section above | |
 | Figures | `arms.png`/`.svg`, `per_type.png`/`.svg` | drawn from `primary_b.csv`, `replicate.csv`, `per_type.csv` |
+
+## Changes after review 1 (2026-12-07)
+
+Review 1 re-derived every number above from the cached answers; none changed. In response:
+
+- NF's verdict: an exploratory seed and draw sensitivity was added (takeaway 3, the B section,
+  `nf_seed_sensitivity.csv`, the `sensitivity` subcommand). The registered verdict is unchanged.
+- Wave 2's macro is named as four types, beside the four-type wave-1 value. `primary_a.csv` gained a `label_types`
+  column; no value in it changed.
+- The test correction in `2cf1a94` and the NF size commit's timing are recorded under deviations. The push times now
+  come from GitHub's activity log, not the commit times.
+- NF's cost is stated as an upper bound, with its cached-token count.
+- The Neon and Flash replicate gaps are compared on the same crops.
+- `tables` now treats a crop with only an unscored row as not scored ("not read" rather than an exit), and an arm
+  whose baseline N lacks some of its crops reads "not read". Neither case occurs in this run, so no other CSV or
+  figure changed.
+- Tests were added for `nf-size`, the size rule's boundaries, a zero sign against N2, the crop set of clause (3), an
+  incomplete N, a missing Flash crop and an unscored row.
+- Wording: NF minus NR, the operating-point sentence, a caption under the per-type figure, and CSV columns cited in
+  the takeaways.
