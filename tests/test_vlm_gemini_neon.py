@@ -353,6 +353,7 @@ def test_an_unscored_row_reads_not_read_instead_of_exiting(tmp_path):
     args = _tree(tmp_path)
     p = tmp_path / "scores" / vn.LEGS["NF"] / "NoCurbRamp.csv"
     d = pd.read_csv(p)
+    d["unscored_reason"] = d.unscored_reason.astype(object)     # all empty reads as float (pandas 3 refuses str)
     d.loc[0, "p_incorrect"] = np.nan
     d.loc[0, "unscored_reason"] = "unparsed reply"
     d.to_csv(p, index=False)
