@@ -4,6 +4,9 @@ Issue [#47](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/47).
 steps: the **pre-registration** below was committed and pushed before the first scored request of any leg, and the
 results, deviations and cost table were added after the legs ended. `git log -p` on this file shows both.
 
+See also [`vlm-gemini-neon-2026-12.md`](vlm-gemini-neon-2026-12.md): `gemini-4-neon` on all 7,572 crops, with few-shot,
+rewritten definitions and a replicate.
+
 **The rewritten definitions and the two-scale sentence were written for this run and were not reviewed by the PI
 before it.** One wording per type and one context sentence were fixed in advance; nothing was selected on held-out
 data.

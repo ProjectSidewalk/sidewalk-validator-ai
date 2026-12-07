@@ -321,13 +321,13 @@ def run_figures(a):
         ax.annotate(f"{g.loc[x, 'auc_n']:.3f}", (j - 0.18, g.loc[x, "auc_n"]), xytext=(-4, 0),
                     textcoords="offset points", ha="right", va="center", fontsize=8, color=ink)
     ax.set_xticks(range(len(types)), [f"{x}\nn={int(g.loc[x, 'n']):,}" for x in types])
-    ax.set_ylabel("AUC (incorrect labels), all listed held-out crops", color=ink)
+    ax.set_ylabel("AUC, all held-out crops", color=ink)
     ax.grid(axis="y", color="#e6e6e6", lw=0.8)
     ax.set_axisbelow(True)
     fig.suptitle("Per-type AUC of gemini-4-neon on all held-out crops, beside round 3 and Flash", x=0.01, ha="left",
                  fontsize=11, color=ink)
     fig.legend(*ax.get_legend_handles_labels(), loc="lower center", ncol=2, fontsize=8.5, frameon=False)
-    fig.tight_layout(rect=(0, 0.12, 1, 1))
+    fig.tight_layout(rect=(0, 0.12, 1, 0.95))
     va.save_figure(fig, os.path.join(a.out, "per_type"), meta)
     plt.close(fig)
 
