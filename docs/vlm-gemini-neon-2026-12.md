@@ -96,6 +96,12 @@ From #139's ledger (Neon wave-1 cost per crop by type): A $43.3, NR $24.8, N2 $1
 $0.025 per crop (Flash's 4-shot calls carried 4.6 times its zero-shot input tokens), so about $35 at n = 300 and $45 at
 n = 400. Total about $117 to $129; the caps sum to $164, under the addendum's $200 limit.
 
+### NF's size, recorded before NF's first scored call
+
+The NF pilot (50 crops, $1.12) cost $0.0218 to $0.0240 per crop by type
+(`python analysis/vlm_gemini_neon.py nf-size`). Projections: n = 600 $60.36, 500 $51.36, 450 $46.86, **400 $42.35**,
+300 $33.35. NF runs at **n = 400** (1,890 crops), the largest n at or under $45.
+
 ### Settled for this run (provisional, Jon's to revisit)
 
 Jon chose to run both A and B. The rest are the plan's defaults: NF shrinks by the rule above; A's cap stays at $45;
