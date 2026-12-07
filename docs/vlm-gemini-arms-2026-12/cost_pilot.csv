@@ -1,0 +1,7 @@
+leg,n_calls,n_scored,n_unscored,n_failed,n_timeouts,input_tokens,output_tokens,thinking_tokens,est_cost_usd,usd_per_1000_labels,scoring_hours
+gemini-3.8-flash-fewshot4,50,50,0,0,0,298600,652,12643,0.273806,5.476125,0.017239
+gemini-3.8-flash-rewrite,50,50,0,0,0,66560,675,18875,0.123233,2.464650,0.019767
+gemini-3.8-flash-s2-fewshot4,50,50,0,0,0,298600,677,11288,0.268819,5.376375,0.019883
+gemini-3.8-flash-twoscale,30,30,0,0,0,72780,432,11090,0.097793,3.259750,0.012467
+gemini-3.8-flash-z2,50,50,0,0,0,64640,681,14930,0.107021,2.140425,0.016292
+gemini-4-neon,20,20,0,0,0,28668,520,4760,0.165204,8.260200,0.016378

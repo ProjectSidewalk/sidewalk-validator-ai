@@ -1,0 +1,49 @@
+{
+  "fewshot": 4,
+  "seeds": {
+    "20261021": {
+      "CurbRamp": {
+        "n_examples": 4,
+        "examples_sha256": "3391ed504ea445c9e70254b05385e3a6f9264f86afdbdece4503531dea954f11"
+      },
+      "NoCurbRamp": {
+        "n_examples": 4,
+        "examples_sha256": "e5d410baf6f99847a086c62dbb4e3642cf6eafad7c1c3bbdf686f32c800298b6"
+      },
+      "Obstacle": {
+        "n_examples": 4,
+        "examples_sha256": "627312e9ae0633765b401e68e05ad9de182543250688cc0493ad2b5a2ee387aa"
+      },
+      "SurfaceProblem": {
+        "n_examples": 4,
+        "examples_sha256": "fa32faa01b8435bec6df82fe8001cefb01c366844e56487a205b4cbafb2e348a"
+      },
+      "Crosswalk": {
+        "n_examples": 4,
+        "examples_sha256": "58fc57ceeccfa82d1e49e5047d3bf44dd95892782687668e9772300f00a94fa2"
+      }
+    },
+    "20261207": {
+      "CurbRamp": {
+        "n_examples": 4,
+        "examples_sha256": "7563e4848d4425a9e729b7e98e42062bf92b2667c68224c582d9ca1c361b762e"
+      },
+      "NoCurbRamp": {
+        "n_examples": 4,
+        "examples_sha256": "b61d225f1ea47810ab1e41cd5e29195cd5fe47a1b4bb9afb15d465362db7940c"
+      },
+      "Obstacle": {
+        "n_examples": 4,
+        "examples_sha256": "44ede43425b4e5097a6afa8b831ba7af7f4a9dc5f7430e16b295cd3fd03e1b97"
+      },
+      "SurfaceProblem": {
+        "n_examples": 4,
+        "examples_sha256": "6f9d0496aa4d134b2f65ef1fc783d67c97311e43a462fa690dad4e0f79e96d0f"
+      },
+      "Crosswalk": {
+        "n_examples": 4,
+        "examples_sha256": "5afafcff28a1dfeb848409aae8c1b88a35cad97fae4a8a316de1ae37afda117c"
+      }
+    }
+  }
+}

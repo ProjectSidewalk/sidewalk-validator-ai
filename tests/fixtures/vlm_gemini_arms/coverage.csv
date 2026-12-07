@@ -1,0 +1,7 @@
+arm,leg,wave,n_set,n_compared
+Z,gemini-3.8-flash-z2,2,240,240
+R,gemini-3.8-flash-rewrite,2,240,240
+F,gemini-3.8-flash-fewshot4,2,240,240
+F2,gemini-3.8-flash-s2-fewshot4,1,60,60
+C,gemini-3.8-flash-twoscale,2,120,120
+N,gemini-4-neon,1,60,60

@@ -1,0 +1,7 @@
+arm,what,label_types,n_crops,n_deployments,macro_auc_arm,macro_auc_zero_shot,diff,diff_lo,diff_hi,diff_vs_1112,diff_vs_1112_lo,diff_vs_1112_hi,diff_vs_z,diff_vs_z_lo,diff_vs_z_hi,moves,crop_diff_lo,crop_diff_hi
+Z,zero-shot replicate (Z minus 11-12),"CurbRamp,NoCurbRamp",240,6,0.826667,0.836597,-0.009931,-0.092665,0.077622,,,,,,,,,
+R,rewritten definitions,"CurbRamp,NoCurbRamp",240,6,0.984167,0.905069,0.079097,0.028293,0.128540,0.147569,0.090403,0.206087,0.157500,0.096337,0.223056,True,0.046181,0.112696
+F,"4-shot, seed 1","CurbRamp,NoCurbRamp",240,6,0.880000,0.905069,-0.025069,-0.085090,0.043830,0.043403,-0.034293,0.126844,0.053333,0.004092,0.123889,False,-0.079238,0.024174
+F2,"4-shot, seed 2","CurbRamp,NoCurbRamp",60,2,0.926667,0.944444,-0.017778,-0.120000,0.030000,0.008889,-0.100000,0.040000,0.082222,-0.120000,0.132500,False,-0.102278,0.064444
+C,two-scale (tight + 4x wide),NoCurbRamp,120,6,0.847917,0.919028,-0.071111,-0.141878,0.005382,0.005417,-0.090747,0.134809,-0.012639,-0.105278,0.111580,False,-0.182226,0.024167
+N,gemini-4-neon zero-shot,"CurbRamp,NoCurbRamp",60,2,0.792222,0.944444,-0.152222,-0.170000,-0.127500,-0.125556,-0.150000,-0.117500,-0.052222,-0.170000,-0.025000,True,-0.274778,-0.039944

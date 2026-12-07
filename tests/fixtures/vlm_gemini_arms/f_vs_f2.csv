@@ -1,0 +1,2 @@
+n_crops,macro_auc_f,macro_auc_f2,diff_f2_minus_f,diff_lo,diff_hi
+60,0.908889,0.926667,0.017778,-0.120000,0.065000

@@ -56,6 +56,12 @@ because each reports one measurement at one point in time; the pipeline pages ar
 | [`deployment-gate-2026-11.md`](deployment-gate-2026-11.md) | When has the AI been checked in a deployment? Per deployment, type and verdict status of the gated votes under the round-3 models (one deployment has evidence: four Agree strata pass, Obstacle undecided), a replay of the rule on the previous models, the repeated-look false-pass rate, and the contract for the website's per-deployment mode ([#52](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/52), [SidewalkWebpage#5832](https://github.com/ProjectSidewalk/SidewalkWebpage/issues/5832)) |
 | [`split-leak-2026-11.md`](split-leak-2026-11.md) | **Run 2026-11-26/27: contrast "not shown"; inflation "unresolved", upper bound +0.0094 (descriptive, stored grouped runs).** The +0.0094 is a nominal 95% bound; at three seeds it may be nearer +0.013 (a reviewer's approximation). The panorama leak in isolation: a label-level split made as a coupled permutation of round 3's grouped split, the exposure contrast inside the leaky models (confirmatory), the inflation against the grouped models, and the Stage 0 memorisation bound ([#3](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/3)) |
 
+## Results and studies (December 2026)
+
+| page | question |
+|---|---|
+| [`vlm-gemini-arms-2026-12.md`](vlm-gemini-arms-2026-12.md) | **Run 2026-12-06.** Does a tuned prompt close Gemini 3.8 Flash's gap to round 3 on the public held-out crops? Few-shot, a two-scale wide crop and rewritten definitions against two zero-shot runs, plus `gemini-4-neon` zero-shot (pre-registered; no Flash arm improves macro-AUC, Neon +0.069; [#47](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/47)) |
+
 ## Decisions, audit and hygiene
 
 | page | what it covers |

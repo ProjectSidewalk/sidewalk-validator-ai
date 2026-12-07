@@ -1,0 +1,52 @@
+{
+  "sample_seed": 20261206,
+  "sample_per_type": 600,
+  "cities_sha256": "d830aa39796998afb0697032d16793ea5818a0c04c3441ba94d9392f1503fd5a",
+  "types": {
+    "CurbRamp": {
+      "n_listed": 1199,
+      "n_sample": 600,
+      "n_sample_by_class": {
+        "correct": 321,
+        "incorrect": 279
+      },
+      "sample_sha256": "ea7b837dcbd7efd6789da0f90ca9b7b6a1c9bcfc115edd17a34fe40dc0dafda1"
+    },
+    "NoCurbRamp": {
+      "n_listed": 2357,
+      "n_sample": 600,
+      "n_sample_by_class": {
+        "correct": 327,
+        "incorrect": 273
+      },
+      "sample_sha256": "c6c876d6e7c40cc78d85431b4157824f3b1d44438e3aac4166319d80cb89a075"
+    },
+    "Obstacle": {
+      "n_listed": 1826,
+      "n_sample": 600,
+      "n_sample_by_class": {
+        "correct": 312,
+        "incorrect": 288
+      },
+      "sample_sha256": "baf2767984608afeff4c6349289c9fe84697642ee4a23191a881453b41949141"
+    },
+    "SurfaceProblem": {
+      "n_listed": 1900,
+      "n_sample": 600,
+      "n_sample_by_class": {
+        "correct": 341,
+        "incorrect": 259
+      },
+      "sample_sha256": "25c21a4babcf571a29772a824a29ee26d1fe0ffb6f35b158b6965fb1b715653a"
+    },
+    "Crosswalk": {
+      "n_listed": 290,
+      "n_sample": 290,
+      "n_sample_by_class": {
+        "correct": 100,
+        "incorrect": 190
+      },
+      "sample_sha256": "6717f5b7737dc58ee80cb991c025f25a011fc0c475bb9d2f787c27de9127aed5"
+    }
+  }
+}
