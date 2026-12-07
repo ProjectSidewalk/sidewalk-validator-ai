@@ -1,0 +1,3 @@
+arm,what,n_crops,n_deployments,complete,macro_auc_arm,macro_auc_n,diff,diff_lo,diff_hi,diff_vs_n_on_n2,diff_vs_n2_on_n2,gap_n2,outcome
+NF,"4-shot, seed 20261021",64,6,True,0.684314,0.750980,-0.066667,-0.248878,0.162842,-0.048951,-0.036713,0.012238,no difference
+NR,rewritten definitions,80,6,True,1.000000,0.799242,0.200758,0.099954,0.300989,0.326923,0.339161,0.012238,moves up

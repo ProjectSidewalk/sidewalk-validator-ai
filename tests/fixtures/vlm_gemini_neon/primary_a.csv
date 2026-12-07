@@ -1,0 +1,3 @@
+crops,n_crops,n_deployments,macro_auc_n,macro_auc_round3,diff,diff_lo,diff_hi,verdict,macro_auc_1112,diff_vs_1112,diff_vs_1112_lo,diff_vs_1112_hi,macro_auc_z,diff_vs_z,diff_vs_z_lo,diff_vs_z_hi
+all,132,6,0.794444,1.000000,-0.205556,-0.276701,-0.137859,below,0.757870,0.036574,-0.083420,0.156562,0.769907,0.024537,-0.085058,0.135278
+wave2,52,6,0.787202,1.000000,-0.212798,-0.329870,-0.115660,below,0.848214,-0.061012,-0.200436,0.043668,0.702381,0.084821,-0.066032,0.235960

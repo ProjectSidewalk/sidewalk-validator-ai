@@ -18,8 +18,8 @@ TYPES = ("CurbRamp", "NoCurbRamp")
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "vlm_gemini_neon")
 TABLES = ("coverage", "cost", "cost_pilot", "nf_vs_nr", "operating_points", "per_type", "primary_a", "primary_b",
           "replicate")
-N_PER_TYPE = 40                     # listed crops per type per synthetic tree (20 per class)
-NR_N, NF_N, N2_N = 30, 24, 16       # the synthetic tree's sample sizes, nested like 600 / 400 / 300
+N_PER_TYPE = 60                     # about the listed crops per type of the synthetic tree
+NR_N, NF_N, N2_N = 40, 32, 24       # the synthetic tree's sample sizes, nested like 600 / 400 / 300
 
 
 def test_doctests():
@@ -63,7 +63,8 @@ def test_outcome_difference_at_or_under_the_gap_is_noise():
     assert vn.outcome(0.01, 0.05, 0.02, 0.03, 0.03, 0.03) == noise        # equal to the gap
     assert vn.outcome(0.01, 0.05, 0.02, 0.03, 0.03, 0.04) == noise        # under it
     assert vn.outcome(-0.05, -0.01, -0.02, -0.03, -0.03, 0.03) == noise
-    assert vn.outcome(-0.05, -0.01, -0.02, -0.03, -0.03, -0.04) == "moves down"   # the gap is taken in absolute value
+    assert vn.outcome(-0.05, -0.01, -0.02, -0.03, -0.03, -0.02) == "moves down"   # the gap is taken in absolute value
+    assert vn.outcome(0.01, 0.05, 0.02, 0.03, 0.03, -0.04) == noise
 
 
 def test_outcome_incomplete_is_not_read():
@@ -150,10 +151,19 @@ def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0):
             vg.append_rows(str(directory / f"{t}.csv"), [{**{c: None for c in vg.SCORE_COLUMNS}, "label_uid": u,
                                                          "p_incorrect": float(q), "unscored_reason": ""}
                                                         for u, q in zip(g.label_uid, p)])
-    leg(scores / vn.LEGS["N"], 0.45)
-    leg(scores / vn.LEGS["NR"], 0.2, sample(NR_N))
-    leg(scores / vn.LEGS["NF"], 0.35, sample(NF_N), nf_missing)
-    leg(scores / vn.LEGS["N2"], 0.45, sample(N2_N), n2_missing)
+    leg(scores / vn.LEGS["N"], 0.6)
+    leg(scores / vn.LEGS["NR"], 0.1, sample(NR_N))
+    leg(scores / vn.LEGS["NF"], 0.5, sample(NF_N), nf_missing)
+    # N2 is a replicate: N's scores, slightly perturbed (temperature 0 runs differ a little)
+    os.makedirs(scores / vn.LEGS["N2"])
+    for t in TYPES:
+        n = pd.read_csv(scores / vn.LEGS["N"] / f"{t}.csv").set_index("label_uid").p_incorrect
+        u = sorted(set(n.index) & sample(N2_N))
+        u = u[n2_missing:] if t == "NoCurbRamp" else u
+        q = np.clip(n.loc[u].values + rng.normal(0, 0.05, len(u)), 0, 1)
+        vg.append_rows(str(scores / vn.LEGS["N2"] / f"{t}.csv"),
+                       [{**{c: None for c in vg.SCORE_COLUMNS}, "label_uid": x, "p_incorrect": float(v),
+                         "unscored_reason": ""} for x, v in zip(u, q)])
     leg(staging / vn.FLASH_1112, 0.6)
     leg(arms / vn.FLASH_Z, 0.6)
     os.makedirs(staging / "round3", exist_ok=True)
