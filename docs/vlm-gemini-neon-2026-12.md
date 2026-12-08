@@ -130,8 +130,9 @@ and N2 and the NF pilot launched at 21:16:28. NF's size (commit `1eb6ce5`, commi
      own Monte Carlo error. At seeds 1 to 40 (2,000 draws each) the lower bound is above 0 in 32 of 40 (range
      −0.0003 to +0.0009), and at 40,000 draws it is [+0.0004, +0.0133], with 2.2% of draws at or below 0
      ([`nf_seed_sensitivity.csv`](vlm-gemini-neon-2026-12/nf_seed_sensitivity.csv)). A converged interval would
-     read "moves up" under the same rule. The registered verdict stays "no difference"; read NF as a small gain
-     (about +0.008, twice the replicate gap) that the registered interval just fails to separate from 0.
+     read "moves up" under the same rule. The registered verdict stays "no difference"; the result is consistent
+     with a small gain (about +0.008, twice the replicate gap) that the registered interval just fails to separate
+     from 0.
 4. **Neon's own run-to-run gap is 0.003**: N2 minus N is −0.003 [−0.010, +0.001] on 1,490 crops (`replicate.csv`).
    On the same 1,490 crops the two Flash zero-shot runs differ by 0.012 (`per_type.csv`, rows `N2`, `auc_z` minus
    `auc_1112`); on wave 1 they differ by 0.005, and on all crops by 0.007. Each is one pair of runs, so this says
@@ -185,7 +186,8 @@ difference is more than twice the replicate gap, so clause (1) alone keeps it fr
 crops at seeds 1 to 40 with 2,000 draws puts the lower bound above 0 in 32 of 40 runs (−0.000333 to +0.000934); one
 run of 40,000 draws (seed 12345) gives [+0.000406, +0.013286], with 2.2% of draws at or below 0
 ([`nf_seed_sensitivity.csv`](vlm-gemini-neon-2026-12/nf_seed_sensitivity.csv), `python analysis/vlm_gemini_neon.py
-sensitivity`). Since clauses (2) and (3) hold, a converged bootstrap would read "moves up". The rule fixed seed 47 and
+sensitivity`; its first row repeats seed 47 at 2,000 draws and equals NF's interval in `primary_b.csv`). Since
+clauses (2) and (3) hold, a converged bootstrap would read "moves up". The rule fixed seed 47 and
 2,000 draws, so the verdict stays "no difference". It is one exemplar draw and one run per arm.
 
 Per type, NF's gain is
@@ -228,8 +230,8 @@ All dated 2026-12-06.
   logs show A alone after 22:51 and ending at 23:41).
 - **A pre-registered test was corrected after scoring began.** `e7d5803` asserted that `outcome(-0.05, -0.01, -0.02,
   -0.03, -0.03, -0.04)` is "moves down", which contradicts clause (3) as written: |−0.03| is not above |−0.04|. The
-  first test run against the module showed it. `2cf1a94` (pushed 21:23:03, seven minutes after the first scored
-  request) changed that gap to −0.02, added the opposite case, and rebuilt the synthetic test tree (larger sizes,
+  first test run against the module showed it. `2cf1a94` (pushed 21:23:03, about six and a half minutes after the
+  first scored request) changed that gap to −0.02, added the opposite case, and rebuilt the synthetic test tree (larger sizes,
   N2 as a perturbed copy of N), whose first version was too small for its rule checks to hold. The rule text in this
   document is unchanged since `e7d5803`, the code implements it as written, and no leg had finished when the test
   changed.
@@ -286,7 +288,7 @@ python analysis/vlm_gemini_neon.py tables --scores-dir $B/scores --arms-dir $D/a
   --staging-dir $D/staging/scores --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \
   --ledger $B/ledger.jsonl --nf-n 400 --out docs/vlm-gemini-neon-2026-12
 python analysis/vlm_gemini_neon.py figures --out docs/vlm-gemini-neon-2026-12
-# Exploratory, added after review 1: NF minus N at seeds 1-40 and at 40,000 draws (about 45 minutes)
+# Exploratory, added after review 1: NF minus N at seed 47, at seeds 1-40 and at 40,000 draws (45 to 55 minutes)
 python analysis/vlm_gemini_neon.py sensitivity --scores-dir $B/scores --data-root $D/round3   --cities-file $D/public_cities_2026-11-12.txt --nf-n 400 --out docs/vlm-gemini-neon-2026-12
 ```
 
@@ -303,7 +305,7 @@ with a committed fixture (`tests/fixtures/vlm_gemini_neon/`).
 | NF and NR minus N, clauses (2) and (3), outcome | `primary_b.csv` | `diff*`, `diff_vs_n_on_n2`, `diff_vs_n2_on_n2`, `gap_n2`, `outcome` |
 | N2 minus N | `replicate.csv` | `diff`, `diff_lo`, `diff_hi` |
 | NF minus NR | `nf_vs_nr.csv` | |
-| NF minus N at other bootstrap seeds and at 40,000 draws (exploratory) | `nf_seed_sensitivity.csv` | `diff_lo`, `diff_hi`, `share_at_or_below_0` |
+| NF minus N at other bootstrap seeds and at 40,000 draws (exploratory) | `nf_seed_sensitivity.csv` | `run` (`registered` = seed 47 at 2,000 draws, equal to `primary_b.csv`; `seed sweep`; `long`), `diff_lo`, `diff_hi`, `share_at_or_below_0` |
 | Cached input tokens (NF's cost is an upper bound) | `ledger.jsonl` in the results tar | `cached_tokens` |
 | Per-type AUC of each leg, N, round 3 and both Flash runs on the same crops | `per_type.csv` | `auc_*` (rows `N` = all crops, `N-wave2`, `NF`, `NR`, `N2`) |
 | Recall at 0.92 / 0.95 precision, balanced accuracy | `operating_points.csv` | |
@@ -332,3 +334,18 @@ Review 1 re-derived every number above from the cached answers; none changed. In
   incomplete N, a missing Flash crop and an unscored row.
 - Wording: NF minus NR, the operating-point sentence, a caption under the per-type figure, and CSV columns cited in
   the takeaways.
+
+## Changes after review 2 (2026-12-07)
+
+Review 2 found nothing blocking and no changed number. In response:
+
+- `nf_seed_sensitivity.csv` gained a `run` column and a first row, `registered`: seed 47 at 2,000 draws, which equals
+  NF's interval in `primary_b.csv` ([−0.000285, +0.013239]). The other 41 rows are unchanged. The `sensitivity`
+  subcommand has tests now.
+- `complete` in `replicate.csv` and `primary_b.csv` now means that every leg the row's reading needs scored every crop
+  it is read on, so a "not read" row always has `complete=False`; `coverage.csv` says which leg fell short. Every leg
+  is complete in this run, so neither file changed.
+- `tables` checks both Flash zero-shot runs on every listed crop before any reading, as it does round 3, so a missing
+  Flash crop exits with the run's name instead of a NaN error.
+- Tests were added for a type wholly in wave 1 (wave 2's `label_types`), an unscored N row on an N2 crop, and the
+  points above. Wording: takeaway 3's exploratory line, the replication command, and the deviation's timing.

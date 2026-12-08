@@ -12,7 +12,8 @@ The reading is the pre-registered one (the doc's "Reading the result"):
 * A leg that did not score every crop of its pre-registered set (a crop with only an unscored row counts as not
   scored) gets per-type rows for the types it finished, no macro row and no verdict ("not read").
 * ``sensitivity`` (exploratory, added after review 1): NF minus N's interval at other bootstrap seeds and at 40,000
-  draws, because the registered interval's lower bound (-0.0003) is within the bootstrap's Monte Carlo error.
+  draws, because the registered interval's lower bound (-0.0003) is within the bootstrap's Monte Carlo error. Its
+  first row repeats the registered seed and draws, so it equals NF's interval in ``primary_b.csv``.
 
 Every interval: #139's ``deployment_bootstrap``, 2,000 draws, seed 47, one draw for all types. No reading uses the
 mean of two runs. CSVs are written byte-stable (LF, six decimals) by #139's ``write_csv``; ``figures`` redraws the
@@ -26,8 +27,8 @@ Usage::
     python analysis/vlm_gemini_neon.py tables --scores-dir $B/scores --arms-dir $D/arms-2026-12/scores \\
         --staging-dir $D/staging/scores --data-root $D/round3 --cities-file $D/public_cities_2026-11-12.txt \\
         --ledger $B/ledger.jsonl --nf-n 400 --out docs/vlm-gemini-neon-2026-12
-    python analysis/vlm_gemini_neon.py sensitivity <the same inputs as tables> --nf-n 400 \
-        --out docs/vlm-gemini-neon-2026-12
+    python analysis/vlm_gemini_neon.py sensitivity --scores-dir $B/scores --data-root $D/round3 \\
+        --cities-file $D/public_cities_2026-11-12.txt --nf-n 400 --out docs/vlm-gemini-neon-2026-12
     python analysis/vlm_gemini_neon.py figures --out docs/vlm-gemini-neon-2026-12
 
 Example (the outcome rule)::
@@ -160,6 +161,10 @@ def run_tables(a):
     missing_r3 = set(listed.label_uid) - set(r3.dropna().index)
     if missing_r3:
         raise SystemExit(f"round 3 lacks {len(missing_r3)} of the {len(listed)} listed crops of A's set")
+    for name, sf in ((FLASH_1112, s1112), (FLASH_Z, sz)):     # every per-type row reads both Flash runs
+        missing = set(listed.label_uid) - set(sf.dropna().index)
+        if missing:
+            raise SystemExit(f"Flash zero-shot run {name} lacks {len(missing)} of the {len(listed)} listed crops")
     cov, done = [], {}
     for k, leg in LEGS.items():
         e = expected[k]
@@ -205,10 +210,13 @@ def run_tables(a):
 
     # The replicate: N2 minus N on the N2 crops
     n2u = set(expected["N2"].label_uid)
-    rep = {"n_crops": int(len(n2u)), "complete": done["N2"], "macro_auc_n2": None, "macro_auc_n": None,
+    # ``complete`` in replicate.csv and primary_b.csv: every leg the row's reading needs scored every crop it is read
+    # on, so a "not read" row always has complete=False (coverage.csv says which leg fell short)
+    rep_ok = done["N2"] and n2u <= scored["N"]    # the replicate also needs N on every N2 crop
+    rep = {"n_crops": int(len(n2u)), "complete": rep_ok, "macro_auc_n2": None, "macro_auc_n": None,
            "diff": None, "diff_lo": None, "diff_hi": None}
     g2 = None
-    if done["N2"] and n2u <= scored["N"]:          # the replicate also needs N on every N2 crop
+    if rep_ok:
         g2 = va.compare(listed, n2u, {"n2": s["N2"], "n": s["N"]})
         _need(g2, n2u, "N on the N2 crops")
         m2, mn, d, lo, hi = paired(g2, "n2", "n", a.n_boot, a.seed)
@@ -227,7 +235,8 @@ def run_tables(a):
     for k in ("NF", "NR"):
         e = expected[k]
         uids = set(e.label_uid)
-        row = {"arm": k, "what": LEG_LABELS[k], "n_crops": int(len(e)), "complete": done[k]}
+        row = {"arm": k, "what": LEG_LABELS[k], "n_crops": int(len(e)),
+               "complete": done[k] and uids <= scored["N"] and rep_ok}
         for t in complete_types(e, scored[k] & scored["N"]):
             g = va.compare(listed[listed.label_type == t], uids, {"arm": s[k], "n": s["N"]})
             per_type.append({"leg": k, "label_type": t, "n": int(len(g)), "n_incorrect": int(g.y.sum()),
@@ -286,9 +295,19 @@ SENSITIVITY_SEEDS = tuple(range(1, 41))
 SENSITIVITY_LONG = (40000, 12345)            # (draws, seed) of the long run
 
 
+def _draws_and_seed(x):
+    """``--long``: exactly two integers, ``draws,seed``; checked when the arguments are parsed."""
+    v = [int(y) for y in x.split(",")]
+    if len(v) != 2:
+        raise argparse.ArgumentTypeError(f"expected draws,seed (two integers), got {x!r}")
+    return v
+
+
 def run_sensitivity(a):
-    """Exploratory: NF minus N on NF's crops, the deployment-bootstrap interval at seeds 1 to 40 (2,000 draws each)
-    and once at 40,000 draws, with the share of draws at or below 0. Writes ``nf_seed_sensitivity.csv``."""
+    """Exploratory: NF minus N on NF's crops, the deployment-bootstrap interval at the registered seed and draws (row
+    ``run=registered``, equal to NF's interval in ``primary_b.csv``), at seeds 1 to 40 with the same draws
+    (``seed sweep``) and once at 40,000 draws (``long``), with the share of draws at or below 0. Writes
+    ``nf_seed_sensitivity.csv``."""
     cities, _ = vg.load_cities_file(a.cities_file)
     listed = va.load_listed(a.data_root, cities)
     uids = set(sample(listed, a.nf_n).label_uid)
@@ -296,19 +315,21 @@ def run_sensitivity(a):
     s_n, _ = va.leg_rows(os.path.join(a.scores_dir, LEGS["N"]))
     f = va.compare(listed, uids, {"arm": s_nf, "n": s_n})
     _need(f, uids, "NF or N on NF's crops")
-    runs = [(n_boot, seed) for seed in a.seeds for n_boot in [a.n_boot]] + [tuple(a.long)]
+    runs = ([("registered", a.n_boot, a.seed)] + [("seed sweep", a.n_boot, seed) for seed in a.seeds]
+            + [("long", *a.long)])
     rows = []
-    for n_boot, seed in runs:
+    for run, n_boot, seed in runs:
         b = va.deployment_bootstrap(f, ["arm", "n"], n_boot, seed)
         d = b[:, 0] - b[:, 1]
         lo, hi = va.interval(d)
-        rows.append({"n_boot": n_boot, "seed": seed, "diff_lo": lo, "diff_hi": hi,
+        rows.append({"run": run, "n_boot": n_boot, "seed": seed, "diff_lo": lo, "diff_hi": hi,
                      "share_at_or_below_0": float(np.mean(d <= 0))})
     os.makedirs(a.out, exist_ok=True)
     va.write_csv(pd.DataFrame(rows), os.path.join(a.out, "nf_seed_sensitivity.csv"))
-    short = [r for r in rows if r["n_boot"] == a.n_boot and (r["n_boot"], r["seed"]) != tuple(a.long)]
-    print(f"wrote nf_seed_sensitivity.csv: lower bound above 0 at {sum(r['diff_lo'] > 0 for r in short)} of "
-          f"{len(short)} seeds; {a.long[0]:,} draws: [{rows[-1]['diff_lo']:+.6f}, {rows[-1]['diff_hi']:+.6f}]")
+    sweep = rows[1:-1]
+    print(f"wrote nf_seed_sensitivity.csv: registered [{rows[0]['diff_lo']:+.6f}, {rows[0]['diff_hi']:+.6f}]; "
+          f"lower bound above 0 at {sum(r['diff_lo'] > 0 for r in sweep)} of {len(sweep)} seeds; "
+          f"{a.long[0]:,} draws: [{rows[-1]['diff_lo']:+.6f}, {rows[-1]['diff_hi']:+.6f}]")
 
 
 def run_nf_size(a):
@@ -420,10 +441,10 @@ def main(argv=None):
     for k in ("scores-dir", "data-root", "cities-file", "out"):
         v.add_argument(f"--{k}", required=True)
     v.add_argument("--nf-n", type=int, required=True)
-    v.add_argument("--n-boot", type=int, default=N_BOOT)
+    v.add_argument("--n-boot", type=int, default=N_BOOT, help="draws of the registered row and the seed sweep")
+    v.add_argument("--seed", type=int, default=SEED, help="seed of the registered row")
     v.add_argument("--seeds", type=lambda x: [int(y) for y in x.split(",")], default=list(SENSITIVITY_SEEDS))
-    v.add_argument("--long", type=lambda x: [int(y) for y in x.split(",")], default=list(SENSITIVITY_LONG),
-                   help="draws,seed of the long run")
+    v.add_argument("--long", type=_draws_and_seed, default=list(SENSITIVITY_LONG), help="draws,seed of the long run")
     s = sub.add_parser("nf-size", help="NF's sample size from its pilot (the pre-registered rule)")
     for k in ("ledger", "data-root", "cities-file"):
         s.add_argument(f"--{k}", required=True)

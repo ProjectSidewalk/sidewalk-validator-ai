@@ -114,17 +114,19 @@ def test_a_new_experiment_counts_only_its_own_ledger_rows(tmp_path):
 
 # ---- the synthetic tree ------------------------------------------------------------------------------------------------
 
-def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0, n_missing=0, flash_missing=0):
+def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0, n_missing=0, flash_missing=0, wave1_type=None):
     """Listed held-out crops of two types over six deployments (plus one unlisted). N scores every listed crop; NR
     (sharper than N) its wave-1 sample; NF (a little sharper) its sample; N2 (as noisy as N, different draws) its
     sample. Flash 11-12 and Z score every crop; round 3 is near perfect. ``*_missing`` drops that many crops of
-    NoCurbRamp from a leg's file."""
+    NoCurbRamp from a leg's file. ``wave1_type`` adds a third type with 3 crops per deployment, fewer than every
+    sample size, so all of its crops are in wave 1 (as Crosswalk's are in the real run)."""
     rng = np.random.default_rng(0)
+    types = TYPES + ((wave1_type,) if wave1_type else ())
     root, scores, arms, staging = (tmp_path / x for x in ("round3", "scores", "arms", "staging"))
     rows = []
-    for t in TYPES:
+    for t in types:
         for c in CITIES + ["other-z"]:
-            for i in range(N_PER_TYPE // len(CITIES) + 1):
+            for i in range(3 if t == wave1_type else N_PER_TYPE // len(CITIES) + 1):
                 cls = "incorrect" if (i + len(c)) % 2 else "correct"
                 rows.append({"label_uid": f"{c}:{t}{i}", "city": c, "label_type": t, "label_class": cls,
                              "split": "test", "pano_id": f"{c}{t}{i}", "crop_path": f"{cls}/{c}_{i}.webp",
@@ -136,11 +138,11 @@ def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0, n_missing=0, f
     listed = split[split.city.isin(CITIES)]
 
     def sample(n):
-        return set(pd.concat([vg.wave_sample(listed[listed.label_type == t], n) for t in TYPES]).label_uid)
+        return set(pd.concat([vg.wave_sample(listed[listed.label_type == t], n) for t in types]).label_uid)
 
     def leg(directory, noise, uids=None, missing=0):
         os.makedirs(directory, exist_ok=True)
-        for t in TYPES:
+        for t in types:
             g = listed[listed.label_type == t]
             if uids is not None:
                 g = g[g.label_uid.isin(uids)]
@@ -156,7 +158,7 @@ def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0, n_missing=0, f
     leg(scores / vn.LEGS["NF"], 0.5, sample(NF_N), nf_missing)
     # N2 is a replicate: N's scores, slightly perturbed (temperature 0 runs differ a little)
     os.makedirs(scores / vn.LEGS["N2"])
-    for t in TYPES:
+    for t in types:
         n = pd.read_csv(scores / vn.LEGS["N"] / f"{t}.csv").set_index("label_uid").p_incorrect
         u = sorted(set(n.index) & sample(N2_N))
         u = u[n2_missing:] if t == "NoCurbRamp" else u
@@ -167,7 +169,7 @@ def _tree(tmp_path, nf_missing=0, n2_missing=0, round3_missing=0, n_missing=0, f
     leg(staging / vn.FLASH_1112, 0.6, missing=flash_missing)
     leg(arms / vn.FLASH_Z, 0.6)
     os.makedirs(staging / "round3", exist_ok=True)
-    for t in TYPES:
+    for t in types:
         g = listed[listed.label_type == t].iloc[round3_missing:]
         pd.DataFrame({"label_uid": g.label_uid, "p_incorrect": (g.label_class == "incorrect") * 0.9 + 0.05}).to_csv(
             staging / "round3" / f"{t}.csv", index=False)
@@ -369,7 +371,128 @@ def test_clause_3_uses_the_difference_on_the_arms_crops(tmp_path, monkeypatch):
     monkeypatch.setattr(vn, "outcome", lambda *a, **k: seen.append(a) or real(*a, **k))
     vn.main(_tree(tmp_path) + ["--out", str(tmp_path / "o")])
     b = pd.read_csv(tmp_path / "o" / "primary_b.csv").set_index("arm")
+    assert len(seen) == 2                                   # outcome was called, once per arm
     for arm, args in zip(("NF", "NR"), seen):
         assert args[4] == pytest.approx(b.loc[arm, "diff"], abs=2e-6)
         assert args[4] != pytest.approx(b.loc[arm, "diff_vs_n_on_n2"], abs=1e-4)
         assert abs(args[5]) == pytest.approx(b.loc[arm, "gap_n2"], abs=2e-6)  # the replicate gap
+
+
+# ---- added after review 2 of PR 140 -------------------------------------------------------------------------------
+
+def _sensitivity_args(tmp_path, out="s"):
+    return ["sensitivity", "--scores-dir", str(tmp_path / "scores"), "--data-root", str(tmp_path / "round3"),
+            "--cities-file", str(tmp_path / "cities.txt"), "--nf-n", str(NF_N), "--out", str(tmp_path / out)]
+
+
+def test_sensitivity_registered_row_is_primary_b_and_the_share_is_of_these_draws(tmp_path, capsys):
+    """The first row repeats tables' seed and draws, so it is NF's interval in ``primary_b.csv`` (NF minus N, not
+    the reverse, not NR); then one row per sweep seed and the long run; the share is of the draws at or below 0."""
+    args = _tree(tmp_path)
+    vn.main(args + ["--out", str(tmp_path / "o")])
+    nf = pd.read_csv(tmp_path / "o" / "primary_b.csv").set_index("arm").loc["NF"]
+    vn.main(_sensitivity_args(tmp_path) + ["--n-boot", "200", "--seeds", "1,2,3", "--long", "400,5"])
+    s = pd.read_csv(tmp_path / "s" / "nf_seed_sensitivity.csv")
+    assert list(s.columns) == ["run", "n_boot", "seed", "diff_lo", "diff_hi", "share_at_or_below_0"]
+    assert list(s.run) == ["registered"] + ["seed sweep"] * 3 + ["long"]
+    assert list(s.seed) == [vn.SEED, 1, 2, 3, 5] and list(s.n_boot) == [200, 200, 200, 200, 400]
+    assert (s.loc[0, "diff_lo"], s.loc[0, "diff_hi"]) == (nf.diff_lo, nf.diff_hi)
+    # the share, recomputed from the same bootstrap on NF's crops
+    cities, _ = vg.load_cities_file(str(tmp_path / "cities.txt"))
+    listed = va.load_listed(str(tmp_path / "round3"), cities)
+    uids = set(vn.sample(listed, NF_N).label_uid)
+    f = va.compare(listed, uids, {"arm": va.leg_rows(str(tmp_path / "scores" / vn.LEGS["NF"]))[0],
+                                  "n": va.leg_rows(str(tmp_path / "scores" / vn.LEGS["N"]))[0]})
+    b = va.deployment_bootstrap(f, ["arm", "n"], 400, 5)
+    assert s.loc[4, "share_at_or_below_0"] == pytest.approx(np.mean(b[:, 0] - b[:, 1] <= 0), abs=1e-6)
+    assert 0 < s.loc[4, "share_at_or_below_0"] < 1
+    out = capsys.readouterr().out
+    assert f"lower bound above 0 at {int((s.diff_lo[1:4] > 0).sum())} of 3 seeds" in out
+
+
+def test_sensitivity_counts_a_zero_draw_at_or_below_0(tmp_path, capsys):
+    """NF scored exactly as N: every draw's difference is 0, so the share is 1 and no lower bound is above 0."""
+    _tree(tmp_path)
+    for t in TYPES:
+        nf, n = (tmp_path / "scores" / vn.LEGS[k] / f"{t}.csv" for k in ("NF", "N"))
+        d = pd.read_csv(nf)
+        d["p_incorrect"] = d.label_uid.map(pd.read_csv(n).set_index("label_uid").p_incorrect)
+        d.to_csv(nf, index=False)
+    vn.main(_sensitivity_args(tmp_path) + ["--n-boot", "50", "--seeds", "1,2", "--long", "50,1"])
+    s = pd.read_csv(tmp_path / "s" / "nf_seed_sensitivity.csv")
+    assert (s.share_at_or_below_0 == 1.0).all() and (s.diff_lo == 0).all() and (s.diff_hi == 0).all()
+    assert "lower bound above 0 at 0 of 2 seeds" in capsys.readouterr().out
+
+
+def test_sensitivity_defaults_and_guards(tmp_path):
+    assert vn.SENSITIVITY_SEEDS == tuple(range(1, 41)) and vn.SENSITIVITY_LONG == (40000, 12345)
+    _tree(tmp_path, nf_missing=1)
+    with pytest.raises(SystemExit, match="NF or N on NF's crops"):
+        vn.main(_sensitivity_args(tmp_path) + ["--n-boot", "50", "--seeds", "1", "--long", "50,1"])
+    for bad in ("60", "60,3,0"):                       # --long is refused when parsed, before any run
+        with pytest.raises(SystemExit) as e:
+            vn.main(_sensitivity_args(tmp_path) + ["--long", bad])
+        assert e.value.code == 2
+
+
+def test_wave2_label_types_leave_out_a_type_wholly_in_wave1(tmp_path):
+    args = _tree(tmp_path, wave1_type="Crosswalk")
+    vn.main(args + ["--out", str(tmp_path / "o")])
+    a = pd.read_csv(tmp_path / "o" / "primary_a.csv").set_index("crops")
+    assert a.loc["all", "label_types"] == "Crosswalk,CurbRamp,NoCurbRamp"
+    assert a.loc["wave2", "label_types"] == "CurbRamp,NoCurbRamp"
+
+
+def test_an_unscored_n_row_on_an_n2_crop_reads_not_read_with_complete_false(tmp_path):
+    """One crop of N has only an unscored row (not a missing row): A, the replicate and both arms are not read, the
+    arms' per-type rows keep only the type N finished, and ``complete`` says so on every not-read row."""
+    args = _tree(tmp_path)
+    uid = pd.read_csv(tmp_path / "scores" / vn.LEGS["N2"] / "NoCurbRamp.csv").label_uid.iloc[0]
+    p = tmp_path / "scores" / vn.LEGS["N"] / "NoCurbRamp.csv"
+    d = pd.read_csv(p)
+    d["unscored_reason"] = d.unscored_reason.astype(object)
+    d.loc[d.label_uid == uid, ["p_incorrect", "unscored_reason"]] = [np.nan, "unparsed reply"]
+    d.to_csv(p, index=False)
+    vn.main(args + ["--out", str(tmp_path / "o")])
+    o = tmp_path / "o"
+    assert len(pd.read_csv(o / "primary_a.csv")) == 0
+    pt = pd.read_csv(o / "per_type.csv")
+    for leg in ("N", "NF", "NR"):
+        assert list(pt[pt.leg == leg].label_type) == ["CurbRamp"], leg
+    assert "N2" not in set(pt.leg)
+    rep = pd.read_csv(o / "replicate.csv").iloc[0]
+    assert not rep.complete and pd.isna(rep["diff"])
+    b = pd.read_csv(o / "primary_b.csv").set_index("arm")
+    assert set(b.outcome) == {"not read"} and not b.complete.any()
+
+
+def test_complete_is_false_on_an_arm_not_read_for_want_of_the_replicate(tmp_path):
+    vn.main(_tree(tmp_path, n2_missing=2) + ["--out", str(tmp_path / "o")])
+    b = pd.read_csv(tmp_path / "o" / "primary_b.csv").set_index("arm")
+    assert set(b.outcome) == {"not read"} and not b.complete.any()
+    cov = pd.read_csv(tmp_path / "o" / "coverage.csv").set_index("leg")
+    assert cov.loc[vn.LEGS["NF"], "complete"] and not cov.loc[vn.LEGS["N2"], "complete"]
+
+
+def test_a_flash_crop_missing_outside_ns_types_still_exits_cleanly(tmp_path):
+    """N lacks a wave-2 NoCurbRamp crop and Flash 11-12 a wave-1 one: a clean exit naming the Flash run, not a NaN
+    error from a per-type row."""
+    args = _tree(tmp_path)
+    nr = set(pd.read_csv(tmp_path / "scores" / vn.LEGS["NR"] / "NoCurbRamp.csv").label_uid)
+    p = tmp_path / "scores" / vn.LEGS["N"] / "NoCurbRamp.csv"
+    d = pd.read_csv(p)
+    d[d.label_uid != next(u for u in d.label_uid if u not in nr)].to_csv(p, index=False)
+    p = tmp_path / "staging" / vn.FLASH_1112 / "NoCurbRamp.csv"
+    d = pd.read_csv(p)
+    d[d.label_uid != sorted(nr)[0]].to_csv(p, index=False)
+    with pytest.raises(SystemExit, match=f"Flash zero-shot run {vn.FLASH_1112} lacks 1 of the 132 listed crops"):
+        vn.main(args + ["--out", str(tmp_path / "o")])
+
+
+def test_an_arm_with_no_rows_is_not_run_not_not_read(tmp_path):
+    args = _tree(tmp_path)
+    for t in TYPES:
+        os.remove(tmp_path / "scores" / vn.LEGS["NF"] / f"{t}.csv")
+    vn.main(args + ["--out", str(tmp_path / "o")])
+    b = pd.read_csv(tmp_path / "o" / "primary_b.csv").set_index("arm")
+    assert b.loc["NF", "outcome"] == "not run" and b.loc["NR", "outcome"] != "not read"
