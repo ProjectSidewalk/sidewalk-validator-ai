@@ -7,9 +7,30 @@ who voted on the same labels sided with those Disagrees only about half the time
 database side. The scripts are `analysis/ai_disagree_to_unsure.sh` (dry run and update) and
 `analysis/ai_disagree_census.sh` (the census). The test is `tests/test_ai_disagree_to_unsure.py`.
 
-**Status:** the scripts have been tested only on a throwaway Postgres 16 with a minimal schema (below). Nobody has
-run them on the test instance (6432) or on production yet. Until someone does, the only numbers here are the
-2026-10-24 census.
+**Status (2026-12-09): done.** New AI Disagree votes stopped on 2026-10-27 (step 1 below). On 2026-12-09 the script
+converted the test instance (436 votes, 6 cities) and then production (98,313 votes, 53 cities), one city per
+transaction, with no failures. Afterwards no AI Disagree vote was left in either database, and the app's own
+recount, accuracy and quality SQL found nothing to change on any label the AI voted on or on its labelers. The
+backups are on the database host under `~/ai-disagree/` of the person who ran it. The whole production run took
+about five minutes; the largest city took 45 s end to end.
+
+## The numbers on 2026-12-09 (production, 64 schemas; the dry run, which the apply matched)
+
+| | |
+|---|---|
+| AI Disagree votes to convert (53 cities; 6,469 on deleted or tutorial labels) | 98,313 |
+| labels recounted | 98,364 |
+| `correct` FALSE → NULL / NULL → TRUE / unchanged | 43,058 / 15,374 / 39,932 |
+| labels that become visible right away | 27,946 |
+| labelers whose `high_quality` flips low → high / high → low | 53 / 3 |
+| labels those flips un-hide / hide, AI-voted or not | 20,622 / 61 |
+| labels still hidden because their labeler stays low quality | 7,956 |
+
+A plain recount with no conversion would change 68 labels and 8 `user_stat` rows: counts that had already drifted,
+which the script also puts right. The three high → low flips are labelers the conversion lifts from under 50
+judged labels to 50 or more (a tie the AI had made becomes a correct label) while their accuracy is still not above
+60%. The test instance holds 436 AI Disagree
+votes. The whole production dry run takes about 17 s.
 
 ## The numbers so far (census of 2026-10-24, before any change)
 
@@ -31,12 +52,10 @@ This doc will name cities only after the dry run has been run and each city has 
 
 ## Three steps, and who does each
 
-1. **Stop new AI Disagree votes** (SidewalkWebpage; a code or config change, not in this repo). The AI's vote is
-   set in `AiService.scala:181-186`. The vote is the model's verdict when its served accuracy is at least
-   `city-params.ai-validation-min-accuracy.<city>`, and Unsure otherwise. `city-params.ai-validation-enabled.<city>`
-   (both in `conf/cityparams.conf`) turns AI votes off altogether. Raising the minimum above 1.0 makes every AI vote
-   Unsure. That includes its Agrees, so stopping only the Disagrees needs a small code change. **Do this first.**
-   Otherwise the AI keeps casting Disagrees after step 2, and the script's `after` row shows them.
+1. **Stop new AI Disagree votes. Done on 2026-10-27, in sidewalk-ai-api.** Every `incorrect` accuracy map is capped
+   at 0.9199 (sidewalk-ai-api#19), under the website's 0.92 gate (`city-params.ai-validation-min-accuracy.<city>`),
+   so the website files every AI Disagree as Unsure. Production has no AI Disagree vote after 2026-10-27. If a
+   later map lifts that cap, the AI casts Disagrees again and the script's `after` row shows them.
 2. **Convert the AI's existing Disagree votes to Unsure** (this script, `--apply`). This keeps the record that the AI
    looked at the label, as Mikey suggested on the issue.
 3. **Recompute what those votes decided**: each label's counts and `correct`, then each labeler's
@@ -63,8 +82,9 @@ read as Unsure.
 2. It writes the AI's Disagree rows to the backup CSV, using a read-only connection: `schema_name,
    label_validation_id, label_id, label_type, validation_result, end_timestamp`.
 3. It opens one transaction (`SET TRANSACTION READ WRITE` lifts the read-only default for that transaction alone,
-   with a 10 s lock timeout) and runs four steps. Each step prints its row count to stderr and is checked against
-   the dry run:
+   with a 10 s lock timeout). It first locks the `label` rows of the backed-up votes. The app locks a label's row
+   before it saves a vote on it, so a vote being saved at that moment is counted, and a later one waits for the
+   commit. It then runs four steps. Each step prints its row count to stderr and is checked against the dry run:
    1. `label_validation`: exactly the rows in the backup that are still AI Disagree become `Unsure`. The city aborts
       if the count differs from the backup's row count.
    2. Labels: the port of `LabelTable.recalculateValidationCountsWhere` on every label the AI voted on. This is what
@@ -132,7 +152,7 @@ first.
 
 ### Which labels the map and Gallery show
 
-The visibility columns use the Gallery's server-side rule (`LabelTable.getGalleryLabelsQuery`, lines 2024-2050):
+The visibility columns use the Gallery's server-side rule (`LabelTable.getGalleryLabelsQuery`):
 `(labeler high_quality OR correct = TRUE) AND correct IS DISTINCT FROM FALSE AND (disagree_count < 3 OR
 disagree_count < 2 * agree_count)`. The pages' default filters add the following on top of that rule:
 
@@ -141,10 +161,8 @@ disagree_count < 2 * agree_count)`. The pages' default filters add the following
   (`MapSidebarFilter`), and it hides a low-quality labeler's labels even when they are validated correct. So on the
   map, `becomes_visible_now` is about right, and a label in `becomes_visible_after_quality_flip` appears only after
   step 4.
-- **Gallery**: the default is `validationOptions=correct,unvalidated` (`conf/routes`, `GalleryFilter.js`), so
-  "unsure" is off. A label whose AI vote becomes Unsure has `correct` NULL with at least one vote, so it counts as
-  unsure. It **stays out of the default Gallery** until a human votes it correct. This includes every lone-AI
-  label. The dry-run columns do not model this default.
+- **Gallery**: since SidewalkWebpage#5992 (v11.21.0) the default shows unsure labels too, so a label whose AI vote
+  becomes Unsure (`correct` NULL with one vote) appears there like an unvalidated one.
 - The public API applies neither page filter.
 
 ## Commands
@@ -166,32 +184,31 @@ analysis/ai_disagree_to_unsure.sh -t > ~/ai-disagree/test_after.csv
 analysis/ai_disagree_to_unsure.sh > ~/ai-disagree/prod_dry_run.csv
 analysis/ai_disagree_census.sh > ~/ai-disagree/prod_census.csv
 
-# 3. Once step 1 (stop new Disagrees) is deployed, apply off-peak. It asks you to type the database name first.
-#    Try one city first, e.g. --cities seattle.
+# 3. Apply off-peak. It asks you to type the database name first. Try one city first, e.g. --cities seattle.
 analysis/ai_disagree_to_unsure.sh --apply --backup-dir ~/ai-disagree/prod > ~/ai-disagree/prod_apply.csv
 ```
 
 **There is no single quiet hour across the cities.** The nightly AI validation job (`ScheduledJobs.GetAiValidations`,
 00:30) and the user-stats job (`UserStats`, 01:30) are both shifted by each city's `config.offset_hours`
-(`GetAiValidationsActor.scala:34-45`), so they run at a different time in each schema. In a long run over every
-city, a non-zero `after` `ai_disagree_rows` for one city can be that city's nightly AI job firing between its backup
-and its write, not step 1 missing. Rather than one run over all 52 schemas, apply in `--cities` batches that avoid
-each batch's job hours, with a dry run right before each batch.
+(`GetAiValidationsActor.scala:34-45`), so they run at a different time in each schema. Neither can cast a Disagree
+any more, but both write to the tables the script locks, so a city converted during its own job hour can wait on a
+lock or make the job wait. Applying in `--cities` batches that avoid each batch's job hours keeps them apart.
 
 `--apply` creates `<backup-dir>/run-<UTC time>/` and never overwrites an earlier run. For each city it writes
 `<schema>_ai_disagree_votes.csv` and `<schema>_report.csv` (the before and after rows). Each city's transaction locks
-the labels and `user_stat` rows it updates until it commits. How long that takes has not been measured; the 6432
-rehearsal is where to measure it (time each city), before choosing batches for production. Run it off-peak. A city that fails
-rolls back whole. The script then goes on to the next city and exits 1 at the end, naming the cities that failed.
+the labels and `user_stat` rows it updates until it commits. In the rehearsal on real tables that was about 4 s for
+a city with 13,000 votes to convert; a vote on one of those labels waits that long. Run it off-peak. A city that
+fails rolls back whole. The script then goes on to the next city and exits 1 at the end, naming the cities that failed.
 
 ### Checks afterwards
 
 - Rerun the dry run. Every city's `ai_disagree_rows` and `labels_recounted` should be 0. A non-zero
-  `ai_disagree_rows` means the AI voted Disagree after the backup was taken: step 1 is not in place, or it is not
-  yet deployed to that city.
+  `ai_disagree_rows` means the AI voted Disagree after the backup was taken: the cap in step 1 is gone. A non-zero
+  `labels_recounted` alone is a label whose counts are off its votes. A rerun skips a city with nothing left to
+  convert, so fix that with the recount in the next point.
 - In each city's admin API, `POST /adminapi/recalculateValidationCounts` recounts every label in that city. It
   should return `{"labels_updated": 0}`, or only labels the AI never voted on whose counts had drifted.
-- `GET /adminapi/updateUserStats` (with no `hoursCutoff`, it covers every user since the beginning) recomputes
+- `POST /adminapi/updateUserStats` (with no `hoursCutoff`, it covers every user since the beginning) recomputes
   accuracy and `high_quality` for everyone. It also recomputes audited distance and labels-per-meter, so its
   "updated for N users" can be non-zero for reasons unrelated to this change. Compare it with a run of the same
   call before the apply if you want a clean signal.
@@ -211,8 +228,18 @@ FROM b WHERE label_validation.label_validation_id = b.label_validation_id
   AND b.schema_name = current_schema() AND label_validation.validation_result = 'Unsure';
 ```
 
-Then `POST /adminapi/recalculateValidationCounts` and `GET /adminapi/updateUserStats` restore the counts, accuracy
+Then `POST /adminapi/recalculateValidationCounts` and `POST /adminapi/updateUserStats` restore the counts, accuracy
 and quality flags.
+
+### What follows on its own
+
+- **Clusters and the API.** The nightly clustering job re-clusters every region whose set of eligible labels
+  changed (`ClusteringSessionTable.getRegionsToCluster`), so the returned labels reach the clusters and the API
+  the night after a city is converted. Expect that night's job to redo many regions.
+- **The validation queue.** A label whose only vote is now an AI Unsure is served like an unvoted one
+  (SidewalkWebpage#5833), ahead of labels the AI agreed with.
+- **The reliability score.** The AI's Disagree votes no longer exist to grade anyone, which is what
+  SidewalkWebpage#5974 waits for.
 
 ## Where the port differs from the Scala, and why
 
@@ -250,5 +277,13 @@ labelers at exactly 50 validations and exactly 0.6 accuracy, a manually low-qual
 - that a step count that disagrees with the backup rolls the city back whole;
 - the census's counts.
 
-What it cannot check is the real schema and data. Indexes, triggers, the row counts' effect on run time and lock
-duration, and anything about the 6432 copy show up only in the rehearsal (step 1 under Commands).
+- that a vote being saved while the write runs ends up in the label's counts.
+
+**Rehearsal on real tables (2026-12-09).** `label`, `label_validation`, `user_stat`, `audit_task`, `config` and
+`play_evolutions` of two large cities were copied, with their indexes, from a development dump into a throwaway
+Postgres 18. After `--apply`: only the backed-up votes changed, and only their `validation_result`; only AI-voted
+labels changed, and only their four count columns; only `own_labels_validated`, `accuracy` and `high_quality`
+changed in `user_stat`. The app's own recount, accuracy and quality SQL (pasted from SidewalkWebpage at
+`709329378`) then found nothing left to change on those labels and labelers. The undo SQL put every vote back.
+None of the three tables has a trigger. The functions the port copies are unchanged between `7215f10e0` and
+`709329378`.
