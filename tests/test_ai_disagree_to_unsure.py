@@ -161,8 +161,8 @@ class Pg:
             flags += ["-e", f"{k}={v}"]
         return ["docker", "exec", "-i", *flags, self.container, *argv], None
 
-    def sql(self, query, db=DB):
-        argv, env = self._cmd(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", db], self.env)
+    def sql(self, query):
+        argv, env = self._cmd(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", DB], self.env)
         out = subprocess.run(argv, input=query, capture_output=True, text=True, env=env)
         if out.returncode != 0:
             raise RuntimeError(out.stderr)
@@ -194,6 +194,17 @@ class Pg:
         d = f"/tmp/ai-disagree-{uuid.uuid4().hex[:8]}"
         subprocess.run(["docker", "exec", self.container, "mkdir", "-p", d], check=True)
         return d
+
+
+def wait_for_open_vote():
+    """Shell that holds the write back until the other session has its vote half-saved; fails the run after 10 s."""
+    return ("  for _ in $(seq 100); do\n"
+            f"    n=$(PGOPTIONS= psql -X -q -At -d {DB} -c \"SELECT COUNT(*) FROM pg_stat_activity"
+            " WHERE state = 'active' AND query LIKE 'SELECT pg_sleep(3)%'\")\n"
+            "    [[ \"$n\" -ge 1 ]] && break\n"
+            "    sleep 0.1\n"
+            "  done\n"
+            "  [[ \"$n\" -ge 1 ]] || { echo 'the other session never got its vote half-saved' >&2; exit 1; }\n")
 
 
 def _docker_ok():
@@ -345,13 +356,13 @@ def test_apply_converts_and_recomputes(seeded):
     assert int(dry["labels_recounted"]) == 0 and int(dry["stat_rows_rewritten"]) == 0
 
 
-def test_apply_rolls_back_when_a_step_is_off(seeded):
+def test_apply_rolls_back_when_a_step_is_off(seeded, tmp_path):
     """A backup that does not match the database (here: a row the database does not have) aborts the city whole."""
     before = snapshot(seeded, "sidewalk_testa")
     backup = seeded.tmpdir()
     # Make step 1 change fewer rows than the backup holds: flip one AI vote to Unsure after the backup is taken by
     # running the apply with a PSQL wrapper that does so just before the write transaction.
-    wrapper = Path(os.environ.get("TMPDIR", "/tmp")) / f"psql-wrap-{uuid.uuid4().hex[:6]}.sh"
+    wrapper = tmp_path / "psql-wrap.sh"
     wrapper.write_text(
         "#!/bin/bash\n"
         "# Before the write connection (the only one with a lock_timeout), sneak one vote out of Disagree.\n"
@@ -362,7 +373,6 @@ def test_apply_rolls_back_when_a_step_is_off(seeded):
         "fi\n"
         "exec psql \"$@\"\n")
     target = seeded.put(wrapper)
-    wrapper.unlink()
     env_backup = dict(seeded.env)
     seeded.env = {**seeded.env, "PSQL": f"bash {target}"}
     try:
@@ -379,12 +389,12 @@ def test_apply_rolls_back_when_a_step_is_off(seeded):
     assert snapshot(seeded, "sidewalk_testa") == before
 
 
-def test_apply_counts_a_vote_saved_during_the_write(seeded):
+def test_apply_counts_a_vote_saved_during_the_write(seeded, tmp_path):
     """A human vote saved the way the app saves it, still uncommitted when the write starts, ends up in the counts."""
     backup = seeded.tmpdir()
     # Just before the write connection opens, another session locks label 1, bumps its count and inserts the vote
     # (ValidationService.insert's order), then holds its transaction open while the script's write runs.
-    wrapper = Path(os.environ.get("TMPDIR", "/tmp")) / f"psql-wrap-{uuid.uuid4().hex[:6]}.sh"
+    wrapper = tmp_path / "psql-wrap.sh"
     wrapper.write_text(
         "#!/bin/bash\n"
         "if [[ \"$*\" == *lock_timeout* ]]; then\n"
@@ -396,12 +406,10 @@ def test_apply_counts_a_vote_saved_during_the_write(seeded):
         "SELECT vote(1, 'H1', 'Agree');\n"
         "SELECT pg_sleep(3);\n"
         "COMMIT;\n"
-        "SQL\n"
-        "  sleep 1\n"
+        "SQL\n" + wait_for_open_vote() +
         "fi\n"
         "exec psql \"$@\"\n")
     target = seeded.put(wrapper)
-    wrapper.unlink()
     env_backup = dict(seeded.env)
     seeded.env = {**seeded.env, "PSQL": f"bash {target}"}
     try:

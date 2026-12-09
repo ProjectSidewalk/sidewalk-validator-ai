@@ -29,8 +29,7 @@ about five minutes; the largest city took 45 s end to end.
 A plain recount with no conversion would change 68 labels and 8 `user_stat` rows: counts that had already drifted,
 which the script also puts right. The three high → low flips are labelers the conversion lifts from under 50
 judged labels to 50 or more (a tie the AI had made becomes a correct label) while their accuracy is still not above
-60%. The test instance holds 436 AI Disagree
-votes. The whole production dry run takes about 17 s.
+60%. The whole production dry run takes about 17 s.
 
 ## The numbers so far (census of 2026-10-24, before any change)
 

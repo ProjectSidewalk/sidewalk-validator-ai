@@ -11,9 +11,6 @@ leftover Disagree vote, and labelers whose quality flag flips each way or who dr
 """
 import csv
 import io
-import os
-import uuid
-from pathlib import Path
 
 import test_ai_disagree_to_unsure as base
 from test_ai_disagree_to_unsure import AI, rows, snapshot
@@ -147,12 +144,11 @@ def assessments(pg):
                   "FROM sidewalk_testa.label_ai_assessment")
 
 
-def psql_wrapper(pg, before_write):
+def psql_wrapper(pg, tmp_path, before_write):
     """A PSQL stand-in that runs `before_write` (shell) just before the write connection opens."""
-    wrapper = Path(os.environ.get("TMPDIR", "/tmp")) / f"psql-wrap-{uuid.uuid4().hex[:6]}.sh"
+    wrapper = tmp_path / "psql-wrap.sh"
     wrapper.write_text(f"#!/bin/bash\nif [[ \"$*\" == *lock_timeout* ]]; then\n{before_write}\nfi\nexec psql \"$@\"\n")
     target = pg.put(wrapper)
-    wrapper.unlink()
     return f"bash {target}"
 
 
@@ -230,14 +226,14 @@ def test_apply_regates_and_recomputes(pg):
     assert "nothing to re-gate in sidewalk_testa" in again.stderr
 
 
-def test_apply_rolls_back_when_a_step_is_off(pg):
+def test_apply_rolls_back_when_a_step_is_off(pg, tmp_path):
     """A vote that changes between the backup and the write aborts the city whole."""
     seed(pg)
     before = snapshot(pg, "sidewalk_testa")
     sneak = (f"  PGOPTIONS= psql -X -q -d {base.DB} -c \"UPDATE sidewalk_testa.label_validation "
              f"SET validation_result = 'Agree' WHERE label_id = 1 AND user_id = '{AI}'\" >/dev/null")
     env_backup = dict(pg.env)
-    pg.env = {**pg.env, "PSQL": psql_wrapper(pg, sneak)}
+    pg.env = {**pg.env, "PSQL": psql_wrapper(pg, tmp_path, sneak)}
     try:
         out = pg.run(SCRIPT, "--cities", "testa", "--apply", "--yes", "--backup-dir", pg.tmpdir())
     finally:
@@ -250,7 +246,7 @@ def test_apply_rolls_back_when_a_step_is_off(pg):
     assert snapshot(pg, "sidewalk_testa") == before
 
 
-def test_apply_counts_a_vote_saved_during_the_write(pg):
+def test_apply_counts_a_vote_saved_during_the_write(pg, tmp_path):
     """A human vote saved the way the app saves it, still uncommitted when the write starts, ends up in the counts."""
     seed(pg)
     save_vote = (f"  PGOPTIONS= psql -X -q -d {base.DB} >/dev/null 2>&1 <<'SQL' &\n"
@@ -261,10 +257,9 @@ def test_apply_counts_a_vote_saved_during_the_write(pg):
                  "SELECT vote(3, 'H1', 'Agree');\n"
                  "SELECT pg_sleep(3);\n"
                  "COMMIT;\n"
-                 "SQL\n"
-                 "  sleep 1")
+                 "SQL\n" + base.wait_for_open_vote().rstrip("\n"))
     env_backup = dict(pg.env)
-    pg.env = {**pg.env, "PSQL": psql_wrapper(pg, save_vote)}
+    pg.env = {**pg.env, "PSQL": psql_wrapper(pg, tmp_path, save_vote)}
     try:
         out = pg.run(SCRIPT, "--cities", "testa", "--apply", "--yes", "--backup-dir", pg.tmpdir())
     finally:
