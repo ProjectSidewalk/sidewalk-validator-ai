@@ -379,6 +379,42 @@ def test_apply_rolls_back_when_a_step_is_off(seeded):
     assert snapshot(seeded, "sidewalk_testa") == before
 
 
+def test_apply_counts_a_vote_saved_during_the_write(seeded):
+    """A human vote saved the way the app saves it, still uncommitted when the write starts, ends up in the counts."""
+    backup = seeded.tmpdir()
+    # Just before the write connection opens, another session locks label 1, bumps its count and inserts the vote
+    # (ValidationService.insert's order), then holds its transaction open while the script's write runs.
+    wrapper = Path(os.environ.get("TMPDIR", "/tmp")) / f"psql-wrap-{uuid.uuid4().hex[:6]}.sh"
+    wrapper.write_text(
+        "#!/bin/bash\n"
+        "if [[ \"$*\" == *lock_timeout* ]]; then\n"
+        f"  PGOPTIONS= psql -X -q -d {DB} >/dev/null 2>&1 <<'SQL' &\n"
+        "SET search_path = sidewalk_testa, public;\n"
+        "BEGIN;\n"
+        "SELECT 1 FROM label WHERE label_id = 1 FOR UPDATE;\n"
+        "UPDATE label SET agree_count = agree_count + 1, correct = TRUE WHERE label_id = 1;\n"
+        "SELECT vote(1, 'H1', 'Agree');\n"
+        "SELECT pg_sleep(3);\n"
+        "COMMIT;\n"
+        "SQL\n"
+        "  sleep 1\n"
+        "fi\n"
+        "exec psql \"$@\"\n")
+    target = seeded.put(wrapper)
+    wrapper.unlink()
+    env_backup = dict(seeded.env)
+    seeded.env = {**seeded.env, "PSQL": f"bash {target}"}
+    try:
+        out = seeded.run(SCRIPT, "--cities", "testa", "--apply", "--yes", "--backup-dir", backup)
+    finally:
+        seeded.env = env_backup
+    assert out.returncode == 0, out.stderr
+    assert seeded.sql("SELECT agree_count, disagree_count, unsure_count, correct FROM sidewalk_testa.label "
+                      "WHERE label_id = 1") == "1|0|1|t"
+    assert int(rows(out.stdout)[("after", "sidewalk_testa")]["labels_recounted"]) == 0
+    assert "counts are off their votes" not in out.stderr
+
+
 def test_census(seeded):
     out = seeded.run(CENSUS)
     assert out.returncode == 0, out.stderr

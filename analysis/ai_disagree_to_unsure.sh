@@ -359,6 +359,14 @@ BEGIN
         RAISE EXCEPTION 'the backup file did not load whole';
     END IF;
 
+    -- Hold the labels about to be recounted before reading any votes. The app locks a label's row before it saves a
+    -- vote on it (ValidationService.insert), so a vote being saved right now lands first and step 2 counts it, and a
+    -- later one waits for this transaction. Without the lock, step 2 can write counts that leave that vote out.
+    PERFORM 1 FROM label
+    WHERE label_id IN (SELECT label_id FROM ai_disagree_backup)
+    ORDER BY label_id
+    FOR UPDATE;
+
     -- Step 1: the AI's Disagree votes, exactly the rows in the backup, become Unsure.
     UPDATE label_validation SET validation_result = 'Unsure'
     FROM ai_disagree_backup
@@ -531,9 +539,12 @@ else
     echo "after,$after"
     after_rows+="after,$after"$'\n'
     echo "after,$after" >> "$report_file"
-    if [[ "$(cut -d, -f2,4 <<< "$after")" != "0,0" ]]; then
-      echo "  NOTE: $s still has AI Disagree rows or recounts after the apply (votes cast since the backup?):" \
-           "rerun for it once the AI has stopped voting Disagree." >&2
+    if [[ "$(cut -d, -f2 <<< "$after")" != "0" ]]; then
+      echo "  NOTE: $s still has AI Disagree rows after the apply (cast since the backup): rerun for it once the AI" \
+           "has stopped voting Disagree." >&2
+    elif [[ "$(cut -d, -f4 <<< "$after")" != "0" ]]; then
+      echo "  NOTE: $s still has labels whose counts are off their votes after the apply. A rerun will not fix" \
+           "them (there is nothing left to convert): POST /adminapi/recalculateValidationCounts in that city." >&2
     fi
   done
   printf '%s' "$before_rows" | sum_rows before
