@@ -241,6 +241,80 @@ and quality flags.
 - **The reliability score.** The AI's Disagree votes no longer exist to grade anyone, which is what
   SidewalkWebpage#5974 waits for.
 
+## Second half: re-gating the old models' other votes
+
+`analysis/ai_regate_old_votes.sh` finishes what #5793 proposed. It gives every vote the old models cast the vote the
+production-calibrated maps give its stored verdict and confidence, then recomputes labels and labelers exactly as
+above. It is `ai_disagree_to_unsure.sh` with the vote rule swapped; the recount, the lock, the checks, the backup and
+the report work the same way. **Status (2026-12-09): done.** It re-gated the test instance (357 votes, 8 cities)
+and then production (135,482 votes, 53 cities), one city per transaction, with no failures, and production's
+figures matched the dry run below exactly. Afterwards the dry run found nothing left to change, every one of the
+1,020,049 old-model votes sat on its map's side of the gate, and the app's own recount, accuracy and quality SQL
+found nothing to change on any label the AI voted on or on its labelers. The backups are on the database host under
+`~/ai-regate/` of the person who ran it.
+
+**Which maps.** The five `accuracy_mappings/*.json` at sidewalk-ai-api `745e0c5` (PR #16), which
+`calibration/calibrate_from_production.py` fitted on 14 months of the old models' production outcomes
+([calibration-2026-10.md](calibration-2026-10.md)). They were merged on 2026-10-18 but never served: production went
+from API 1.0.4 straight to the retrained models (1.2.0) on 2026-10-27, so every old-model vote was cast under the
+2025 maps. A vote is Agree when the verdict is Agree and its confidence reaches the lowest point where the model's
+`correct` map serves 0.92 or more, and Unsure otherwise:
+
+| model | Crosswalk | CurbRamp | NoCurbRamp | Obstacle | SurfaceProblem |
+|---|---|---|---|---|---|
+| Agree from confidence | 0.8825 | 0.855 | 0.999 | 0.999996 | 0.999987 |
+
+No `incorrect` map reaches 0.92, so a Disagree verdict is Unsure, which is what the first half did.
+
+**Which votes.** The AI's votes linked from a `label_ai_assessment` row made from 2025-08-16 on by a model whose
+`validator_training_date` is before 2026-10 (the stored date is 2025-01-25 or 2025-08-15 for the old weights and
+2026-10-20 for the retrained ones). The retrained models' votes and the 163 assessments from before 2025-08-16 are
+left alone, and so is `label_ai_assessment` itself.
+
+**The numbers on 2026-12-09 (production, 64 schemas; the dry run, which the apply matched).**
+
+| | |
+|---|---|
+| votes that change (53 cities) | 135,482 |
+| Unsure → Agree (Crosswalk, CurbRamp, Obstacle) | 47,512 |
+| Agree → Unsure (NoCurbRamp, SurfaceProblem) | 87,970 |
+| labels that become correct (NULL → TRUE) | 21,161 |
+| labels that lose `correct` (TRUE → NULL) | 34,392 |
+| labels that become incorrect (NULL → FALSE: the AI's Agree had tied a human Disagree) | 3,858 |
+| labels that stop being incorrect (FALSE → NULL) | 959 |
+| labels that become visible / hidden | 6,240 / 7,458 |
+| labelers whose `high_quality` flips low → high / high → low | 4 / 4 |
+| labels those flips un-hide / hide | 408 / 981 |
+
+**Report columns that differ from the first script's.** `votes_to_change`, `unsure_to_agree` and `agree_to_unsure`
+replace `ai_disagree_rows`; `true_to_null` and `null_to_false` join the other `correct` transitions, and
+`other_transition` is only a label going straight between correct and incorrect; `newly_judged` mirrors
+`no_longer_judged`. The backup is `<schema>_regated_votes.csv`: `schema_name, label_validation_id, label_id,
+label_type, old_result, new_result, end_timestamp, validator_model_id, validation_confidence`.
+
+**Commands.** As in "Commands" above with the other script name, test instance first (this is what was run):
+
+```bash
+analysis/ai_regate_old_votes.sh -t --apply --backup-dir ~/ai-regate/test > ~/ai-regate/test_apply.csv
+analysis/ai_regate_old_votes.sh --cities <one city> --apply --backup-dir ~/ai-regate/prod > ~/ai-regate/prod_one.csv
+```
+
+**Undoing it** for one city, then the two admin endpoints as above:
+
+```sql
+CREATE TEMP TABLE b (schema_name TEXT, label_validation_id INT, label_id INT, label_type TEXT, old_result TEXT,
+                     new_result TEXT, end_timestamp TEXT, validator_model_id TEXT, validation_confidence TEXT);
+\copy b FROM '<csv>' WITH (FORMAT csv, HEADER true)
+UPDATE label_validation SET validation_result = b.old_result::validation_option
+FROM b WHERE label_validation.label_validation_id = b.label_validation_id
+  AND b.schema_name = current_schema() AND label_validation.validation_result::TEXT = b.new_result;
+```
+
+**How it was checked.** `tests/test_ai_regate_old_votes.py` covers each way a vote can move and each vote that must
+stay. In the rehearsal on two large cities' real tables (Postgres 18), every one of the 260,377 old-model votes
+ended up equal to the vote the five map files give through the API's own lookup, computed separately in Python;
+only the backed-up votes moved; and the app's own recount, accuracy and quality SQL found nothing left to change.
+
 ## Where the port differs from the Scala, and why
 
 - **The scope is every label the AI voted on.** That is `recalculateValidationCounts(Some(<AI user_id>))`, not just
