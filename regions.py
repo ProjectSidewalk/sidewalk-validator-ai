@@ -79,8 +79,8 @@ def load_listing(path=None, fetch=None):
     entries = _entries(listing)
     missing = [str(c.get("city_id")) for c in entries if not c.get("country_id")]
     if missing:
-        raise ValueError(f"listing has no country_id for {len(missing)} deployment(s); re-fetch: "
-                         "curl -s https://sidewalk-teaneck.cs.washington.edu/v3/api/cities > cities.json")
+        raise ValueError(f"listing has no country_id for {len(missing)} deployment(s); re-fetch: curl -s "
+                         "'https://sidewalk-teaneck.cs.washington.edu/v3/api/cities?utm_source=team' > cities.json")
     return entries
 
 

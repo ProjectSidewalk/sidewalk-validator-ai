@@ -112,6 +112,7 @@ import pandas as pd
 
 import hf_cards
 import hf_croissant
+import sidewalk_api
 from data_generation import DEPTH_DATASET, PANO_ID_DTYPE
 
 LABEL_TYPES = ("CurbRamp", "NoCurbRamp", "Obstacle", "SurfaceProblem", "Crosswalk")
@@ -209,8 +210,7 @@ def city_lists(cities_api=CITIES_API, public_cities_file=None):
         return {"public": public, "non_public_terms": terms, "source": os.path.abspath(public_cities_file),
                 "read_at": read_at, "mode": "json" if text.lstrip().startswith("{") else "plain"}
     try:
-        import requests
-        r = requests.get(cities_api, timeout=60)
+        r = sidewalk_api.get(cities_api, timeout=60)
         r.raise_for_status()
         cities = r.json()["cities"]
         public = {str(c["city_id"]) for c in cities if c.get("visibility") == "public"}

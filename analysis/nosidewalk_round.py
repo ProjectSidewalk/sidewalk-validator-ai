@@ -73,6 +73,7 @@ from sklearn.metrics import roc_auc_score
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import data_generation as dg  # noqa: E402
 import nosidewalk_faces  # noqa: E402
+import sidewalk_api  # noqa: E402
 from analysis import ai_disagree_relabel as rl  # noqa: E402
 from analysis import ai_labels_eval as ale  # noqa: E402
 from analysis import nosidewalk_gate as ng  # noqa: E402
@@ -152,19 +153,18 @@ def quotas(design):
 def cmd_pull(args):
     """A fresh NoSidewalk-only rawLabels export per design city (``fetch_all.fetch_city``), refusing a city the live
     listing does not show as public: per-label files of a private deployment must not be mixed in unnoticed."""
-    import requests
     from analysis import fetch_all as fa
     if rl.inside_git_checkout(args.out):
         sys.exit(f"refusing to write rawLabels inside a git checkout: {args.out}")
     design = load_design(args.design)
-    listing = requests.get(fa.CITIES_API, timeout=60).json()["cities"]
+    listing = sidewalk_api.get(fa.CITIES_API, timeout=60).json()["cities"]
     public = {c["city_id"]: c for c in listing if c["visibility"] == "public" and c["url"]}
     missing = sorted(set(design["cities"]) - set(public))
     if missing:
         sys.exit(f"not public in the live listing: {missing}")
     os.makedirs(args.out, exist_ok=True)
     for cid in design["cities"]:
-        text, n = fa.fetch_city(requests.get, public[cid], LABEL_TYPE)
+        text, n = fa.fetch_city(sidewalk_api.get, public[cid], LABEL_TYPE)
         if text is None:
             sys.exit(f"{cid}: the whole-city export did not come back complete; rerun")
         with open(os.path.join(args.out, f"{cid}.csv"), "w") as f:

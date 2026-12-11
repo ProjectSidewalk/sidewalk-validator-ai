@@ -218,7 +218,11 @@ case "$cmd" in
       "$PY" analysis/backbone_comparison.py view --src "$R" --dst "$OUT/data" \
           --label-types "$(echo "${TYPES:-$PILOT_TYPES}" | tr ' ' ',')"
     fi
-    curl -sSf --max-time 60 "$CITIES_URL" -o "$OUT/cities.json.tmp" && mv "$OUT/cities.json.tmp" "$OUT/cities.json" \
+    # -G -d adds utm_source=team to the query, so the app's API Analytics page counts the call as ours; -A names
+    # this script (sidewalk_api.py, #142).
+    curl -sSf --max-time 60 -G -d utm_source=team \
+         -A "sidewalk-validator-ai backbone_submit (+https://github.com/ProjectSidewalk/sidewalk-validator-ai)" \
+         "$CITIES_URL" -o "$OUT/cities.json.tmp" && mv "$OUT/cities.json.tmp" "$OUT/cities.json" \
       || echo "could not save $CITIES_URL; the report will need --public-cities" >&2
     ;;
   smoke)

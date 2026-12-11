@@ -85,6 +85,7 @@ from calibration import _isotonic_map as im  # noqa: E402
 from calibration import calibrate as cal  # noqa: E402
 from analysis import slices as sl  # noqa: E402
 from data_generation import PANO_ID_DTYPE  # noqa: E402
+import sidewalk_api  # noqa: E402
 
 TYPES = ["CurbRamp", "NoCurbRamp", "Obstacle", "SurfaceProblem", "Crosswalk"]
 SPLITS = ["test", "test_heldout"]
@@ -98,7 +99,8 @@ def public_cities(path=None, timeout=60):
     """``(set_of_public_city_ids, source)``: from a saved ``/v3/api/cities`` response, a text file of ids, or the
     live API (``timeout`` seconds) when ``path`` is None."""
     if path is None:
-        with urllib.request.urlopen(CITIES_API, timeout=timeout) as r:
+        request = urllib.request.Request(sidewalk_api.team_url(CITIES_API), headers=sidewalk_api.headers())
+        with urllib.request.urlopen(request, timeout=timeout) as r:
             d = json.load(r)
         return {c["city_id"] for c in d["cities"] if c.get("visibility") == "public"}, CITIES_API
     with open(path) as f:

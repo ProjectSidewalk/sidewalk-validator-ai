@@ -664,8 +664,12 @@ def test_load_city_keeps_numeric_pano_ids_as_strings(tmp_path, monkeypatch):
 
         def raise_for_status(self):
             pass
-    monkeypatch.setattr("requests.get", lambda url, timeout=None: Resp())
+    asked = []
+    monkeypatch.setattr("requests.get", lambda url, **kw: asked.append((url, kw)) or Resp())
     assert dg.load_city("c", "sub")["pano_id"].tolist() == ["1792391791667719", "0012"]
+    (url, kw), = asked  # tagged as the team's own call and named (sidewalk_api, #142)
+    assert url == "https://sidewalk-sub.cs.washington.edu/v3/api/rawLabels?filetype=csv"
+    assert kw["params"] == {"utm_source": "team"} and kw["headers"]["User-Agent"].startswith("sidewalk-validator-ai ")
 
 
 def test_mapillary_api_pose_is_the_port_negated():
