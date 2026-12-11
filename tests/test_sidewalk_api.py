@@ -31,11 +31,24 @@ def test_doctests():
 
 
 def test_user_agent_names_the_running_script(monkeypatch):
+    monkeypatch.delenv(sidewalk_api.SCRIPT_ENV, raising=False)
     monkeypatch.setattr("sys.argv", ["/x/analysis/type_readiness.py", "--listing", "live"])
     assert sidewalk_api.headers() == {"User-Agent": "sidewalk-validator-ai type_readiness "
                                                     "(+https://github.com/ProjectSidewalk/sidewalk-validator-ai)"}
-    monkeypatch.setattr("sys.argv", [""])
-    assert sidewalk_api.user_agent().startswith("sidewalk-validator-ai python ")
+    # stdin (data_generation.slurm's pull), -c, a package's __main__.py under -m, a Jupyter kernel: no script name
+    for argv0 in ("", "-", "-c", "/x/site-packages/pkg/__main__.py", "/x/ipykernel_launcher.py"):
+        monkeypatch.setattr("sys.argv", [argv0])
+        assert sidewalk_api.script_name() == "python", argv0
+    monkeypatch.setattr("sys.argv", [])
+    assert sidewalk_api.script_name() == "python"
+
+
+def test_the_environment_names_a_script_without_one(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["-"])
+    monkeypatch.setenv(sidewalk_api.SCRIPT_ENV, "data_generation.slurm")
+    assert sidewalk_api.user_agent().startswith("sidewalk-validator-ai data_generation.slurm (+")
+    monkeypatch.setattr("sys.argv", ["/x/fetch_all.py"])
+    assert sidewalk_api.script_name() == "data_generation.slurm"  # the environment wins over the file name
 
 
 def test_get_tags_through_requests_or_a_session(monkeypatch):

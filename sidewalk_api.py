@@ -15,17 +15,30 @@ import sys
 
 TEAM_PARAMS = {"utm_source": "team"}
 REPO_URL = "https://github.com/ProjectSidewalk/sidewalk-validator-ai"
+# Names the caller when the running script has none: a heredoc on stdin (``python - <<'PY'``, as data_generation.slurm
+# pulls rawLabels), ``python -c``, a notebook.
+SCRIPT_ENV = "SIDEWALK_API_SCRIPT"
+# sys.argv[0] names that are not a script: stdin, -c, a package run with -m (its __main__.py), a Jupyter kernel.
+_NOT_A_SCRIPT = {"", "-", "-c", "__main__", "ipykernel_launcher"}
+
+
+def script_name():
+    """The name the User-Agent gives the caller: ``$SIDEWALK_API_SCRIPT``, else the running script's file name without
+    its extension, else ``python``. A listing fetched through ``data_generation`` by ``analysis/type_readiness.py`` is
+    credited to type_readiness."""
+    if os.environ.get(SCRIPT_ENV):
+        return os.environ[SCRIPT_ENV]
+    name = os.path.splitext(os.path.basename(sys.argv[0] if sys.argv else ""))[0]
+    return "python" if name in _NOT_A_SCRIPT else name
 
 
 def user_agent(script=None):
-    """``sidewalk-validator-ai <script> (+<repository url>)``. ``script`` defaults to the running script's name, so a
-    listing fetched through ``data_generation`` by ``analysis/type_readiness.py`` is credited to type_readiness.
+    """``sidewalk-validator-ai <script> (+<repository url>)``; ``script`` defaults to :func:`script_name`.
 
     >>> user_agent("fetch_all")
     'sidewalk-validator-ai fetch_all (+https://github.com/ProjectSidewalk/sidewalk-validator-ai)'
     """
-    script = script or os.path.splitext(os.path.basename(sys.argv[0] if sys.argv else ""))[0] or "python"
-    return f"sidewalk-validator-ai {script} (+{REPO_URL})"
+    return f"sidewalk-validator-ai {script or script_name()} (+{REPO_URL})"
 
 
 def headers():
