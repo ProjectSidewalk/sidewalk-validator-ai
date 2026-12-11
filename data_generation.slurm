@@ -84,7 +84,9 @@ fi
 # A cache without its .complete marker (an interrupted pull from before the atomic move) counts as absent.
 if [ "$FRESH" = "1" ] || [ ! -f "$CACHE/.complete" ]; then
     rm -rf "$CACHE.tmp" && mkdir -p "$CACHE.tmp"
-    python -u - "$CACHE.tmp" <<'PY' || { echo "rawLabels pull failed" >&2; exit 1; }
+    # A script on stdin has no name of its own: SIDEWALK_API_SCRIPT gives these calls one in their User-Agent (#142).
+    SIDEWALK_API_SCRIPT=data_generation.slurm python -u - "$CACHE.tmp" <<'PY' \
+      || { echo "rawLabels pull failed" >&2; exit 1; }
 import sys, data_generation as dg
 try:  # writes cities.json into the new cache, only once the listing has been checked
     listing, source = dg.load_city_listing(sys.argv[1], refresh=True)

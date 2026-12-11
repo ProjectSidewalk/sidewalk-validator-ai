@@ -119,6 +119,7 @@ import ai_label_holdout
 import crop_pose
 import job_crop
 import nosidewalk_faces
+import sidewalk_api
 
 try:  # advisory lock for the shared deployment_priors.json (five label types run in parallel under SLURM)
     import fcntl
@@ -136,7 +137,8 @@ AI_USER_ID = "51b0b927-3c8a-45b2-93de-bd878d1e5cf4"
 EXPERTS_ENV = "EXPERTS"
 
 # The deployment directory: every deployment's city_id, visibility and url. The default city list is its public
-# deployments with a url (the rule analysis/fetch_all.py uses); any deployment serves the same listing.
+# deployments with a url (the rule analysis/fetch_all.py uses); any deployment serves the same listing. Recorded as is
+# in cities.json and the priors: sidewalk_api tags the request, not this URL.
 CITIES_API = "https://sidewalk-teaneck.cs.washington.edu/v3/api/cities"
 CITIES_CACHE_FILE = "cities.json"  # the listing's file name inside --rawlabels-cache
 
@@ -231,7 +233,7 @@ def load_city(city_id, subdomain=None, cache_dir=None):
         url = f'{deployment_base_url(subdomain or HOST_OVERRIDES.get(city_id, city_id))}/v3/api/rawLabels?filetype=csv'
         for attempt in (1, 2):  # one retry
             try:
-                response = requests.get(url, timeout=CSV_TIMEOUT)
+                response = sidewalk_api.get(url, timeout=CSV_TIMEOUT)
                 response.raise_for_status()
                 break
             except requests.RequestException as e:
@@ -352,8 +354,7 @@ def discover_cities(listing, public_only=True):
 
 
 def _get_json(url):
-    import requests
-    response = requests.get(url, timeout=(10, 60))
+    response = sidewalk_api.get(url, timeout=(10, 60))
     response.raise_for_status()
     return response.json()
 

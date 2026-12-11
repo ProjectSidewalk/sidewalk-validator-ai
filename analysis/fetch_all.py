@@ -17,6 +17,9 @@ from datetime import date
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sidewalk_api  # noqa: E402
+
 CITIES_API = "https://sidewalk-teaneck.cs.washington.edu/v3/api/cities"
 
 
@@ -121,13 +124,14 @@ def write_rows(out, header, rows):
 
 
 def main(argv=None, get=None):
-    """``get`` is ``requests.get`` unless a test passes a stub."""
+    """``get`` is ``sidewalk_api.get`` (tagged ``utm_source=team``, named in its User-Agent) unless a test passes a
+    stub."""
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("cache", help="directory to fill with <city_id>.csv and cities.json")
     p.add_argument("--label-types", default=None,
                    help="comma list of label types to pull (the labelType query parameter); default: every type")
     args = p.parse_args(argv)
-    get = get or requests.get
+    get = get or sidewalk_api.get
     cache = args.cache
     types = parse_label_types(args.label_types)
     has_listing, recorded = recorded_label_types(cache)

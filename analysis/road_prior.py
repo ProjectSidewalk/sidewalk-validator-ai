@@ -86,6 +86,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sidewalk_api  # noqa: E402
 from calibration.per_city import load_cities, match_city_id, public_name, wilson_interval  # noqa: E402
 
 LABEL_TYPES = ("CurbRamp", "Crosswalk")
@@ -268,7 +269,7 @@ def fetch_streets(cities, out_dir, timeout=600, retries=3, session=None):
         err = None
         for attempt in range(retries):
             try:
-                r = session.get(f"{url}/v3/api/streets?filetype=csv", timeout=timeout)
+                r = sidewalk_api.get(f"{url}/v3/api/streets?filetype=csv", timeout=timeout, session=session)
                 if r.status_code == 200 and r.text.startswith("street_edge_id"):
                     with open(out + ".tmp", "w") as f:
                         f.write(r.text)

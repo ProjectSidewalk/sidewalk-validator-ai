@@ -65,6 +65,7 @@ import numpy as np
 import pandas as pd
 
 import data_generation as dg
+import sidewalk_api
 import split_data as sd
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -879,7 +880,7 @@ def _get_text(url):
     import requests
     for attempt in (1, 2):
         try:
-            r = requests.get(url, timeout=dg.CSV_TIMEOUT)
+            r = sidewalk_api.get(url, timeout=dg.CSV_TIMEOUT)
             r.raise_for_status()
             return r.text
         except requests.RequestException as e:
