@@ -348,12 +348,12 @@ with no GPU. All are **post hoc**: chosen after seeing the results, and to be la
 Made in the Gemini 4 Neon review of this PR. None changes the rule, its outcomes or any number in `tables.md`; the
 rule does not read the corrected columns.
 
-- **`slices.md` is one seed per arm.** The committed `slices.md` uses seed 42 for both arms (`slice_section()` takes
-  the first seed of each), and its `test_heldout` L − G headings did not name the seed. Its held-out deltas are a
+- **`slices.md` is one seed per arm.** It uses seed 42 for both arms (`slice_section()` takes the first seed of each),
+  and before the regeneration its `test_heldout` L − G headings did not name the seed. Its held-out deltas are a
   seed-42 comparison, not a 3-seed result, and seed 42 is the seed with the largest L − G held-out gap
   (+0.0199 macro, against +0.0018 and −0.0016; see the reading above). Read them as one seed. The code now names
-  the seeds in every heading and opens `slices.md` with a line saying it is one seed per arm; on regeneration only
-  those headings and that line change. Averaging slices over seeds is a separate decision for Jon.
+  the seeds in every heading and opens `slices.md` with a line saying it is one seed per arm; the regeneration
+  changed only those headings and that line. Averaging slices over seeds is a separate decision for Jon.
 - **The Agree threshold in `seeds.md` had no Agree floor.** `secondary()` took the precision-0.92 threshold on
   `p_correct` over all val rows. On a near-separable val that can fall under 0.5, which Agrees labels the model
   calls Disagree. That happened for Crosswalk: all six pre-fix Crosswalk thresholds were 0.000221 to 0.011899
@@ -364,22 +364,22 @@ rule does not read the corrected columns.
   fix searches only thresholds ≥ 0.5 (Agree verdicts, the API's tie rule), because calibration gates each verdict
   on its own (`calibration/calibrate.py`, `evaluate_map`). `evaluate.recall_at_precision` itself has no floor; it is
   a per-class ranking figure, not an Agree gate.
-- **"held-out coverage" in `seeds.md` is recall.** The committed column (`heldout_agree_coverage` in `results.json`)
-  is the share of *correct* labels that the threshold Agrees, not a coverage. The field is now
+- **"held-out coverage" in `seeds.md` was recall.** The old column (`heldout_agree_coverage` in `results.json`)
+  was the share of *correct* labels that the threshold Agrees, not a coverage. The field is now
   `heldout_agree_recall`, beside a new `heldout_agree_gate_coverage`: the share of Agree verdicts the threshold lets
   through, analogous to `calibrate.py`'s `gate_coverage` (which is prior-weighted and uses the calibrated
-  confidence; this one is unweighted on raw `p_correct`). On regeneration the old field disappears, its values
-  reappear as the recall (unchanged except Crosswalk), and the gate coverage is new.
-- **The Agree floor is recorded on regeneration** (added 2026-12-02, from the post-merge review). The floor of 0.5
+  confidence; this one is unweighted on raw `p_correct`). The recall keeps the old field's values except for
+  Crosswalk, whose six values moved with its thresholds from 0.9385–0.9846 to 0.8154–0.9231.
+- **The Agree floor is recorded in `results.json`** (added 2026-12-02, from the post-merge review). The floor of 0.5
   was added after the results, so `report` writes it to `results.json` as `post_result_constants.agree_floor`,
   beside the pre-registered `constants` block, which stays as registered.
 - **Regenerated 2026-12-02** on klone: CPU job `43734918` (`ckpt-all`, 4 CPUs, 5 min 54 s, exit 0) at master
   `f5c8a78`, clean tree, reading only the durable copy (`--runs /gscratch/makelab/$USER/split-leak-2026-11`,
   `--g-source stored`, seeds 42–44 in both arms). `tables.md` came out byte-identical, so the rule, both labels and
-  every estimate are unchanged. `seeds.md`, `slices.md` and `results.json` changed exactly as the three bullets
-  above say: the Crosswalk thresholds and precisions, the recall/gate-coverage columns and fields, the seed-naming
-  headings and line in `slices.md`, and `post_result_constants.agree_floor` (0.5). `results.json`'s `commit` is now
-  `f5c8a78`; its input sha256s are unchanged. Its sha256 in Provenance is the regenerated file's.
+  every estimate are unchanged. `seeds.md`, `slices.md` and `results.json` changed exactly as the four bullets
+  above say: the Crosswalk thresholds, precisions and recalls, the recall/gate-coverage columns and fields, the
+  seed-naming headings and line in `slices.md`, and `post_result_constants.agree_floor` (0.5). `results.json`'s
+  `commit` is now `f5c8a78`; its input sha256s are unchanged. Its sha256 in Provenance is the regenerated file's.
 - **Deferred, no effect here:** when both intervals agree on "unresolved", `rule_outcome()` reports the bootstrap
   upper bound, not the larger of the bootstrap and t bounds as it does on disagreement. Here that is +0.0094 against
   a Welch +0.0088, so the label is the same either way. The rule is post-result code and stays as it ran.

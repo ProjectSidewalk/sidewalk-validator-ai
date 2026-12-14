@@ -118,11 +118,11 @@ are logged, dated, in the depth doc's section 7.
 - **R1 or R2 arms added later** re-read the whole family with the new m, and nothing changes until the family is
   complete.
 
-The read-out also prints, per type and arm, the **MDD** (the Δ that both lower bounds would have needed to clear 0
-at the same widths; added 2026-11-29: this is the interval's lower half-width, so a true effect of that size clears
-0 only about half the time, and it is not an 80 %-power minimum detectable difference, see "Corrections after
-review" in section 8) and the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one
-given seed only (for example the worst), so the hierarchical level is nominal; with five, (1/5)⁵ = 0.032 %.
+The read-out also prints, per type and arm, the **lower half-width** (the Δ that both lower bounds would have needed
+to clear 0 at the same widths; called "MDD" until 2026-12-02, but a true effect of that size clears 0 only about half
+the time, and it is not an 80 %-power minimum detectable difference, see "Corrections after review" in section 8) and
+the few-seeds caveat: with three seeds, (1/3)³ = 3.7 % of hierarchical replicates draw one given seed only (for
+example the worst), so the hierarchical level is nominal; with five, (1/5)⁵ = 0.032 %.
 
 `rule_readout` implements this and is tested at every boundary named above (`tests/test_crop_constant_sweep.py`).
 
@@ -266,8 +266,10 @@ exit 0) ran `compare` on the kept records (section 9) with `--control-root` at r
 kept `training_logs/`, then `report` with the same saved listing (`cities_20261129.json`). The new `compare.json` read
 the same 72 inputs (every sha256 equal to the stage-1 record's) and only adds `test_within` per cell and
 `max_city_share` per slice. `tables.md` gains the within-city `test` Δ column and the `max city share` column, and
-calls the old `MDD` column "lower half-width"; every Δ, interval, verdict and the outcome are unchanged. The figure is
-byte-identical. `provenance.json` records the new `compare.json` and `tables.md` hashes and the date.
+calls the old `MDD` column "lower half-width"; every Δ, interval, verdict and the outcome are unchanged. Its header
+names the commit that ran `compare`, so it moved from `999e15b` to `f5c8a78`; the trainings are still those at
+`999e15b`. The figure is byte-identical. `provenance.json` records the new `compare.json` and `tables.md` hashes and
+the date.
 
 `crop_constant_jobs.txt` records three submission chains. The first launch (2026-11-27: stage 43577058, then
 preflight 43577059) staged CurbRamp's panoramas and never trained: preflight failed on an inherited `CONDA_PREFIX`
@@ -384,11 +386,8 @@ and stage 2 is not run. No committed output was regenerated or edited.
   were added for these fixes and for the two launch fixes (`02a956c`, `999e15b`).
 - **`max_city_share` (forward fix).** `compare` now records each slice's largest one-deployment share, and
   `report` adds a `max city share` column only when `compare.json` has it, so the stage-1 `compare.json` renders
-  the same `tables.md`. The committed `tables.md` and `provenance.json`, and `compare.json` (pinned in section 9),
-  predate the fix. Re-running `compare` on the klone copies would add the field to every slice in `compare.json`
-  and the column to `tables.md`, and change both files' sha256. The fix touches no Δ, interval, verdict or
-  outcome.
-  That re-run was done on 2026-12-02 (section 8, "Regenerated"); it changed exactly those things.
+  the same `tables.md`. The fix touches no Δ, interval, verdict or outcome. The 2026-12-02 regeneration added the
+  field and the column, with the other changes listed under "Regenerated" in section 8.
 
 ### Follow-ups after the post-merge review (2026-12-02)
 
@@ -402,8 +401,8 @@ were as the read-out wrote them; `tables.md` and `provenance.json` were regenera
 - **The within-city `test` ΔAUC** is now recorded by `compare` (`test_within`, reported beside the pooled Δ, deciding
   nothing) and shown by `report` when present.
 - **One regeneration** on klone from the kept predictions (section 9), to add the within-city `test` Δ and
-  `max_city_share` and rename the column. Done 2026-12-02 (job 43734921, master `f5c8a78`; section 8): it changed
-  `tables.md`'s and `compare.json`'s sha256 and `provenance.json`'s record of them, and nothing else.
+  `max_city_share` and rename the column. Done 2026-12-02 (job 43734921, master `f5c8a78`); section 8 lists what
+  changed.
 - **The evidence was preserved** before the scrubbed purge could reach it (about 2026-12-19): section 9 lists the
   kept records.
 - **Code hardening**, none of which the stage-1 run met: the shared-store check's record now agrees with its exit
@@ -441,8 +440,8 @@ run (2026-11-29):
 
 | record | sha256 |
 |---|---|
-| `compare.json` (kept off the repo, like every record below; see "Kept records") | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
-| `compare.json` regenerated 2026-12-02 at `f5c8a78` (job 43734921; same 72 input sha256s; in the regeneration's scrubbed output directory, not in the kept records) | `32b149940e7d9a6df342ce17048c1787007d0c013e6cac9a743aeb70f9901ca0` |
+| `compare.json`, stage 1 (kept off the repo, like every record in this table; see "Kept records") | `92e28a9cc509a8af2beba0baf1658abc0545a44133ff6692e095ad6fdb5da365` |
+| `compare.json` regenerated 2026-12-02 at `f5c8a78` (job 43734921; same 72 input sha256s; not yet in the kept records, see below) | `32b149940e7d9a6df342ce17048c1787007d0c013e6cac9a743aeb70f9901ca0` |
 | `gates.json` | `a19dd54920ac4acccd41a73be1254844ae70b97ac01848bde52c91c2d626ad2e` |
 | `preflight.json` | `681eb0ff5c5390ed2fe049b1a134ff7371468a3e63cfcded9724e20dc7cfb1c8` |
 | `recrop_parity.csv` (per label, off the repo) | `a293a0a414e888aa938d270b92f70655ab88814a2194fc40b546f425dc6121e8` |
@@ -451,6 +450,10 @@ run (2026-11-29):
 | `shared_store_check.json` (the launch's check of the shared store) | `34c9c377046112ae1dbec449ef23b7d278185b72ced39f571cda59035c74243a` |
 | `stage_files.json` (`to_transfer` 7,776) | `c77dca462d443bc9ff8498550730cf766f7b40fd0b1d3f0fd86d707ed0d02b9b` |
 | `readout/readout.slurm` (the read-out job, 43614392) | `c036c8dce5f1da09f829dec24e5006bcb95579b905d46ebc0bff37ae9672e428` |
+
+The regenerated `compare.json` was written to scrubbed, which purges after 21 days. A copy outside temporary storage
+was checked against the sha256 above on 2026-12-13; the maintainer still has to copy it into the kept records. A
+rebuild from the kept records can reproduce the results but not this sha256, because the record carries its run date.
 
 `recrop_parity.csv` is per label and stays off the repo. `provenance.json` records the listing as
 `"from": "cities_json", "fetched_on": null`: `report` writes that field, and it knows the date only when it fetches
@@ -472,7 +475,8 @@ Mac. 130 files, about 62 MB:
 - `logs/`: the job logs of the stage, the three preflights, the five recrop tasks and the gates;
 - `training_logs/`: the 30 training logs, which `compare --logs-dir` reads for the "GPU per run" table;
 - `readout/`: `readout.slurm`, its log, its `compare.json` and `report/` (`tables.md`, `crop_constant.png`,
-  `provenance.json`, byte-identical to the committed ones).
+  `provenance.json`), all stage 1's. The figure is byte-identical to the committed one; `tables.md` and
+  `provenance.json` are the versions committed at `f5c8a78`, before the regeneration.
 
 Not kept: the re-cut crops (`c<C>/<type>/` images, about 6 GB, regenerated by `recrop` at G3 parity), the staged
 panoramas, and the `recrop/` chunk files that `recrop_parity.csv` concatenates.

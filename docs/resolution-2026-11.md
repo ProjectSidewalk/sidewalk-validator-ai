@@ -179,21 +179,17 @@ Code fixed after the run. None of these changes the outcome:
 
 - `gate_markdown` averages coverage and gated n over every seed, but precision only over the seeds that gated at
   least one label, while the `seeds` column showed the full count. A precision cell resting on fewer seeds now reads
-  e.g. `0.660 (2 of 5 seeds)`. The committed `gate.md` predates this fix. Its hash is pinned in `provenance.json`, and
-  it keeps only seed means, so which rows are affected cannot be read from the repo. The candidates are the Disagree
-  rows with a small gated n, such as CurbRamp 448 on held-out (gated n 12, precision 0.660). Regenerated on 2026-12-02
-  (`report` on the `$KEEP` copy at master `f5c8a78`, klone CPU job 43734924): four precision cells changed, all
-  Disagree rows, and no other cell. Crosswalk 224 on `test` (1.000) and on `test_heldout` (0.800) each rest on 4 of 5
+  e.g. `0.660 (2 of 5 seeds)`. `gate.md` was regenerated with this fix on 2026-12-02 (`report` on the
+  `$KEEP` copy at master `f5c8a78`, klone CPU job 43734924): four precision cells changed, all Disagree rows, and no
+  other cell. Crosswalk 224 on `test` (1.000) and on `test_heldout` (0.800) each rest on 4 of 5
   seeds; CurbRamp 448 on `test` (0.954) and on `test_heldout` (0.660) each rest on 1 of 5 seeds. So the held-out
   0.660 is one seed's precision, not a five-seed mean (the reading and next-step bullets above now say so).
   `provenance.json` changed too (next bullet).
-- `provenance.json` now records `epochs`, `min_boot`, `allow_gc` and `allow_batch`. The committed file predates this
-  and lacks the four keys. Its output hashes stay valid, and `decision.json` (`rule.min_boot` 200) and `cost.md`
-  (full step counts, no gradient checkpointing) show that the registered defaults were used. On regeneration
-  `provenance.json` gains these keys and a new `report_git`; `gate.md` and its hash change too if a precision cell
-  does (above). No other output changes. Confirmed on 2026-12-02: the four keys are `epochs` 25, `min_boot` 200,
-  `allow_gc` false and `allow_batch` false; `report_git`'s commit moved from `9daf84d` to `f5c8a78`; the `gate.md`
-  hash changed; every input hash in `files_read` is unchanged, and the other six output hashes are unchanged.
+- `provenance.json` now records `epochs` (25), `min_boot` (200), `allow_gc` (false) and `allow_batch` (false), the
+  registered defaults, as `decision.json` (`rule.min_boot` 200) and `cost.md` (full step counts, no gradient
+  checkpointing) already showed. The 2026-12-02 regeneration added these four keys, moved `report_git`'s commit from
+  `9daf84d` to `f5c8a78` and changed the `gate.md` hash. Every input hash in `files_read` and the other six output
+  hashes are unchanged.
 - `consistency` and the job's pre-scoring check now test the saved processor's shortest-edge resize
   (`backbones.input_sizes`: 256 / 512 / 592), not only its crop. The 50 committed runs pass. `provenance.json` pins
   one processor hash per size, and both hashes rebuild from repo files: the hub's processor at 224, and
@@ -210,11 +206,13 @@ No committed output was regenerated or edited, and the outcome does not change:
 - The CurbRamp reading bullet said its gain "did not reach the gate", from held-out Agree coverage alone (0.714 →
   0.712). Coverage is a share of each arm's own Agree verdicts; on the same 546 held-out rows the gated count rose
   from 167 to 177 at 0.996 precision (`gate.md`). That bullet and the CurbRamp next step now quote gated volume at
-  fixed precision, and the held-out Disagree votes 448 passes (about 12 per seed at 0.660 precision; 224 passes
-  none). The 2026-12-02 regeneration showed those votes all come from one seed of five; the bullets above now say so. Obstacle (coverage +0.028, gated n +1) and SurfaceProblem (+0.051, +3) show the same mismatch on held-out.
+  fixed precision, and the held-out Disagree votes 448 passes (a five-seed mean of 12 at 0.660 precision, all from
+  one seed, as the 2026-12-02 regeneration showed; 224 passes none). Obstacle (coverage +0.028, gated n +1) and
+  SurfaceProblem (+0.051, +3) show the same mismatch on held-out.
 - The note on the bootstrap's degrees of freedom said "slices of 30 to 80 rows". It now names the three texture
   checks with 66–78 rows and says no verdict depends on them.
-- The two "on regeneration" sentences above now name `report_git`, `gate.md` and `gate.md`'s hash too.
+- Two sentences on what a regeneration would change were extended to name `report_git`, `gate.md` and `gate.md`'s
+  hash; the 2026-12-02 results above have since replaced them.
 - J5 (latency threshold) is marked moot under NO WIN.
 - `publish_to_hf.check_backbone` refuses a processor file it cannot read (integer `crop_size` or `size`, as older
   processors saved them, or a file that is not a JSON object) with `PublishError`, not an `AttributeError`. New tests
