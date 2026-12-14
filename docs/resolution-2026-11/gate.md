@@ -5,9 +5,9 @@ Agree ('correct') and Disagree ('incorrect') coverage and precision at the gate,
 | type | res | split | verdict | seeds | coverage | precision | gated n |
 |---|---|---|---|---|---|---|---|
 | Crosswalk | 224 | test | correct | 5 | 0.876 | 0.998 | 221 |
-| Crosswalk | 224 | test | incorrect | 5 | 0.316 | 1.000 | 80 |
+| Crosswalk | 224 | test | incorrect | 5 | 0.316 | 1.000 (4 of 5 seeds) | 80 |
 | Crosswalk | 224 | test_heldout | correct | 5 | 0.635 | 0.998 | 39 |
-| Crosswalk | 224 | test_heldout | incorrect | 5 | 0.200 | 0.800 | 28 |
+| Crosswalk | 224 | test_heldout | incorrect | 5 | 0.200 | 0.800 (4 of 5 seeds) | 28 |
 | Crosswalk | 448 | test | correct | 5 | 0.913 | 0.997 | 234 |
 | Crosswalk | 448 | test | incorrect | 5 | 0.519 | 1.000 | 118 |
 | Crosswalk | 448 | test_heldout | correct | 5 | 0.745 | 0.997 | 48 |
@@ -17,9 +17,9 @@ Agree ('correct') and Disagree ('incorrect') coverage and precision at the gate,
 | CurbRamp | 224 | test_heldout | correct | 5 | 0.714 | 0.996 | 167 |
 | CurbRamp | 224 | test_heldout | incorrect | 5 | 0.000 |  | 0 |
 | CurbRamp | 448 | test | correct | 5 | 0.852 | 0.996 | 669 |
-| CurbRamp | 448 | test | incorrect | 5 | 0.040 | 0.954 | 47 |
+| CurbRamp | 448 | test | incorrect | 5 | 0.040 | 0.954 (1 of 5 seeds) | 47 |
 | CurbRamp | 448 | test_heldout | correct | 5 | 0.712 | 0.996 | 177 |
-| CurbRamp | 448 | test_heldout | incorrect | 5 | 0.023 | 0.660 | 12 |
+| CurbRamp | 448 | test_heldout | incorrect | 5 | 0.023 | 0.660 (1 of 5 seeds) | 12 |
 | NoCurbRamp | 224 | test | correct | 5 | 0.740 | 0.985 | 989 |
 | NoCurbRamp | 224 | test | incorrect | 5 | 0.000 |  | 0 |
 | NoCurbRamp | 224 | test_heldout | correct | 5 | 0.729 | 0.968 | 283 |
