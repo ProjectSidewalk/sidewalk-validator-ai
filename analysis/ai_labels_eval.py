@@ -67,6 +67,7 @@ import pandas as pd
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
+import crop_pose  # noqa: E402
 import data_generation as dg  # noqa: E402
 from ai_label_holdout import CAMPAIGNS, TIERS, load_holdout, tier_of  # noqa: E402,F401
 
@@ -507,6 +508,18 @@ def cmd_crops(args):
                    "pano_path": "", "pano_native_w": "", "pano_native_h": "", "tilt_applied": 0,
                    "pose_unhandled": int(row.author == "human" and not human_gsv), "tilt_beta": args.tilt_beta,
                    "depth_m": "", "crop_half_px": "", "clipped": "", "crop_path": crop_path, "status": ""}
+            pose = None
+            if args.level_with_pose:
+                # the levelled counterfactual (analysis/mapillary_shadow.py): the SfM pose, in the package's sign, levels
+                # the view in full (beta 1) around the same rig pixel the label was placed on (crop_pose.rig_to_level_norm)
+                pose = crop_pose.pose_for_row(row.to_dict(), args.tilt_beta)
+                rec["tilt_beta"] = 1.0
+                if pose.camera_pitch is None and pose.camera_roll is None:
+                    rec["status"] = "no_pose"
+                    w.writerow(rec)
+                    f.flush()
+                    status_counts[rec["status"]] += 1
+                    continue
             try:
                 if last[0] != (row.city, row.pano_id):
                     if row.city in missing_cities:
@@ -520,11 +533,18 @@ def cmd_crops(args):
                     rec["status"] = pano_bgr
                 else:
                     pano_rgb = np.ascontiguousarray(pano_bgr[..., ::-1])
-                    crop, cinfo = dg.create_perspective_crop(
-                        depth_model, pano_rgb, float(row.pano_x) / float(row.pano_width),
-                        float(row.pano_y) / float(row.pano_height),
-                        camera_pitch=_num_or_none(row.camera_pitch), camera_roll=_num_or_none(row.camera_roll),
-                        apply_tilt=human_gsv, beta=args.tilt_beta, device=device, fixed_crop_half_px=fixed)
+                    x_norm, y_norm = float(row.pano_x) / float(row.pano_width), float(row.pano_y) / float(row.pano_height)
+                    if pose is not None:
+                        x_l, y_l = crop_pose.rig_to_level_norm(x_norm, y_norm, pose.camera_pitch, pose.camera_roll)
+                        crop, cinfo = dg.create_perspective_crop(
+                            depth_model, pano_rgb, x_l, y_l, camera_pitch=pose.camera_pitch,
+                            camera_roll=pose.camera_roll, apply_tilt=True, beta=1.0, device=device,
+                            fixed_crop_half_px=fixed)
+                    else:
+                        crop, cinfo = dg.create_perspective_crop(
+                            depth_model, pano_rgb, x_norm, y_norm,
+                            camera_pitch=_num_or_none(row.camera_pitch), camera_roll=_num_or_none(row.camera_roll),
+                            apply_tilt=human_gsv, beta=args.tilt_beta, device=device, fixed_crop_half_px=fixed)
                     dg.save_webp(crop, os.path.join(args.out, crop_path))
                     rec.update(cinfo)
                     rec["status"] = "ok"
@@ -558,7 +578,7 @@ def cmd_crops(args):
                  f"No crops_run.json written; the manifest is resumable once the cause is fixed")
     run = {"labels": args.labels, "labels_sha256": sha256_file(args.labels), "pano_store": os.path.abspath(args.pano_store),
            "pano_store_marker": open(os.path.join(args.pano_store, dg.PANO_STORE_MARKER)).readline().strip(),
-           "tilt_beta": args.tilt_beta, "depth_encoder": None if fixed is not None else "vitb",
+           "tilt_beta": args.tilt_beta, "level_with_pose": bool(args.level_with_pose), "depth_encoder": None if fixed is not None else "vitb",
            "fixed_crop_half_px": fixed, "renderer": "torch" if device else "numpy",
            "package_source": dg.package_source(), "status_counts_this_run": dict(status_counts),
            "status_counts": pd.read_csv(manifest_path, dtype=str, keep_default_na=False).status.value_counts().to_dict(),
@@ -1051,6 +1071,10 @@ def build_parser():
                    help="every crop gets this half-width in view pixels and no depth is inferred, as "
                         "data_generation.py --fixed-crop-half-px (1024 = the whole view, the NoSidewalk crop; "
                         "analysis/nosidewalk_round.py). Default: sized by depth")
+    c.add_argument("--level-with-pose", action="store_true",
+                   help="render every label LEVELLED with its stored pose (crop_pose.pose_for_row, beta 1) around the "
+                        "same rig pixel: the counterfactual of analysis/mapillary_shadow.py; a label with no pose is "
+                        "written as no_pose")
     c.set_defaults(func=cmd_crops)
     sc = sub.add_parser("score", help="predictions.csv from the manifest's ok crops with one checkpoint (GPU)")
     sc.add_argument("--manifest", required=True)
