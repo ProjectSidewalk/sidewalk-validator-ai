@@ -5,6 +5,7 @@ Usage::
 
     python analysis/fetch_all.py CACHE_DIR                                   # every label type
     python analysis/fetch_all.py CACHE_DIR --label-types NoSidewalk,Signal   # only these types (issue #42)
+    python analysis/fetch_all.py CACHE_DIR --cities richmond-va,laurens-ia   # only these public cities
 
 ``--label-types`` asks the API for each type separately (``/v3/api/rawLabels?filetype=csv&labelType=<type>``, checked
 2026-11-05) and writes their rows into the same ``<city_id>.csv`` the full pull writes, so ``data_generation.py
@@ -130,6 +131,8 @@ def main(argv=None, get=None):
     p.add_argument("cache", help="directory to fill with <city_id>.csv and cities.json")
     p.add_argument("--label-types", default=None,
                    help="comma list of label types to pull (the labelType query parameter); default: every type")
+    p.add_argument("--cities", default=None,
+                   help="comma list of city_ids to pull (each must be public); default: every public city")
     args = p.parse_args(argv)
     get = get or sidewalk_api.get
     cache = args.cache
@@ -142,6 +145,12 @@ def main(argv=None, get=None):
     cities = get(CITIES_API, timeout=60).json()["cities"]
     pub = [c for c in cities if c["visibility"] == "public" and c["url"]]
     print(f"{len(pub)} public cities", flush=True)
+    if args.cities:
+        want = [x.strip() for x in args.cities.split(",") if x.strip()]
+        missing = sorted(set(want) - {c["city_id"] for c in pub})
+        if missing:
+            sys.exit(f"not public (or unknown) in {CITIES_API}: {', '.join(missing)}")
+        pub = [c for c in pub if c["city_id"] in want]
     # The shape data_generation.py reads and writes as <rawlabels-cache>/cities.json.
     listing = {"fetched_on": date.today().isoformat(), "url": CITIES_API, "cities": pub}
     if types:
