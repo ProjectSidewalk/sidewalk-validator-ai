@@ -1,0 +1,11 @@
+{
+  "rows": 64465,
+  "status": {
+    "ok": 63847,
+    "truncated_13of16": 452,
+    "mismatch_other": 166
+  },
+  "panos_truncated": 409,
+  "data": "/gscratch/makelab/jfroehli/sidewalk-validator-ai/retrain-2026-10",
+  "rawlabels": "/gscratch/makelab/jfroehli/sidewalk-validator-ai/rawlabels"
+}

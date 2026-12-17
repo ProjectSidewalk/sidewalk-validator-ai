@@ -1,0 +1,11 @@
+label_type,label_class,mismatch_other,ok,truncated_13of16
+Crosswalk,correct,0,1716,0
+Crosswalk,incorrect,0,1403,1
+CurbRamp,correct,4,5691,45
+CurbRamp,incorrect,15,4641,41
+NoCurbRamp,correct,67,9814,101
+NoCurbRamp,incorrect,22,8122,36
+Obstacle,correct,18,9248,27
+Obstacle,incorrect,7,7566,28
+SurfaceProblem,correct,14,8567,136
+SurfaceProblem,incorrect,19,7079,37
