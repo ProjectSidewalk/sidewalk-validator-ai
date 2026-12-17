@@ -673,6 +673,92 @@ def cmd_report(args):
     print("\n".join(L))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# packet: a masked review page (street imagery: written OUTSIDE the repo)
+# ---------------------------------------------------------------------------------------------------------------------
+
+def packet_items(df, n_agree=25, n_unsure=10, seed=SEED):
+    """The review set per type: every AI-Agree vs human-Disagree conflict, plus a random sample of ``n_agree``
+    AI-Agree and ``n_unsure`` AI-Unsure UNVOTED labels. Returns a frame with a ``stratum`` column, shuffled (one
+    seed), so the order says nothing about the stratum.
+
+    >>> d = pd.DataFrame({"label_uid": [f"c:{i}" for i in range(6)], "label_type": "CurbRamp", "scored": True,
+    ...     "ai_vote": ["Agree", "Agree", "Unsure", "Agree", "Unsure", "Agree"],
+    ...     "ref_status": ["disagree", "unvoted", "unvoted", "agree", "disagree", "unvoted"]})
+    >>> sorted(packet_items(d, 1, 1).stratum.tolist())
+    ['agree_unvoted', 'conflict', 'unsure_unvoted']
+    """
+    rng = np.random.default_rng(seed)
+    parts = []
+    for t in TYPES:
+        g = df[(df.label_type == t) & df.scored]
+        parts.append(g[(g.ai_vote == "Agree") & (g.ref_status == "disagree")].assign(stratum="conflict"))
+        for vote_, n, name in (("Agree", n_agree, "agree_unvoted"), ("Unsure", n_unsure, "unsure_unvoted")):
+            pool = g[(g.ai_vote == vote_) & (g.ref_status == "unvoted")].sort_values("label_uid")
+            take = rng.choice(len(pool), size=min(n, len(pool)), replace=False) if len(pool) else []
+            parts.append(pool.iloc[sorted(take)].assign(stratum=name))
+    out = pd.concat(parts, ignore_index=True)
+    return out.iloc[rng.permutation(len(out))].reset_index(drop=True)
+
+
+def cmd_packet(args):
+    """index.html + items/ + a blank sheet + the key (the AI verdict and stratum, in a separate file to open only after
+    rating) for a masked review of the crops as served."""
+    import hashlib
+    import shutil
+    from PIL import Image, ImageDraw
+    from analysis.rating_page import render_page
+    thresholds = parse_thresholds(args.min_accuracy)
+    labels = ae.read_labels(os.path.join(args.run, "labels.csv"))
+    manifest = pd.read_csv(os.path.join(args.run, "manifest.csv"), dtype=str, keep_default_na=False)
+    preds = pd.read_csv(os.path.join(args.run, "predictions.csv"))
+    df = score_frame(labels, manifest, preds, load_maps(args.maps), thresholds)
+    items = packet_items(df, args.n_agree, args.n_unsure)
+    os.makedirs(os.path.join(args.out, "items"), exist_ok=True)
+    cards, fixed, key = [], {}, []
+    for i, r in enumerate(items.itertuples(), 1):
+        iid = "m" + hashlib.sha256(f"{SEED}:{r.label_uid}".encode()).hexdigest()[:8]
+        src = os.path.join(args.crops, f"{r.city}_{r.label_id}.webp")
+        img = Image.open(src).convert("RGB")
+        w, h = img.size
+        d = ImageDraw.Draw(img)
+        rad = max(6, w // 40)
+        d.ellipse([w / 2 - rad, h / 2 - rad, w / 2 + rad, h / 2 + rad], outline=(255, 0, 255), width=2)
+        rel = f"items/{i:03d}_{iid}.jpg"
+        img.save(os.path.join(args.out, rel), quality=92)
+        nice = {"CurbRamp": "curb ramp", "NoCurbRamp": "missing curb ramp", "Obstacle": "obstacle",
+                "SurfaceProblem": "surface problem", "Crosswalk": "crosswalk"}[r.label_type]
+        cards.append({"id": iid, "image": rel, "alt": f"Item {i}: {nice} label at the centre of the crop",
+                      "caption_html": f"{i}. {iid} &middot; <strong>{nice}</strong>",
+                      "extra_html": (f'<a href="https://www.mapillary.com/app/?pKey={r.pano_id}&amp;focus=photo" '
+                                     f'target="_blank" rel="noopener">panorama on Mapillary</a> (the label is at the '
+                                     f'centre of the crop, ringed)')})
+        fixed[iid] = {"label_type": r.label_type}
+        key.append({"item_id": iid, "label_uid": r.label_uid, "label_type": r.label_type, "stratum": r.stratum,
+                    "ai_vote": r.ai_vote, "served_accuracy": r.served_accuracy, "p_correct": r.p_correct,
+                    "ref_status": r.ref_status, "human_agree": r.human_agree, "human_disagree": r.human_disagree})
+    fields = [{"name": "my_verdict", "legend": "Is the label correct?", "kind": "radio",
+               "options": [("correct", "Correct", "c"), ("incorrect", "Incorrect", "i"),
+                           ("cant_tell", "Can't tell", "u")]},
+              {"name": "notes", "legend": "Notes (optional)", "kind": "text"}]
+    cols = ["item_id", "label_type", "my_verdict", "notes"]
+    page = render_page(
+        title="Mapillary shadow review", heading="Mapillary shadow review: is each label correct?",
+        intro_html=("<p>Each card is the crop the AI validator sees, as served for a Mapillary label (rig frame, no "
+                    "tilt correction), with the label at the centre (ringed). Judge whether the label is a correct "
+                    f"label of its type. {len(cards)} items. The AI's verdict and the item's stratum are NOT shown; "
+                    "they are in <code>key.csv</code> beside this page. Do not open it until the sheet is exported."
+                    "</p>"),
+        items=cards, fields=fields, sheet_columns=cols, fixed=fixed, storage_key="mapillary_shadow_2026_12",
+        export_name="mapillary_shadow_sheet")
+    with open(os.path.join(args.out, "index.html"), "w") as f:
+        f.write(page)
+    pd.DataFrame([{"item_id": c["id"], "label_type": fixed[c["id"]]["label_type"], "my_verdict": "", "notes": ""}
+                  for c in cards]).to_csv(os.path.join(args.out, "sheet_blank.csv"), index=False)
+    pd.DataFrame(key).to_csv(os.path.join(args.out, "key.csv"), index=False)
+    print(f"{len(cards)} items -> {args.out}", items.groupby(["label_type", "stratum"]).size().to_dict())
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -694,6 +780,15 @@ def build_parser():
     r.add_argument("--out", required=True)
     r.add_argument("--n-boot", type=int, default=1000)
     r.set_defaults(func=cmd_report)
+    k = sub.add_parser("packet", help="masked review page (writes street imagery: put --out outside the repo)")
+    k.add_argument("--run", required=True)
+    k.add_argument("--crops", required=True, help="the run's crops/ directory (served crops)")
+    k.add_argument("--maps", required=True)
+    k.add_argument("--min-accuracy", required=True)
+    k.add_argument("--out", required=True)
+    k.add_argument("--n-agree", type=int, default=25)
+    k.add_argument("--n-unsure", type=int, default=10)
+    k.set_defaults(func=cmd_packet)
     return p
 
 
