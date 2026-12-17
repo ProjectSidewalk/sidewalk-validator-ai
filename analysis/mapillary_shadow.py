@@ -609,8 +609,9 @@ def cmd_report(args):
                                 int((r[col] == "Agree").sum()))
             h0, n0 = prec("ai_vote")
             h1, n1 = prec("ai_vote_lev")
-            a0 = auc_ci(ya, r.score.values, r.pano_id.values, args.n_boot)[0] if len(r) else float("nan")
-            a1 = auc_ci(ya, r.score_lev.values, r.pano_id.values, args.n_boot)[0] if len(r) else float("nan")
+            enough = ya.sum() >= 5 and (1 - ya).sum() >= 5  # the same rule as the reference table
+            a0 = auc_ci(ya, r.score.values, r.pano_id.values, 10)[0] if enough else float("nan")
+            a1 = auc_ci(ya, r.score_lev.values, r.pano_id.values, 10)[0] if enough else float("nan")
             rows.append([t, len(g), f"{d.mean():+.4f}", f"{d.abs().median():.4f}",
                          int(((g.ai_vote == "Agree") & (g.ai_vote_lev != "Agree")).sum()),
                          int(((g.ai_vote != "Agree") & (g.ai_vote_lev == "Agree")).sum()),
