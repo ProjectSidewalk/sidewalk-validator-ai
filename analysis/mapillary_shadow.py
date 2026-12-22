@@ -708,6 +708,22 @@ NICE = {"CurbRamp": "curb ramp", "NoCurbRamp": "missing curb ramp", "Obstacle": 
         "SurfaceProblem": "surface problem", "Crosswalk": "crosswalk"}
 
 
+def mapillary_url(pano_id, x_frac, y_frac, crop_half_px):
+    """The Mapillary web viewer's address for a panorama, opened on the label: x and y are the view centre as fractions
+    of the original image (the website stores a Mapillary click as an original-image pixel). zoom (0 to 3, each step
+    doubles) is set so the view shows about what the crop shows: 1.5 at a half-width of 247 px in the
+    perspective view the crop is cut from (checked by eye on one card, 2026-12-22).
+
+    >>> mapillary_url("123", 0.25, 0.6, 247)
+    'https://www.mapillary.com/app/?pKey=123&focus=photo&x=0.25000&y=0.60000&zoom=1.5'
+    >>> mapillary_url("123", 0.25, 0.6, 494)[-8:], mapillary_url("123", 0.25, 0.6, 5)[-8:]
+    ('zoom=0.5', 'zoom=3.0')
+    """
+    zoom = min(3.0, max(0.0, 1.5 + float(np.log2(247 / crop_half_px))))
+    return (f"https://www.mapillary.com/app/?pKey={pano_id}&focus=photo&x={x_frac:.5f}&y={y_frac:.5f}"
+            f"&zoom={zoom:.1f}")
+
+
 def packet_page(cards, rater, key_sha256):
     """The masked rating page (HTML) for ``cards``, built on sidewalk-panorama-tools' shared review sheet (#147): saved
     in the browser, timed, and exported as JSON with the rubric's wording and hash. The export's ``verdicts`` map
@@ -736,6 +752,7 @@ def cmd_packet(args):
     """index.html + items/ for a masked review of the crops as served, and the key (the AI verdict and stratum) as
     ``<out>_key.csv`` beside the folder, to open only after rating. Refuses a folder that already holds a page."""
     import hashlib
+    import html
     from PIL import Image, ImageDraw
     out = os.path.abspath(os.path.expanduser(args.out))
     if os.path.exists(os.path.join(out, "index.html")):
@@ -746,6 +763,7 @@ def cmd_packet(args):
     preds = pd.read_csv(os.path.join(args.run, "predictions.csv"))
     df = score_frame(labels, manifest, preds, load_maps(args.maps), thresholds)
     items = packet_items(df, args.n_agree, args.n_unsure)
+    half_px = manifest.set_index("label_uid", verify_integrity=True).crop_half_px.astype(float)
     os.makedirs(os.path.join(out, "items"), exist_ok=True)
     cards, key = [], []
     for i, r in enumerate(items.itertuples(), 1):
@@ -759,10 +777,12 @@ def cmd_packet(args):
                                     width=2)
         img.save(os.path.join(out, rel), quality=92)
         nice = NICE[r.label_type]
+        url = mapillary_url(r.pano_id, float(r.pano_x) / float(r.pano_width), float(r.pano_y) / float(r.pano_height),
+                            half_px[r.label_uid])
         cards.append({"id": iid, "label": f"Card {i}: {nice}", "img": rel, "zoom_img": rel, "zoom_img_clean": clean,
                       "alt": f"Card {i}: street-level crop with a {nice} label ringed at its centre",
-                      "aside_html": (f'<p><a href="https://www.mapillary.com/app/?pKey={r.pano_id}&amp;focus=photo" '
-                                     f'target="_blank" rel="noopener">Panorama on Mapillary (new tab)</a></p>')})
+                      "aside_html": (f'<p><a href="{html.escape(url)}" target="_blank" rel="noopener">'
+                                     f'Panorama on Mapillary (new tab)</a></p>')})
         key.append({"item_id": iid, "label_uid": r.label_uid, "label_type": r.label_type, "stratum": r.stratum,
                     "ai_vote": r.ai_vote, "served_accuracy": r.served_accuracy, "p_correct": r.p_correct,
                     "ref_status": r.ref_status, "human_agree": r.human_agree, "human_disagree": r.human_disagree})
