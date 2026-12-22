@@ -229,6 +229,33 @@ def website_to_package(pitch, roll):
     return (None if pitch is None else -pitch + 0.0), (None if roll is None else roll + 0.0)
 
 
+def rig_to_level_norm(x_norm, y_norm, camera_pitch, camera_roll):
+    """The level-frame normalised point ``(x_norm, y_norm)`` whose ray, rotated by the FULL pose (beta 1), lands on the
+    rig-frame point ``(x_norm, y_norm)`` given; ``(x, y)`` unchanged when there is no tilt (both angles 0 or None).
+
+    The pose is in the geometry package's sign (pitch > 0 nose down; :func:`website_to_package` for Mapillary).
+    Rendering ``label_view(x_l, y_l, camera_pitch=..., camera_roll=..., beta=1.0)`` then gives a gravity-levelled
+    view whose centre is the SAME rig pixel the label was placed on: the levelled counterfactual of
+    ``analysis/mapillary_shadow.py`` (serving renders a Mapillary label untilted, in the rig frame). Uses the
+    package's own ``tilt_matrix`` and ray conventions (``lon = (x - 0.5) * 360``, ``lat = (0.5 - y) * 180``), so the
+    inverse is exact to rounding (tests/test_mapillary_shadow.py checks the round trip through ``rays_to_lonlat``).
+
+    A level camera changes nothing:
+
+    >>> rig_to_level_norm(0.25, 0.6, 0.0, None)
+    (0.25, 0.6)
+    """
+    import numpy as np
+    from sidewalk_panorama_tools.geometry import lonlat_to_ray, rays_to_lonlat, tilt_matrix
+    tilt = tilt_matrix(camera_pitch, camera_roll, 1.0)
+    if tilt is None:
+        return x_norm, y_norm
+    lon, lat = (x_norm - 0.5) * 360.0, (0.5 - y_norm) * 180.0
+    v_level = tilt.T @ np.asarray(lonlat_to_ray(lon, lat), dtype=np.float64)  # tilt is a rotation: inverse = transpose
+    lon_l, lat_l = rays_to_lonlat(v_level)
+    return float((float(lon_l) / 360.0 + 0.5) % 1.0), float(min(1.0, max(0.0, 0.5 - float(lat_l) / 180.0)))
+
+
 # --- Panoramax skips: manifest statuses for labels whose crop cannot be placed ----------------------------------------
 # Neither is ``ok`` (a resume retries them, and skips them again), ``error:*`` (no traceback, and they do not count
 # toward MAX_CONSECUTIVE_ERRORS) or a missing-pano status (``--max-missing-frac`` ignores them).
