@@ -1,0 +1,258 @@
+{
+ "labels": 339,
+ "decided": 325,
+ "incorrect": 37,
+ "unsure": 14,
+ "always_agree_precision": 0.8760964735015824,
+ "auc": 0.877646090691524,
+ "auc_ci95": [
+  0.8253150107009043,
+  0.925102867026039
+ ],
+ "within_city_auc": 0.8816114007374821,
+ "within_city_auc_cities": 4,
+ "agree_at_coverage_0.40": {
+  "threshold": 0.99907386,
+  "k": 194,
+  "n": 197,
+  "rate": 0.9847715736040609,
+  "wilson95_lower": 0.9561904254246963,
+  "precision_weighted": 0.9908713077913948,
+  "coverage_weighted": 0.40062726860357983,
+  "wrong_labels_agreed_weighted": 0.02974223811571178,
+  "unsure": 5,
+  "precision_weighted_ci95": [
+   0.9755849873406702,
+   1.0
+  ]
+ },
+ "agree_at_threshold": {
+  "threshold": 0.999,
+  "k": 196,
+  "n": 199,
+  "rate": 0.9849246231155779,
+  "wilson95_lower": 0.9566212627653776,
+  "precision_weighted": 0.9909198332235717,
+  "coverage_weighted": 0.40272212056624396,
+  "wrong_labels_agreed_weighted": 0.02974223811571178,
+  "unsure": 5,
+  "precision_weighted_ci95": [
+   0.9757396045457706,
+   1.0
+  ]
+ },
+ "cities": {
+  "cdmx": {
+   "decided": 48,
+   "incorrect": 9,
+   "auc": 0.8804853603884525,
+   "agree": {
+    "threshold": 0.999,
+    "k": 29,
+    "n": 29,
+    "rate": 1.0,
+    "wilson95_lower": 0.8830264055344442,
+    "precision_weighted": 1.0,
+    "coverage_weighted": 0.15066286705488788,
+    "wrong_labels_agreed_weighted": 0.0,
+    "unsure": 3
+   }
+  },
+  "chicago-il": {
+   "decided": 174,
+   "incorrect": 14,
+   "auc": 0.8816544433558967,
+   "agree": {
+    "threshold": 0.999,
+    "k": 105,
+    "n": 106,
+    "rate": 0.9905660377358491,
+    "wilson95_lower": 0.9484851921062201,
+    "precision_weighted": 0.9905660377358491,
+    "coverage_weighted": 0.4474999999999998,
+    "wrong_labels_agreed_weighted": 0.05450737507836666,
+    "unsure": 2
+   }
+  },
+  "oradell-nj": {
+   "decided": 49,
+   "incorrect": 2,
+   "auc": null,
+   "agree": {
+    "threshold": 0.999,
+    "k": 33,
+    "n": 33,
+    "rate": 1.0,
+    "wilson95_lower": 0.8957265699643882,
+    "precision_weighted": 1.0,
+    "coverage_weighted": 0.8192771084337349,
+    "wrong_labels_agreed_weighted": 0.0,
+    "unsure": 0
+   }
+  },
+  "tucson-az": {
+   "decided": 54,
+   "incorrect": 12,
+   "auc": 0.8843819800305688,
+   "agree": {
+    "threshold": 0.999,
+    "k": 29,
+    "n": 31,
+    "rate": 0.9354838709677419,
+    "wilson95_lower": 0.7928101168125355,
+    "precision_weighted": 0.9354838709677419,
+    "coverage_weighted": 0.29431438127090304,
+    "wrong_labels_agreed_weighted": 0.09369593185750413,
+    "unsure": 0
+   }
+  }
+ },
+ "slices": {
+  "severity": {
+   "(none)": {
+    "decided": 325,
+    "incorrect": 37,
+    "auc": 0.877646090691524,
+    "agree": {
+     "threshold": 0.999,
+     "k": 196,
+     "n": 199,
+     "rate": 0.9849246231155779,
+     "wilson95_lower": 0.9566212627653776,
+     "precision_weighted": 0.9909198332235717,
+     "coverage_weighted": 0.40272212056624396,
+     "wrong_labels_agreed_weighted": 0.02974223811571178,
+     "unsure": 5
+    }
+   }
+  },
+  "tag": {
+   "(none)": {
+    "decided": 74,
+    "incorrect": 12,
+    "auc": 0.8056946675707295,
+    "agree": {
+     "threshold": 0.999,
+     "k": 35,
+     "n": 36,
+     "rate": 0.9722222222222222,
+     "wilson95_lower": 0.8582996626496918,
+     "precision_weighted": 0.9637850258251595,
+     "coverage_weighted": 0.3120658750262442,
+     "wrong_labels_agreed_weighted": 0.08158242293651996,
+     "unsure": 0
+    }
+   },
+   "ends abruptly": {
+    "decided": 32,
+    "incorrect": 3,
+    "auc": 0.6426947376551815,
+    "agree": {
+     "threshold": 0.999,
+     "k": 6,
+     "n": 7,
+     "rate": 0.8571428571428571,
+     "wilson95_lower": 0.4868654966809702,
+     "precision_weighted": 0.9687081749770963,
+     "coverage_weighted": 0.12002237332747981,
+     "wrong_labels_agreed_weighted": 0.023318575671399035,
+     "unsure": 1
+    }
+   },
+   "gravel/dirt road": {
+    "decided": 24,
+    "incorrect": 4,
+    "auc": 0.8818803634003824,
+    "agree": {
+     "threshold": 0.999,
+     "k": 15,
+     "n": 16,
+     "rate": 0.9375,
+     "wilson95_lower": 0.7167073163197013,
+     "precision_weighted": 0.973725129904315,
+     "coverage_weighted": 0.35522530355019366,
+     "wrong_labels_agreed_weighted": 0.06216516894317406,
+     "unsure": 0
+    }
+   },
+   "shared pedestrian/car space": {
+    "decided": 23,
+    "incorrect": 13,
+    "auc": 0.8668992919707874,
+    "agree": {
+     "threshold": 0.999,
+     "k": 6,
+     "n": 7,
+     "rate": 0.8571428571428571,
+     "wilson95_lower": 0.4868654966809702,
+     "precision_weighted": 0.9652458590702276,
+     "coverage_weighted": 0.20241745515232795,
+     "wrong_labels_agreed_weighted": 0.01105153437302346,
+     "unsure": 0
+    }
+   },
+   "street has a sidewalk": {
+    "decided": 45,
+    "incorrect": 5,
+    "auc": 0.8752809119050917,
+    "agree": {
+     "threshold": 0.999,
+     "k": 21,
+     "n": 21,
+     "rate": 1.0,
+     "wilson95_lower": 0.8453561767357979,
+     "precision_weighted": 1.0,
+     "coverage_weighted": 0.24574779039283662,
+     "wrong_labels_agreed_weighted": 0.0,
+     "unsure": 1
+    }
+   },
+   "street has no sidewalks": {
+    "decided": 167,
+    "incorrect": 4,
+    "auc": 0.9019595563048873,
+    "agree": {
+     "threshold": 0.999,
+     "k": 129,
+     "n": 129,
+     "rate": 1.0,
+     "wilson95_lower": 0.9710813480114662,
+     "precision_weighted": 1.0,
+     "coverage_weighted": 0.5668518268504108,
+     "wrong_labels_agreed_weighted": 0.0,
+     "unsure": 3
+    }
+   }
+  }
+ },
+ "truth": "current",
+ "overlap_with_fitted_rows": [
+  {
+   "labels": 0,
+   "faces": 0,
+   "panoramas": 0
+  },
+  {
+   "labels": 0,
+   "faces": 0,
+   "panoramas": 0
+  },
+  {
+   "labels": 0,
+   "faces": 0,
+   "panoramas": 0
+  },
+  {
+   "labels": 0,
+   "faces": 0,
+   "panoramas": 0
+  },
+  {
+   "labels": 0,
+   "faces": 0,
+   "panoramas": 0
+  }
+ ],
+ "n_boot": 1000,
+ "seed": 0
+}

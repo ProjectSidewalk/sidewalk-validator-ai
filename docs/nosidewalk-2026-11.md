@@ -791,6 +791,20 @@ per-deployment count of step (c) (100 decided pass-stratum labels) on its own.
   `c0f03f3225fb45f02e101f8e6f2bafde38e1fdcd2fc5f2c1285e24b27f5b0097` (91 items, packet ids distinct from round
   b's); key, manifest and Gallery list in `~/Data/sidewalk-validator-ai-nosidewalk-2026-11/round-c-chicago/`.
 
+## The frozen test set and the finished Chicago top-up (2026-12-22)
+
+The 91 Chicago top-up labels are rated: 80 correct, 7 incorrect, 4 Unsure. In the pass stratum 54 of 55 decided are
+correct. With round b, on faces the rater had never placed or voted on, Chicago stands at **104 / 105 = 0.990 (Wilson
+95 % lower bound 0.948)**, or 105 / 106 over all its rated faces. That meets the per-city rule of step (c), at least 100
+decided pass-stratum labels with a lower bound of 0.92. The model's `incorrect` verdict was confirmed on 11 of 31
+decided Chicago labels as first rated and 10 of 34 under the curbside-strip rule, so it stays held back.
+
+Both rounds are now one test set,
+[`data/nosidewalk-benchmark-2026-12/`](../data/nosidewalk-benchmark-2026-12/README.md), scored by
+`analysis/nosidewalk_benchmark.py`. The five fold models as one ensemble (median score, which is the same vote as "3 of
+5 pass") reach a weighted AUC of 0.878 [0.825, 0.925], against 0.889 on the ratings as first given. They vote Agree on
+40 % of labels and are right on 196 of 199. Tables: [`reference/report.md`](../data/nosidewalk-benchmark-2026-12/reference/report.md).
+
 ## Provenance
 
 Pilot run (phase B, 2026-11-05):
