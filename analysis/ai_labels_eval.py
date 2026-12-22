@@ -455,6 +455,13 @@ def cmd_crops(args):
         labels = labels[labels.city.isin(args.cities.split(","))]
     if args.limit:
         labels = labels.head(args.limit)
+    if args.level_with_pose:
+        # rig_to_level_norm reads the label's point as a rig pixel, which every Mapillary click is: a GSV click and
+        # most Panoramax ones are stored in the level frame already, so they would be levelled twice
+        other = labels[(labels.author == "human") & (labels.pano_source.astype(str).str.lower() != "mapillary")]
+        if len(other):
+            sys.exit(f"--level-with-pose is for Mapillary labels only; {len(other)} labels are on "
+                     f"{sorted(other.pano_source.astype(str).unique())}")
     dg.check_pano_store_marker(args.pano_store)
     present = [c for c in labels.city.unique() if os.path.isdir(os.path.join(args.pano_store, c))]
     missing_cities = sorted(set(labels.city.unique()) - set(present))
@@ -1074,7 +1081,7 @@ def build_parser():
     c.add_argument("--level-with-pose", action="store_true",
                    help="render every label LEVELLED with its stored pose (crop_pose.pose_for_row, beta 1) around the "
                         "same rig pixel: the counterfactual of analysis/mapillary_shadow.py; a label with no pose is "
-                        "written as no_pose")
+                        "written as no_pose. Mapillary labels only: other providers' clicks are not rig pixels")
     c.set_defaults(func=cmd_crops)
     sc = sub.add_parser("score", help="predictions.csv from the manifest's ok crops with one checkpoint (GPU)")
     sc.add_argument("--manifest", required=True)

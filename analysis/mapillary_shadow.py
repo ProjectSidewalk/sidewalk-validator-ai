@@ -155,6 +155,25 @@ def served_vote(estimated_accuracy, threshold):
     return np.asarray(estimated_accuracy, dtype=float) >= np.asarray(threshold, dtype=float)
 
 
+def flag_fails(n_false, precision):
+    """True when a flag's false Agrees count as concentrated: two or more, and Agree precision inside it below 0.80.
+
+    >>> flag_fails(2, 0.5), flag_fails(2, 0.9), flag_fails(1, 0.0), flag_fails(0, float("nan"))
+    (True, False, False, False)
+    """
+    return bool(n_false >= 2 and precision < 0.80)
+
+
+def worst_flag(concentration):
+    """The ``(flag, false Agrees, Agree precision)`` to classify a type on: one that fails (``flag_fails``) before any
+    that does not, then the most false Agrees, then the first listed.
+
+    >>> worst_flag([("far", 3, 0.9), ("nadir", 2, 0.5)]), worst_flag([("far", 0, 1.0), ("nadir", 1, 0.5)])
+    (('nadir', 2, 0.5), ('nadir', 1, 0.5))
+    """
+    return max(concentration, key=lambda c: (flag_fails(c[1], c[2]), c[1]))
+
+
 def classify(n_agree, n_hits, n_false_in_flag=0, flagged_agree_precision=float("nan"), floor=FLOOR):
     """One type's evidence class from its AI-Agree votes on referenced labels.
 
@@ -169,7 +188,7 @@ def classify(n_agree, n_hits, n_false_in_flag=0, flagged_agree_precision=float("
     if n_agree == 0:
         return "underpowered"
     lo, hi = ae.wilson(n_hits, n_agree)
-    if hi < floor or (n_false_in_flag >= 2 and flagged_agree_precision < 0.80):
+    if hi < floor or flag_fails(n_false_in_flag, flagged_agree_precision):
         return "failure"
     if lo >= floor:
         return "supported"
@@ -445,6 +464,19 @@ def flag_concentration(g, flag):
     return int(len(r) - hits), hits / len(r)
 
 
+def json_ready(obj):
+    """``obj`` for a strict JSON writer: NaN as None (``null``), numpy numbers as Python ones.
+
+    >>> json_ready({"auc": float("nan"), "n": np.int64(3), "lo": np.float64(0.5)})
+    {'auc': None, 'n': 3, 'lo': 0.5}
+    """
+    if isinstance(obj, dict):
+        return {k: json_ready(v) for k, v in obj.items()}
+    if isinstance(obj, np.generic):
+        obj = obj.item()
+    return None if isinstance(obj, float) and np.isnan(obj) else obj
+
+
 def cmd_report(args):
     thresholds = parse_thresholds(args.min_accuracy)
     maps = load_maps(args.maps)
@@ -521,8 +553,7 @@ def cmd_report(args):
         g = df[df.label_type == t]
         if not len(g):
             continue
-        conc = [(fl, *flag_concentration(g, fl)) for fl in FLAGS]
-        worst = max(conc, key=lambda c: c[1])
+        worst = worst_flag([(fl, *flag_concentration(g, fl)) for fl in FLAGS])
         for name, s in [(f"{t}, all cities", g)] + [(f"{t}, {c}", h) for c, h in g.groupby("city")]:
             p = precision_row(s, name, args.n_boot)
             cls = ""
@@ -670,7 +701,7 @@ def cmd_report(args):
         keep += ["p_correct_levelled", "served_accuracy_levelled", "ai_vote_levelled"]
     public[keep].to_csv(os.path.join(args.out, "per_label.csv"), index=False)
     with open(os.path.join(args.out, "classes.json"), "w") as f:
-        json.dump(classes, f, indent=2, default=float)
+        json.dump(json_ready(classes), f, indent=2, allow_nan=False)
     print("\n".join(L))
 
 
@@ -724,6 +755,11 @@ def mapillary_url(pano_id, x_frac, y_frac, crop_half_px):
             f"&zoom={zoom:.1f}")
 
 
+def packet_bind(rater, key_sha256):
+    """What the page and its export are bound to: the rater, this rubric and this key."""
+    return f"rater={rater};rubric={PACKET_RUBRIC};key={key_sha256}"
+
+
 def packet_page(cards, rater, key_sha256):
     """The masked rating page (HTML) for ``cards``, built on sidewalk-panorama-tools' shared review sheet (#147): saved
     in the browser, timed, and exported as JSON with the rubric's wording and hash. The export's ``verdicts`` map
@@ -744,7 +780,7 @@ def packet_page(cards, rater, key_sha256):
         sheet=PACKET_SHEET, title="Mapillary labels: is each one correct?", intro_html=intro,
         question="Is this label correct at the ringed spot?",
         verdicts=[("correct", "Correct"), ("incorrect", "Incorrect"), ("cant_tell", "Can't tell")],
-        cards=cards, export_label=rater, bind=f"rater={rater};rubric={PACKET_RUBRIC};key={key_sha256}",
+        cards=cards, export_label=rater, bind=packet_bind(rater, key_sha256),
         export_meta={"rater": rater, "key_sha256": key_sha256, "seed": SEED}, rubric_version=PACKET_RUBRIC)
 
 
@@ -820,7 +856,8 @@ def packet_table(d, by):
 
 def cmd_packet_score(args):
     """packet.md and packet_ratings.csv from a rated packet's export (JSON) and its key. Who placed the labels is
-    counted in packet.md only; RATER_ID (environment, never written) tells the rater's own labels apart."""
+    counted in packet.md only; RATER_ID (environment, never written) tells the rater's own labels apart. Stops on an
+    export rated under another rubric than ``PACKET_RUBRIC`` (SystemExit) or against another key (ValueError)."""
     import hashlib
     from sidewalk_panorama_tools.review_sheet import verify_export
     with open(args.export, encoding="utf-8") as f:
@@ -828,8 +865,10 @@ def cmd_packet_score(args):
     key = pd.read_csv(args.key)
     with open(args.key, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
-    meta = e["meta"]
-    verify_export(e, ids=list(key.item_id), bind=f"rater={meta['rater']};rubric={e['rubric']['version']};key={sha}")
+    version = (e.get("rubric") or {}).get("version")
+    if version != PACKET_RUBRIC:
+        raise SystemExit(f"the export was rated under rubric {version!r}, not {PACKET_RUBRIC!r}")
+    verify_export(e, ids=list(key.item_id), bind=packet_bind(e["meta"]["rater"], sha))
     key["verdict"] = key.item_id.map(e["verdicts"])
     if key.verdict.isna().any():
         raise SystemExit(f"{int(key.verdict.isna().sum())} items are not rated")

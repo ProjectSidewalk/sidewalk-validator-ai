@@ -17,15 +17,17 @@ for SurfaceProblem and 30 of 31 for Crosswalk. NoCurbRamp and Obstacle cast no A
 is 95–97% where the AI votes, so these precisions are indistinguishable from an always-Agree rule, and most references
 are one vote on a lead-placed label. The AI never votes Agree on the 12 labels whose human votes are mostly Unsure.
 Levelling the crop with the SfM pose changes the vote on 6% of tilted labels, in both directions, with no precision
-gain, so serving without levelling is fine. **Recommendation:** merge for CurbRamp and Crosswalk, which are on the same
-footing as GSV. Before merging, decide on SurfaceProblem: the AI would put about 750 Agree votes on it, on a type whose
-unseen-deployment record is the weakest (GSV AUC 0.71, Agree precision 0.88) and whose Mapillary reference here is 38
-human Agrees against 1 Disagree. Ideally, first run the 137-item masked review packet (about 15 minutes). No nadir or
-levelling pre-filter is needed.
+gain, so serving without levelling is fine. No nadir or levelling pre-filter is needed.
 
-**Update 2026-12-22: the masked packet is rated** ([results](#masked-packet-rated-2026-12-22)). A project lead called 86
-of the AI's 87 sampled Agrees correct, SurfaceProblem 24 of 25, so no type trips the hold rule set before rating. But
-that lead had placed 93 of the 137 labels, and all 35 SurfaceProblems came from project leads.
+**The masked packet, rated 2026-12-22** ([results](#masked-packet-rated-2026-12-22)). A project lead called 86 of the
+packet's 87 AI Agrees correct, SurfaceProblem 24 of 25, so no type trips the hold rule set before rating. But that lead
+had placed 93 of the 137 labels, and all 35 SurfaceProblems came from project leads.
+
+**Recommendation:** merge for CurbRamp and Crosswalk, which are on the same footing as GSV, and for NoCurbRamp and
+Obstacle, where the AI barely votes. For SurfaceProblem the evidence is thin: 23 of its 25 rated Agrees were on the
+rater's own labels, and it is the type with the weakest record on unseen GSV deployments (AUC 0.71, Agree precision
+0.88). The repo owner has decided to turn it on anyway and check it again later
+([details](#recommendation-for-sidewalkwebpage6213)).
 
 ## Question
 
@@ -188,11 +190,14 @@ numbers, but at a 95–97% base rate that comparison means little.
   SurfaceProblem 67% vs 64%, Crosswalk 84% vs 74%. The flag rates are similar too. The unvoted SurfaceProblem and
   Crosswalk labels have a fatter low-score tail (p10 of p(correct) 0.45 vs 0.81, and 0.001 vs 0.96), so the voted
   labels look somewhat easier than the rest. The masked packet's unvoted sample is the check on that.
-- **Flags.** `nadir` covers 5 labels and `far` 53; none of them is referenced, so the flags cannot be scored. The
+- **Flags.** `nadir` covers 5 labels, none of them referenced, and `far` 53, one of them referenced (the Crosswalk
+  `richmond-va:38533`, where the AI and the human both say Agree), so neither flag can be scored. The
   AI's Agree rate on far labels is close to the rest (CurbRamp 87%, SurfaceProblem 47%). Nadir labels get Agree on 1
   of 5. A force-Unsure-on-nadir pre-filter would touch 5 labels, so it is cheap and buys little. `size_mismatch` is
-  empty. `placeholder_pose` covers 29 labels, 3 of them referenced (all Agree, all right). Every false Agree sits on an
-  untilted panorama.
+  empty. `placeholder_pose` covers 29 labels, 3 of them referenced (all Agree, all right). Neither
+  false Agree carries `tilt_gt2`, but both panoramas are tilted by a little over 2° in all (`laurens-ia:2780`
+  2.3°, `richmond-va:25195` 2.2°): the flag tests pitch and roll separately, and each is under 2°. So neither label is in
+  the levelled comparison below, and levelling was not tested on them.
 - **Levelled counterfactual** (1,912 labels on tilted panoramas). Levelling flips the vote on 113 labels, 6%: 57 from
   Agree to not and 56 the other way. The mean Δ p(correct) is within ±0.01 for CurbRamp, SurfaceProblem and Crosswalk,
   −0.013 for NoCurbRamp and −0.044 for Obstacle. On referenced labels, Agree precision is unchanged for SurfaceProblem
@@ -218,28 +223,45 @@ Every table, with severity, tag and city slices, is in [`packet.md`](mapillary-s
 | NoCurbRamp | 2/2 (0.342-1.000) | 9/10 | 11/12 |
 
 - **No type is held** under the rule below (2 or more wrong in a type's 25 sampled Agrees). The one wrong Agree is a
-  SurfaceProblem, `richmond-va:34776`: grass beside the path that does not impede it.
-- **Both conflicts went to the AI.** The rater called `laurens-ia:2780` (CurbRamp) and `richmond-va:25195` (Crosswalk)
-  correct, against one human Disagree each.
-- **Seven of the eight incorrect labels were ones the AI left Unsure**, so it did not endorse them. It also left 43
-  correct ones Unsure.
+  SurfaceProblem, `richmond-va:34776`: grass beside the path that does not impede it. The 26 Agrees of CurbRamp and of
+  Crosswalk are the 25 sampled ones plus that type's one conflict, which was picked and not sampled. The rule applies to
+  the 25: 25/25 (0.867-1.000) for each.
+- **The rater sided with the AI on both conflicts, one of them about the rater's own label.** The rater had placed
+  `laurens-ia:2780` (CurbRamp); another lead had placed `richmond-va:25195` (Crosswalk). Each had one human Disagree,
+  from someone who is not a lead. So the first is no independent support for the AI.
+- **Seven of the eight labels called incorrect were ones the AI left Unsure.** It also left 43 correct ones Unsure. These
+  are counts within the packet, not rates for all labels: the groups were sampled at very different rates (for example
+  25 of 725 unvoted SurfaceProblem Agrees, but 10 of 52 unvoted Obstacle Unsures).
 - **The rater is not independent of the labels.** The rater placed 93 of the 137, and called 91 of those correct. On
   labels placed by people who are not leads, the AI's Agrees were right 22 of 22 times (0.851-1.000): 13 Crosswalk, 8
   CurbRamp, 1 Obstacle, no SurfaceProblem.
-- **SurfaceProblem is the least tested.** All 35 items were placed by leads, 31 by the rater. The AI's 751 Agrees on
+- **SurfaceProblem is the least tested.** All 35 items were placed by leads, 31 by the rater. Of the 25 Agrees, 23 were
+  on the rater's labels (22 called correct) and 2 on another lead's (both called correct). The AI's 751 Agrees on
   this type look the same: 629 are on the rater's labels, 103 on another lead's, 19 on anyone else's. So the packet
   covers what would be voted on today, and says nothing about SurfaceProblems from the public.
-- Nearly every label is correct, so these precisions cannot be told apart from always voting Agree, except that the AI
-  held back on seven of the eight bad ones. The slices are too thin to read by severity or tag, and training counts per
-  slice are not added here.
+- Nearly every label is correct, so these precisions cannot be told apart from always voting Agree. The slices
+  are too thin to read by severity or tag, and training counts per slice are not added here.
 
 ## Recommendation for SidewalkWebpage#6213
 
-**Updated 2026-12-22, after the packet:** SurfaceProblem is turned on for Mapillary with the other types (the repo
-owner's decision; in SidewalkWebpage#6213, not yet merged). It passes
-the rule, and 19 of its 751 Agrees would land on labels from people who are not leads. Check it again once the public
-has placed enough SurfaceProblems on Mapillary to sample. The table and points below are as written before the rating.
+**Updated 2026-12-22, after the packet.** CurbRamp, Crosswalk, NoCurbRamp and Obstacle: merge, as below.
 
+**SurfaceProblem passes the hold rule, but that is weak evidence that its Agrees are good enough:**
+
+- **Almost no independent check.** Of its 25 sampled Agrees, 23 are on labels the rater had placed and 2 on another
+  lead's. None is on a label from the public.
+- **The rule is easy to pass.** At most 1 wrong in 25 happens 27% of the time when the true precision is only 0.90, and
+  39% of the time when it is 0.92.
+- **The result does not show the 0.92 the gate asks for.** 24 of 25 has a 95% lower bound of 0.805.
+- **What it means for the votes.** If 1 in 25 held across the 751 Agrees, about 30 would be wrong. The interval allows
+  from about 5 to about 147.
+
+**Decision (the repo owner's, 2026-12-22):** turn SurfaceProblem on for Mapillary with the other types anyway, in
+SidewalkWebpage#6213 (not yet merged). The reason is that nearly all current ones are on leads' labels: 732 of the 751
+Agrees, against 19 on anyone else's. The packet does not prove that this is safe. Check the type again once the public has
+placed enough SurfaceProblems on Mapillary to sample.
+
+The table and points below are as written before the rating.
 
 | type | evidence on Mapillary | recommendation |
 |---|---|---|
@@ -316,6 +338,8 @@ has placed enough SurfaceProblems on Mapillary to sample. The table and points b
 - Packet rating: export `mapillary_shadow_2026_12__<rater>__2026-12-22_0954.json`, sha256
   `6b345dc3b72824a280b3bab975228327a013723b234722b1c27ad36c763cbb69`, in `~/Data/mapillary-shadow-2026-12/ratings/`
   (outside the repo). The page's Mapillary links were re-aimed at the label after 77 items; nothing else changed.
+  Rubric `v2`, sha256 `6d5baa1041bcb511ea2cccf4813a2e8d365287879d0ce20d5cbc8ad5f2ba4a7d` (the export's
+  `rubric.sha256`, over the wording the rater saw). `packet-score` stops on an export with another rubric version or key.
 
 ## Reproduce
 

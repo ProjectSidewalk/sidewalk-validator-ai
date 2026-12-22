@@ -66,6 +66,13 @@ def test_classify_does_not_gate_tiny_n_on_the_lower_bound():
     assert ms.classify(30, 28, 2, 0.6) == "failure"  # false Agrees concentrated in a flag
 
 
+def test_worst_flag_finds_a_failing_flag_behind_one_with_as_many_or_more_false_agrees():
+    tie = [("nadir", 2, 0.90), ("far", 2, 0.50)]
+    more = [("nadir", 3, 0.90), ("far", 2, 0.50)]
+    assert ms.worst_flag(tie)[0] == "far" and ms.worst_flag(more)[0] == "far"
+    assert ms.worst_flag([("nadir", 0, float("nan")), ("far", 0, 1.0)])[0] == "nadir"  # none fails: the first listed
+
+
 def _raw(tmp_path):
     rows = [
         # human CurbRamp, Agree majority, staff-placed
@@ -153,6 +160,16 @@ def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
     assert (m2.status == "ok").all() and (m2.tilt_applied == "0").all()
 
 
+@pytest.mark.parametrize("source", ["gsv", "panoramax"])
+def test_level_with_pose_refuses_labels_that_are_not_mapillary(tmp_path, source):
+    pd.DataFrame({"label_uid": ["m:1"], "city": "m", "label_id": ["1"], "pano_id": ["p"], "author": "human",
+                  "pano_source": source, "label_class": "", "pano_x": 300, "pano_y": 320, "pano_width": 1024,
+                  "pano_height": 512, "camera_pitch": 3.0, "camera_roll": -2.5}).to_csv(tmp_path / "labels.csv", index=False)
+    with pytest.raises(SystemExit, match="Mapillary labels only"):
+        ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(tmp_path), "--out",
+                 str(tmp_path / "out"), "--allow-cpu", "--fixed-crop-half-px", "512", "--level-with-pose"])
+
+
 def _run(tmp_path):
     run = tmp_path / "run"
     raw = _raw(tmp_path)
@@ -189,12 +206,82 @@ def test_report_votes_and_flags(tmp_path):
     md = (out / "tables.md").read_text()
     assert "### Store coverage" in md and "### Threshold sweep" in md
 
+    def refuse(constant):
+        raise ValueError(f"classes.json holds {constant}, which is not JSON")
+    classes = json.loads((out / "classes.json").read_text(), parse_constant=refuse)
+    assert classes["CurbRamp"]["auc"] is None and classes["CurbRamp"]["ai_agree"] == 1
+
 
 def test_report_needs_every_city_threshold(tmp_path):
     run, maps = _run(tmp_path)
     with pytest.raises(ValueError, match="ai-validation-min-accuracy"):
         ms.main(["report", "--run", str(run), "--maps", str(maps), "--min-accuracy", "richmond-va=0.92",
                  "--out", str(tmp_path / "rep")])
+
+
+def _packet_run(tmp_path):
+    """A run whose key values are all distinctive, so a leak of any of them can be searched for: 12 Crosswalks and 12
+    CurbRamps over two cities; in each type 7 unvoted AI Agrees, 1 AI Agree a human disagreed with, 4 unvoted Unsures."""
+    from PIL import Image
+    run = tmp_path / "run"
+    (run / "crops").mkdir(parents=True)
+    rows = []
+    for i in range(24):
+        n = i % 12
+        rows.append(dict({c: "" for c in ms.LABEL_COLUMNS}, city=("richmond-va", "laurens-ia")[i % 2],
+                         label_id=str(880001 + i), label_type="CurbRamp" if i < 12 else "Crosswalk",
+                         pano_id=str(int(MLY) + i), author="human", pano_source="mapillary", human_agree=0,
+                         human_disagree=int(n == 7), human_unsure=0, n_votes=int(n == 7),
+                         ref_status="disagree" if n == 7 else "unvoted", pano_x=1000, pano_y=1700, pano_width=5760,
+                         pano_height=2880, staff_placed=0, staff_votes=0))
+    labels = pd.DataFrame(rows).assign(label_uid=lambda d: d.city + ":" + d.label_id)
+    labels.to_csv(run / "labels.csv", index=False)
+    for r in labels.itertuples():
+        Image.new("RGB", (80, 80), (90, 90, 90)).save(run / "crops" / f"{r.city}_{r.label_id}.webp")
+    pd.DataFrame({"label_uid": labels.label_uid, "status": "ok", "pano_native_w": 5760, "pano_native_h": 2880,
+                  "depth_m": 5, "crop_half_px": 247}).to_csv(run / "manifest.csv", index=False)
+    p = np.array([(0.98412 if i % 12 < 8 else 0.76432) + i * 1e-7 for i in range(24)])
+    pd.DataFrame({"label_uid": labels.label_uid, "p_correct": p, "p_incorrect": 1 - p}).to_csv(
+        run / "predictions.csv", index=False)
+    maps = tmp_path / "maps"
+    maps.mkdir()
+    for t in ms.TYPES:
+        (maps / f"{t.lower()}.json").write_text(json.dumps(
+            {"correct": {"0.5": 0.61234, "0.9": 0.95321}, "incorrect": {"0.5": 0.5}}))
+    return run, maps
+
+
+def test_packet_page_and_files_show_nothing_from_the_key_and_are_shuffled(tmp_path):
+    """cmd_packet end to end: no vote, stratum, city, label id or score of the key in the page or the names of its files,
+    the card order says nothing about the stratum, and the page names its key by hash."""
+    pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    import hashlib
+    run, maps = _packet_run(tmp_path)
+    out = tmp_path / "pk"
+    ms.main(["packet", "--run", str(run), "--crops", str(run / "crops"), "--maps", str(maps), "--min-accuracy",
+             "richmond-va=0.92,laurens-ia=0.92", "--out", str(out), "--n-agree", "7", "--n-unsure", "4"])
+    key = pd.read_csv(tmp_path / "pk_key.csv", dtype=str)
+    assert key.groupby(["label_type", "stratum"]).size().to_dict() == {
+        (t, s): n for t in ("CurbRamp", "Crosswalk")
+        for s, n in (("agree_unvoted", 7), ("conflict", 1), ("unsure_unvoted", 4))}
+    page = (out / "index.html").read_text(encoding="utf-8")
+    names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
+    assert len(names) == 2 + 2 * len(key) and not any("key" in n for n in names)  # index.html, items/, 2 images a card
+    # each score to 3 decimals and as a percentage, so a rounded one is caught too
+    scores = {f(float(v)) for c in ("p_correct", "served_accuracy") for v in key[c]
+              for f in ("{:.3f}".format, lambda v: f"{100 * v:.1f}")}
+    assert scores == {"0.984", "0.764", "0.953", "0.612", "98.4", "76.4", "95.3", "61.2"}
+    hidden = (set(key.stratum) | set(key.ai_vote) | set(key.label_uid) | {u.split(":")[1] for u in key.label_uid}
+              | {u.split(":")[0] for u in key.label_uid} | scores | {"Disagree", "unvoted", "stratum", "ai_vote"})
+    text = page + "\n".join(names)
+    assert [h for h in sorted(hidden) if h in text] == []
+    assert hashlib.sha256((tmp_path / "pk_key.csv").read_bytes()).hexdigest() in page
+
+    at = [page.index(f'data-id="{i}"') for i in key.item_id]
+    assert at == sorted(at)  # the key's rows are in card order
+    groups = (key.label_type + key.stratum).tolist()
+    runs = 1 + sum(a != b for a, b in zip(groups, groups[1:]))
+    assert runs > 2 * len(set(groups)), "cards of one type and stratum sit together: the order is not shuffled"
 
 
 def test_packet_page_is_masked_and_names_its_key():
@@ -239,6 +326,17 @@ def test_packet_score_joins_the_export_to_its_key(tmp_path):
     out = (tmp_path / "packet.md").read_text() + (tmp_path / "packet_ratings.csv").read_text()
     assert "| CurbRamp | the rater | 1/1" in out and "| CurbRamp | anyone else | 0/1" in out
     assert "| CurbRamp | steep | 1/2" in out and "u-secret" not in out
+    # another key with the same items (one AI vote changed) is refused, and so is a rating made under another rubric
+    text = (tmp_path / "key.csv").read_text()
+    (tmp_path / "other_key.csv").write_text(text.replace("Agree", "Unsure", 1))
+    with pytest.raises(ValueError, match="does not match"):
+        ms.main([str(tmp_path / "other_key.csv") if a == str(tmp_path / "key.csv") else a for a in args])
+    old = f"rater=rater1;rubric=v1;key={sha}"
+    (tmp_path / "e.json").write_text(json.dumps(dict(
+        export, items_sha256_16=rs.items_sha(ids, old), bind_sha256_16=rs.bind_sha(old),
+        rubric=dict(export["rubric"], version="v1"))))
+    with pytest.raises(SystemExit, match="rubric 'v1'"):
+        ms.main(args)
     export["verdicts"] = {"m1": "correct", "m2": None}
     (tmp_path / "e.json").write_text(json.dumps(export))
     with pytest.raises(SystemExit, match="not rated"):
