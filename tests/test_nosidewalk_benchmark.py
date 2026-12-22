@@ -63,14 +63,19 @@ def close(a, b):
 
 def test_freeze_reproduces_every_committed_file(tmp_path):
     data, command = frozen_copy(tmp_path)
-    # Stale copies, so a file that freeze forgets to write is noticed.
+    # Stale outputs, so a file that freeze forgets to write is noticed. The training block is an input.
     (data / "reference" / "report.md").write_text("stale")
-    (data / "exclusions.csv").write_text("stale")
-    (data / "SHA256SUMS").write_text("stale")
+    training = json.loads((data / "reference" / "report.json").read_text())["training"]
+    (data / "reference" / "report.json").write_text(json.dumps({"training": training}))
+    pins = (data / "SHA256SUMS").read_text()
+    (data / "SHA256SUMS").write_text("0" * 64 + pins[64:])
+    # A spreadsheet may save the ratings with other line ends and rounded weights.
+    t = nb.read_truth(data / "truth.csv")
+    t.assign(weight=t["weight"].round(9)).to_csv(data / "truth.csv", index=False, lineterminator="\r\n")
     assert nb.main(command) == 0
     for name in ("truth.csv", "exclusions.csv", "SHA256SUMS", "README.md", "reference/report.md"):
-        with open(os.path.join(nb.DEFAULT_DATA, name)) as f:
-            assert (data / name).read_text() == f.read(), name
+        with open(os.path.join(nb.DEFAULT_DATA, name), "rb") as f:
+            assert (data / name).read_bytes() == f.read(), name
     with open(nb.DOCS[1]) as f:
         assert (tmp_path / "doc.md").read_text() == f.read()
     with open(os.path.join(nb.DEFAULT_DATA, "reference", "report.json")) as f:
@@ -79,7 +84,7 @@ def test_freeze_reproduces_every_committed_file(tmp_path):
 
 def test_freeze_carries_a_corrected_rating_through(tmp_path):
     data, command = frozen_copy(tmp_path)
-    t = nb.read_truth(str(data))
+    t = nb.read_truth(data / "truth.csv")
     row = t.index[(t["city_id"] == "tucson-az") & (t["verdict"] == "correct")][0]
     t.loc[row, "verdict"] = "incorrect"
     t.to_csv(data / "truth.csv", index=False)
@@ -186,7 +191,8 @@ def test_coverage_interval_finds_its_threshold_again_in_each_resample():
 
 BAD_SPLITS = {
     "unknown split values": {"split": "training"}, "unknown split values ": {"split": "Train"},
-    "no train rows": {"split": "test"}, "lack a city_id": {"city": ""}, "lack a city_id ": {"city": "sidewalk_seattle"},
+    "no train rows": {"split": "test"},
+    "no train rows ": {"split": "val"}, "lack a city_id": {"city": ""}, "lack a city_id ": {"city": "sidewalk_seattle"},
     "or a pano_id": {"pano_id": ""}, "a numeric label_id": {"label_id": "seattle-wa:1"}}
 
 
@@ -324,20 +330,110 @@ def test_an_unpinned_or_repeated_truth_file_stops_the_run(tmp_path):
     (data / "SHA256SUMS").write_text("")
     with pytest.raises(SystemExit, match="not the frozen file"):
         nb.load_truth(str(data))
-    t = nb.read_truth(str(data))
+    t = nb.read_truth(data / "truth.csv")
     pd.concat([t, t.iloc[:1]]).to_csv(data / "truth.csv", index=False)
     (data / "SHA256SUMS").write_text(nb.sha256(data / "truth.csv") + "  truth.csv\n")
     with pytest.raises(SystemExit, match="twice"):
         nb.load_truth(str(data))
 
 
-def test_freeze_stops_before_writing_when_an_input_is_wrong(tmp_path):
-    data, command = frozen_copy(tmp_path)
-    before = (data / "truth.csv").read_text()
-    with pytest.raises(SystemExit, match="one split per fold model"):
-        nb.main([*command, "--split", split_file(tmp_path / "s.csv")])
-    cells = pd.read_csv(data / "cells.csv")
-    cells.iloc[1:].to_csv(data / "cells.csv", index=False)
-    with pytest.raises(SystemExit, match="cells.csv lacks"):
+def edit(path, change):
+    """Apply ``change`` to a CSV, all columns read as text."""
+    change(pd.read_csv(path, dtype=str, keep_default_na=False)).to_csv(path, index=False)
+
+
+def set_cell(column, value):
+    def change(d):
+        d.loc[0, column] = value
+        return d
+    return change
+
+
+#: What someone may get wrong before ``freeze``: the file, the edit and the message.
+BAD_INPUTS = {
+    "misspelt rating": ("truth.csv", set_cell("verdict", "corect"), "corect"),
+    "capitalised rating": ("truth.csv", set_cell("verdict", "Incorrect"), "Incorrect"),
+    "blank rating": ("truth.csv", set_cell("verdict", ""), "must be"),
+    "misspelt first rating": ("truth.csv", set_cell("verdict_first_rated", "unsure"), "unsure"),
+    "row twice": ("truth.csv", lambda d: pd.concat([d, d.iloc[:1]]), "twice"),
+    "row deleted": ("truth.csv", lambda d: d.iloc[1:], "only ratings"),
+    "panorama changed": ("truth.csv", set_cell("pano_id", "other"), "only ratings"),
+    "stratum changed": ("truth.csv", set_cell("stratum", "agree_below"), "only ratings"),
+    "stratum unknown": ("truth.csv", set_cell("stratum", "other"), "only ratings"),
+    "sampling count changed": ("cells.csv", set_cell("eligible", "9999"), "cells.csv is not the frozen file"),
+    "score changed": ("reference/fold0.csv", set_cell("p_correct", "0.5"), "fold0.csv is not the frozen file"),
+    "exclusion changed": ("exclusions.csv", set_cell("pano_id", "other"), "exclusions.csv is not the frozen file")}
+
+
+def refused_untouched(tmp_path, command, message):
+    """``freeze`` stops with ``message`` and leaves every file as it was."""
+    def files():
+        return {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    before = files()
+    with pytest.raises(SystemExit, match=message):
         nb.main(command)
-    assert (data / "truth.csv").read_text() == before
+    assert files() == before
+
+
+@pytest.mark.parametrize("name", BAD_INPUTS)
+def test_freeze_refuses_a_wrong_input_and_writes_nothing(tmp_path, name):
+    data, command = frozen_copy(tmp_path)
+    file, change, message = BAD_INPUTS[name]
+    edit(data / file, change)
+    refused_untouched(tmp_path, command, message)
+
+
+def test_freeze_refuses_missing_files_and_documents_without_markers(tmp_path):
+    data, command = frozen_copy(tmp_path)
+    edit(data / "truth.csv", set_cell("verdict", "incorrect"))  # a real edit, so there is something to write
+    doc = tmp_path / "doc.md"
+    text = doc.read_text()
+    doc.write_text("no markers")
+    refused_untouched(tmp_path, command, "markers")
+    doc.write_text(text)
+    report = (data / "reference" / "report.json").read_bytes()
+    (data / "reference" / "report.json").unlink()
+    refused_untouched(tmp_path, command, "give --split")
+    (data / "reference" / "report.json").write_bytes(report)
+    (data / "reference" / "fold3.csv").unlink()
+    refused_untouched(tmp_path, command, "fold3.csv is not the frozen file")
+
+
+def test_freeze_refuses_a_reference_model_fitted_on_a_test_row(tmp_path):
+    data, command = frozen_copy(tmp_path)
+    clean = split_file(tmp_path / "a.csv")
+    refused_untouched(tmp_path, [*command, "--split", clean], "one split per fold model")
+    leaky = split_file(tmp_path / "b.csv", pano_id=nb.load_truth().loc[0, "pano_id"])
+    refused_untouched(tmp_path, [*command, "--split", *[clean] * 4, leaky], "one split per fold model")
+
+
+def test_freezing_a_copy_leaves_the_repositorys_documents_alone(tmp_path, monkeypatch):
+    data, command = frozen_copy(tmp_path)
+    other = [shutil.copy(p, tmp_path / f"repo{i}.md") for i, p in enumerate(nb.DOCS)]
+    monkeypatch.setattr(nb, "DOCS", tuple(map(str, other)))  # stand-ins, so a failure cannot edit the real ones
+    before = [p.read_bytes() for p in other]
+    edit(data / "truth.csv", set_cell("verdict", "incorrect"))
+    assert nb.main(command[:3]) == 0
+    assert [p.read_bytes() for p in other] == before
+    assert "38 of them incorrect" in (data / "README.md").read_text()
+    monkeypatch.setattr(nb, "DEFAULT_DATA", str(data))  # as the repository's own data, both documents are rewritten
+    assert nb.main(command[:3]) == 0
+    assert all("38 of them incorrect" in p.read_text() for p in other)
+
+
+def test_score_refuses_a_pinned_file_with_a_bad_rating_or_a_repeated_face(tmp_path):
+    data, _ = frozen_copy(tmp_path)
+    good = (data / "truth.csv").read_bytes()
+    second_face = nb.load_truth().loc[1, "face_id"]
+    for change, message in ((set_cell("verdict", "corect"), "corect"), (set_cell("face_id", second_face), "twice")):
+        (data / "truth.csv").write_bytes(good)
+        edit(data / "truth.csv", change)
+        (data / "SHA256SUMS").write_text(nb.sha256(data / "truth.csv") + "  truth.csv\n")
+        with pytest.raises(SystemExit, match=message):
+            nb.load_truth(str(data))
+
+
+def test_only_fitted_rows_need_usable_ids(tmp_path):
+    rows = pd.read_csv(split_file(tmp_path / "s.csv"), dtype=str)
+    pd.concat([rows, rows.assign(pano_id="", split="test")]).to_csv(tmp_path / "s.csv", index=False)
+    assert run("--predictions", REFERENCE[0], "--split", str(tmp_path / "s.csv")) == 0

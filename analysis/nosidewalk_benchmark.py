@@ -13,8 +13,8 @@ in the training or validation rows, or if a file cannot be checked. ``data_gener
 The ratings are public votes now, so a later ``data_generation.py`` run would pick them up; drop them with
 ``exclusions.csv`` before training.
 
-``freeze`` is for whoever maintains the set: after a rating in ``truth.csv`` is corrected, it recomputes the weights,
-the exclusions, ``SHA256SUMS``, the reference report and the numbers quoted in the documents.
+``freeze`` is for whoever maintains the set: after a rating in ``truth.csv`` is corrected, it redoes the pins, the
+reference report and the numbers quoted in the documents. It refuses any other change to the frozen files.
 
 Usage::
 
@@ -25,8 +25,8 @@ Usage::
     python analysis/nosidewalk_benchmark.py freeze
 """
 import argparse
-import glob
 import hashlib
+import io
 import json
 import os
 import sys
@@ -40,7 +40,7 @@ from analysis import slices  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DATA = os.path.join(ROOT, "data", "nosidewalk-benchmark-2026-12")
-#: Documents that quote the reference results between the ``START`` and ``END`` markers.
+#: Documents that quote the reference results between the ``START`` and ``END`` markers: the data README, the study.
 DOCS = (os.path.join(DEFAULT_DATA, "README.md"), os.path.join(ROOT, "docs", "nosidewalk-2026-11.md"))
 START, END = "<!-- nosidewalk-benchmark:start -->", "<!-- nosidewalk-benchmark:end -->"
 #: The reference ensemble's Agree threshold: at it, "median passes" is the same vote as "3 of 5 models pass".
@@ -49,6 +49,7 @@ REFERENCE_AGREE_AT = 0.999
 COVERAGE = 0.40
 TRUTH_COLUMNS = {"current": "verdict", "first-rated": "verdict_first_rated"}
 DECIDED = ("correct", "incorrect")
+RATINGS = DECIDED + ("cant_tell",)
 #: ``split`` values a model is fitted or selected on, and every value the repo's scripts write.
 FIT_SPLITS = ("train", "val")
 KNOWN_SPLITS = FIT_SPLITS + ("test", "test_heldout", "train_dropped")
@@ -59,22 +60,35 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def read_truth(data):
-    return pd.read_csv(os.path.join(data, "truth.csv"), dtype={"label_id": str, "severity": str}, keep_default_na=False)
+def read_truth(source):
+    """The rows of a ``truth.csv`` (path or open file), or a stop on a misspelt rating or a repeated label or face."""
+    df = pd.read_csv(source, dtype={"label_id": str, "severity": str}, keep_default_na=False)
+    for column in TRUTH_COLUMNS.values():
+        bad = df.loc[~df[column].isin(RATINGS), ["label_uid", column]]
+        if len(bad):
+            uid, value = bad.iloc[0]
+            sys.exit(f"truth.csv: {column} of {uid} is {value!r}; it must be one of {', '.join(RATINGS)}")
+    if not (df["label_uid"].is_unique and df["face_id"].is_unique):
+        sys.exit("truth.csv has a label or a block face twice")
+    return df
+
+
+def check_pins(data, required, edited=()):
+    """``{name: sha256}`` from SHA256SUMS, after checking those files and ``required`` (all but the ``edited`` ones)."""
+    with open(os.path.join(data, "SHA256SUMS"), encoding="utf-8") as f:
+        pins = {name: sha for sha, name in (line.split() for line in f if line.strip())}
+    for name in sorted({*required, *pins} - set(edited)):
+        path = os.path.join(data, name)
+        if not os.path.exists(path) or sha256(path) != pins.get(name):
+            sys.exit(f"{path} is not the frozen file SHA256SUMS pins")
+    return pins
 
 
 def load_truth(data=DEFAULT_DATA, truth="current"):
     """The benchmark rows with ``verdict`` set to the chosen reading, after checking every file SHA256SUMS pins."""
-    with open(os.path.join(data, "SHA256SUMS")) as f:
-        pins = {name: sha for sha, name in (line.split() for line in f if line.strip())}
-    for name in {"truth.csv", *pins}:
-        if sha256(os.path.join(data, name)) != pins.get(name):
-            sys.exit(f"{os.path.join(data, name)} is not the frozen file SHA256SUMS pins")
-    df = read_truth(data)
-    df["verdict"] = df[TRUTH_COLUMNS[truth]]
-    if not (df["label_uid"].is_unique and df["face_id"].is_unique):
-        sys.exit("truth.csv has a label or a block face twice")
-    return df
+    check_pins(data, ["truth.csv"])
+    df = read_truth(os.path.join(data, "truth.csv"))
+    return df.assign(verdict=df[TRUTH_COLUMNS[truth]])
 
 
 def read_scores(paths):
@@ -346,9 +360,8 @@ def summary(rep, first, truth):
             f"({confirmed('verdict_first_rated')} as first rated).\n")
 
 
-def write_json(rep, path):
-    with open(path, "w") as f:
-        f.write(json.dumps(nr.without_nan(rep), indent=1) + "\n")
+def as_json(rep):
+    return json.dumps(nr.without_nan(rep), indent=1) + "\n"
 
 
 def cmd_score(args):
@@ -372,47 +385,58 @@ def cmd_score(args):
                                                   args.seed)
     rep.update(truth=args.truth, n_boot=args.n_boot, seed=args.seed)
     if args.out_json:
-        write_json(rep, args.out_json)
+        with open(args.out_json, "w", encoding="utf-8") as f:
+            f.write(as_json(rep))
     print(markdown(rep))
     return 0
 
 
 def cmd_freeze(args):
-    """Rewrite everything derived from the verdicts in ``truth.csv``.
+    """Rewrite everything derived from the ratings in ``truth.csv``. Nothing is written until everything is computed.
 
-    The reference models' split files are not in the repo, so without ``--split`` their leak check and training counts
-    are carried over from the committed report; they depend on which labels are in the set, not on the ratings."""
+    Only ratings and notes may have changed: the labels must still match ``exclusions.csv``, the weights ``cells.csv``,
+    and every other file its pin. The reference models' split files are not in the repo, so without ``--split`` their
+    leak check and training counts are carried over from the committed report; they do not depend on the ratings."""
     def path(name):
         return os.path.join(args.data, name)
-    truth, folds = read_truth(args.data), sorted(glob.glob(path("reference/fold*.csv")))
-    truth["weight"] = cell_weights(truth, pd.read_csv(path("cells.csv")))
-    if truth["weight"].isna().any():
-        sys.exit("cells.csv lacks a (city, stratum) of truth.csv")
+    pins = check_pins(args.data, ["cells.csv", "exclusions.csv"], edited=["truth.csv"])
+    truth = read_truth(path("truth.csv"))
+    exclusions = pd.read_csv(path("exclusions.csv"), keep_default_na=False)
+    weights = cell_weights(truth, pd.read_csv(path("cells.csv")))
+    if not (truth[list(exclusions)].equals(exclusions) and np.allclose(truth["weight"], weights)):
+        sys.exit("truth.csv: only ratings and notes may change, but its rows, ids, strata or weights did")
+    folds = [path(name) for name in pins if name.startswith("reference/")]
     if args.split:
         training = training_block(truth, [read_split(p) for p in args.split])
         if len(args.split) != len(folds) or any(map(is_leak, training["leak_check"])):
             sys.exit("the reference needs one split per fold model, none fitted on a benchmark row")
-    else:
-        with open(path("reference/report.json")) as f:
+    elif os.path.exists(path("reference/report.json")):
+        with open(path("reference/report.json"), encoding="utf-8") as f:
             training = json.load(f)["training"]
-    truth.to_csv(path("truth.csv"), index=False, lineterminator="\n")
-    truth[["label_uid", "face_id", "pano_id"]].to_csv(path("exclusions.csv"), index=False, lineterminator="\n")
-    with open(path("SHA256SUMS"), "w") as f:
-        f.writelines(f"{sha256(p)}  {os.path.relpath(p, args.data)}\n"
-                     for p in [path("truth.csv"), path("cells.csv"), path("exclusions.csv"), *folds])
-    scores = read_scores(folds)
-    rep = report(join_scores(load_truth(args.data), scores), REFERENCE_AGREE_AT, training=training)
+    else:
+        sys.exit("there is no reference/report.json to take the leak check from: give --split")
+
+    truth_csv = truth.assign(weight=weights).to_csv(index=False, lineterminator="\n")
+    truth = read_truth(io.StringIO(truth_csv))  # what score will read
+    pins["truth.csv"] = hashlib.sha256(truth_csv.encode("utf-8")).hexdigest()
+    m = join_scores(truth, read_scores(folds))
+    rep = report(m, REFERENCE_AGREE_AT, training=training)
     rep.update(truth="current", n_boot=1000, seed=0)
-    write_json(rep, path("reference/report.json"))
-    with open(path("reference/report.md"), "w") as f:
-        f.write(markdown(rep))
-    first = report(join_scores(load_truth(args.data, "first-rated"), scores), REFERENCE_AGREE_AT, n_boot=0)
-    for doc in args.docs:
-        with open(doc) as f:
-            text = nr.splice(f.read(), summary(rep, first, truth), START, END)
-        with open(doc, "w") as f:
+    first = report(m.assign(verdict=m["verdict_first_rated"]), REFERENCE_AGREE_AT, n_boot=0)
+    block = summary(rep, first, truth)
+    out = {path("truth.csv"): truth_csv, path("SHA256SUMS"): "".join(f"{sha}  {name}\n" for name, sha in pins.items()),
+           path("reference/report.json"): as_json(rep), path("reference/report.md"): markdown(rep)}
+    own_data = os.path.realpath(args.data) == os.path.realpath(DEFAULT_DATA)
+    for doc in args.docs or (DOCS if own_data else [path("README.md")]):
+        with open(doc, encoding="utf-8") as f:
+            text = f.read()
+        if START not in text or END not in text:
+            sys.exit(f"{doc} has no {START} ... {END} markers")
+        out[doc] = nr.splice(text, block, START, END)
+    for name, text in out.items():
+        with open(name, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-    print(summary(rep, first, truth))
+    print(block)
     return 0
 
 
@@ -434,7 +458,7 @@ def main(argv=None):
                         "on a benchmark label, block face or panorama, or cannot be checked")
     s.add_argument("--allow-overlap", action="store_true", help="report anyway, with a warning in the report")
     s.add_argument("--agree-at", type=float, help="the p_correct at which the model would vote Agree in production")
-    s.add_argument("--compare", nargs="+", help="another model's CSV(s), for a paired AUC difference")
+    s.add_argument("--compare", nargs="+", help="another model's CSV(s), for a paired AUC difference; not leak-checked")
     s.add_argument("--truth", choices=TRUTH_COLUMNS, default="current",
                    help="the ratings under the current rule, or as first given")
     s.add_argument("--data", default=DEFAULT_DATA)
@@ -442,9 +466,10 @@ def main(argv=None):
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--out-json")
     s.set_defaults(func=cmd_score)
-    z = sub.add_parser("freeze", help="after correcting a rating in truth.csv: redo weights, pins, reference and docs")
+    z = sub.add_parser("freeze", help="after correcting a rating in truth.csv: redo the pins, reference and docs")
     z.add_argument("--data", default=DEFAULT_DATA)
-    z.add_argument("--docs", nargs="*", default=DOCS, help="documents whose quoted results are rewritten")
+    z.add_argument("--docs", nargs="+", help="documents whose quoted results are rewritten (default: the data "
+                   "README and, for the repository's own data, the study document)")
     z.add_argument("--split", nargs="+", help="the reference models' split.csv files, to redo their leak check")
     z.set_defaults(func=cmd_freeze)
     args = p.parse_args(argv)

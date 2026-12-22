@@ -26,7 +26,7 @@ Per city and tag: [`reference/report.md`](reference/report.md).
 
 | File | What it is |
 |---|---|
-| `truth.csv` | The ratings. `verdict` is the reading under the current rule; `verdict_first_rated` is what was first entered |
+| `truth.csv` | The ratings. `verdict` is the reading under the current rule; `verdict_first_rated` is what was first entered. Both are `correct`, `incorrect` or `cant_tell` (Unsure) |
 | `exclusions.csv` | Labels, block faces and panoramas that must stay out of training |
 | `reference/fold0..4.csv` | The November 2026 five-model ensemble's scores, unchanged |
 | `reference/report.md`, `.json` | That ensemble's results |
@@ -34,7 +34,8 @@ Per city and tag: [`reference/report.md`](reference/report.md).
 | `SHA256SUMS` | Pins the ratings, sampling counts, exclusions and reference scores; `score` stops if one was edited |
 
 To correct a rating, edit `verdict` and `note` in `truth.csv` and run `python analysis/nosidewalk_benchmark.py freeze`. It
-redoes the weights, pins and reference report, and the results quoted here and in the design document.
+redoes the pins, the reference report, and the results quoted here and in the design document. It stops, and writes
+nothing, on any other rating value or if anything but ratings and notes changed.
 
 ## Rating rule
 
