@@ -227,7 +227,7 @@ chicago-il:93816,chicago-il,93816,chicago-il:305540:left,QjT3MpcxipYXSgrp0jUh5Q,
 chicago-il:93818,chicago-il,93818,chicago-il:152962:left,QjT3MpcxipYXSgrp0jUh5Q,,"[""street has no sidewalks""]",chicago-topup,pass,58.303449074074074,correct,correct,
 chicago-il:95418,chicago-il,95418,chicago-il:106711:left,RUxtD_kcX37jO1dYZtG9Yg,,[],b,agree_below,171.7489705882353,correct,correct,
 chicago-il:95484,chicago-il,95484,chicago-il:203746:left,m6GA9uJ4F97RZ8qqe56dXA,,[],b,model_incorrect,49.60929487179487,correct,incorrect,re-rated 2026-12-22 under the curbside-strip rule
-chicago-il:95493,chicago-il,95493,chicago-il:280988:left,maXNZ-pb1DkSxEnt5Xq0Ww,,[],b,model_incorrect,49.60929487179487,correct,correct,
+chicago-il:95493,chicago-il,95493,chicago-il:280988:left,maXNZ-pb1DkSxEnt5Xq0Ww,,[],b,model_incorrect,49.60929487179487,correct,correct,"borderline: typed SurfaceProblem with tag ""narrow sidewalk"" in the 2026-12-22 public export; the rater considers that type acceptable too; November rating kept"
 chicago-il:95659,chicago-il,95659,chicago-il:162030:left,hKSao4JR51mSEyrjuj0_ow,,[],b,model_incorrect,49.60929487179487,correct,cant_tell,re-rated 2026-12-22 under the curbside-strip rule
 chicago-il:95804,chicago-il,95804,chicago-il:204018:left,cO2g5ewQ_ezobfeBG8hyAA,,[],chicago-topup,model_incorrect,49.60929487179487,cant_tell,cant_tell,
 chicago-il:98053,chicago-il,98053,chicago-il:266305:right,ZjRxG2fPjMup0CDU7XKKwA,,[],b,model_incorrect,49.60929487179487,correct,correct,

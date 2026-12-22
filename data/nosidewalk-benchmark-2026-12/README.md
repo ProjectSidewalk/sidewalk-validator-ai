@@ -53,10 +53,12 @@ Which ratings predate this rule:
   was added later the same day. Which labels had been rated by then is not recorded, nor is any second look at them. None of
   the 85 ratings in the first export saved that day differs in the later ones.
 
-Two top-up labels are `incorrect` because the rater changed their type instead of voting.
+Two top-up labels, `chicago-il:150774` and `chicago-il:177534`, are `incorrect` because the rater disagreed with
+NoSidewalk and changed their type instead of voting.
 
-**Open:** `chicago-il:95493` was rated `correct` in November, but the website now lists it under another label type. Its
-rating stays as given until the rater confirms it.
+`chicago-il:95493` is different: it is borderline and stays `correct`. The rater agreed with NoSidewalk in November. The
+2026-12-22 public export has it as SurfaceProblem with the tag "narrow sidewalk", and the rater, asked about it, considers
+that type acceptable too and did not withdraw the rating. Who changed its type, and when, is not recorded.
 
 ## Reading the scores
 
