@@ -796,14 +796,25 @@ per-deployment count of step (c) (100 decided pass-stratum labels) on its own.
 The 91 Chicago top-up labels are rated: 80 correct, 7 incorrect, 4 Unsure. In the pass stratum 54 of 55 decided are
 correct. With round b, on faces the rater had never placed or voted on, Chicago stands at **104 / 105 = 0.990 (Wilson
 95 % lower bound 0.948)**, or 105 / 106 over all its rated faces. That meets the per-city rule of step (c), at least 100
-decided pass-stratum labels with a lower bound of 0.92. The model's `incorrect` verdict was confirmed on 11 of 31
-decided Chicago labels as first rated and 10 of 34 under the curbside-strip rule, so it stays held back.
+decided pass-stratum labels with a lower bound of 0.92. Counting each Unsure as incorrect still meets it: 104 / 107 on
+untouched faces and 105 / 108 over all (lower bound 0.921 for both). The model's `incorrect` verdict stays held back: the
+rater confirmed too few of them (below).
 
 Both rounds are now one test set,
 [`data/nosidewalk-benchmark-2026-12/`](../data/nosidewalk-benchmark-2026-12/README.md), scored by
-`analysis/nosidewalk_benchmark.py`. The five fold models as one ensemble (median score, which is the same vote as "3 of
-5 pass") reach a weighted AUC of 0.878 [0.825, 0.925], against 0.889 on the ratings as first given. They vote Agree on
-40 % of labels and are right on 196 of 199. Tables: [`reference/report.md`](../data/nosidewalk-benchmark-2026-12/reference/report.md).
+`analysis/nosidewalk_benchmark.py`. Its median score gives the same vote as "3 of 5 pass".
+
+<!-- nosidewalk-benchmark:start -->
+339 labels, 325 decided, 37 of them incorrect (cdmx 9, chicago-il 14, oradell-nj 2, tucson-az 12). With their weights those 37 count for about 16.
+
+The five fold models as one ensemble (median score) reach a weighted AUC of **0.879 [0.826, 0.926]**, or 0.890 on the ratings as first given.
+They vote Agree on 40% of labels (weighted) and are right on 196 of 199; agreeing with every label would be right 87.5% of the time.
+Of the Chicago labels the ensemble calls incorrect, the rater confirmed 10 of 34 decided (11 of 31 as first rated).
+<!-- nosidewalk-benchmark:end -->
+
+Tables: [`reference/report.md`](../data/nosidewalk-benchmark-2026-12/reference/report.md). None of the five models was
+fitted on a test label, block face or panorama. Four test labels were in their held-out split, though, and ten share a
+block face with a held-out row, so the held-out figures earlier in this document are not independent of this set.
 
 ## Provenance
 
