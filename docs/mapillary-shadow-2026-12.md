@@ -11,7 +11,7 @@ plus one masked packet rated on 2026-12-22.
 panoramas, and **every panorama is in the lab store**, so no label would become a permanent AI failure today. Served
 exactly as SidewalkWebpage#6213 would serve them, the AI would vote **Agree on 1,506 (59%) and Unsure on 1,040**. It
 cannot vote Disagree, because the shipped maps hold Disagree back. Only **202 labels have a usable human reference, and
-just 17 of them are human-rejected**. On those, the AI's Agree votes are right 52 of 53 times for CurbRamp, 26 of 26
+just 17 of them are human-rejected**. On those, the AI's Agree votes are right 51 of 52 times for CurbRamp, 26 of 26
 for SurfaceProblem and 30 of 31 for Crosswalk. NoCurbRamp and Obstacle cast no Agree on a referenced label at all.
 **No type shows evidence of failure, and none is supported either:** every type is `underpowered`. The human base rate
 is 95–97% where the AI votes, so these precisions are indistinguishable from an always-Agree rule, and most references
@@ -235,7 +235,8 @@ Every table, with severity, tag and city slices, is in [`packet.md`](mapillary-s
 
 ## Recommendation for SidewalkWebpage#6213
 
-**Updated 2026-12-22, after the packet:** SurfaceProblem can be turned on for Mapillary with the other types. It passes
+**Updated 2026-12-22, after the packet:** SurfaceProblem is turned on for Mapillary with the other types (the repo
+owner's decision; in SidewalkWebpage#6213, not yet merged). It passes
 the rule, and 19 of its 751 Agrees would land on labels from people who are not leads. Check it again once the public
 has placed enough SurfaceProblems on Mapillary to sample. The table and points below are as written before the rating.
 
