@@ -795,6 +795,73 @@ def cmd_packet(args):
     print(f"{len(cards)} items -> {out}\nkey {key_path} sha256 {key_sha}")
 
 
+def packet_table(d, by):
+    """Counts per group: the AI's Agrees and how many the rater called correct (Wilson 95%), the same for its Unsures,
+    and the share of all items the rater called correct (what always voting Agree would score). Can't tell is left out
+    of the shares.
+
+    >>> d = pd.DataFrame({"t": "x", "ai_vote": ["Agree", "Agree", "Unsure"],
+    ...                   "verdict": ["correct", "incorrect", "correct"]})
+    >>> print(packet_table(d, ["t"])[2])
+    | x | 1/2 (0.095-0.905) | 1/1 | 2/3 |
+    """
+    d = d[d.verdict != "cant_tell"]
+    rows = ["| " + " | ".join(by) + " | AI Agree: right (95% CI) | AI Unsure: label correct | all: label correct |",
+            "|" + "---|" * (len(by) + 3)]
+    for name, g in d.groupby(by, sort=True):
+        ok = g.verdict == "correct"
+        ag, un = g.ai_vote == "Agree", g.ai_vote == "Unsure"
+        lo, hi = ae.wilson(int(ok[ag].sum()), int(ag.sum()))
+        agree = f"{ok[ag].sum()}/{ag.sum()} ({lo:.3f}-{hi:.3f})" if ag.any() else "none"
+        rows.append("| " + " | ".join(str(x) for x in name) + f" | {agree} | {ok[un].sum()}/{un.sum()} | "
+                    f"{ok.sum()}/{len(g)} |")
+    return rows
+
+
+def cmd_packet_score(args):
+    """packet.md and packet_ratings.csv from a rated packet's export (JSON) and its key. Who placed the labels is
+    counted in packet.md only; RATER_ID (environment, never written) tells the rater's own labels apart."""
+    import hashlib
+    from sidewalk_panorama_tools.review_sheet import verify_export
+    with open(args.export, encoding="utf-8") as f:
+        e = json.load(f)
+    key = pd.read_csv(args.key)
+    with open(args.key, "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    meta = e["meta"]
+    verify_export(e, ids=list(key.item_id), bind=f"rater={meta['rater']};rubric={e['rubric']['version']};key={sha}")
+    key["verdict"] = key.item_id.map(e["verdicts"])
+    if key.verdict.isna().any():
+        raise SystemExit(f"{int(key.verdict.isna().sum())} items are not rated")
+    key["note"] = [e["cards"][i].get("note") or "" for i in key.item_id]
+    key["active_s"] = [round(e["timing"]["cards"][i]["active_ms"] / 1000, 1) for i in key.item_id]
+    labels = ae.read_labels(os.path.join(args.run, "labels.csv"))[
+        ["label_uid", "city", "severity", "tags", "staff_placed"]]
+    d = key.merge(labels, on="label_uid", validate="one_to_one")
+    own = os.environ.get("RATER_ID")
+    d["placed_by"] = np.where(d.staff_placed.astype(int) == 1, "a lead", "anyone else")
+    if own:
+        users = pd.concat([pd.read_csv(os.path.join(args.run, "rawlabels", f"{c}.csv"), usecols=["label_id", "user_id"])
+                           .assign(city=c) for c in d.city.unique()])
+        mine = set((users.city + ":" + users.label_id.astype(str))[users.user_id == own])
+        d.loc[d.label_uid.isin(mine), "placed_by"] = "the rater"
+    d["severity"] = pd.to_numeric(d.severity, errors="coerce").map(lambda v: "none" if pd.isna(v) else str(int(v)))
+    tags = d.assign(tag=[(json.loads(t) or ["(no tag)"]) if str(t).startswith("[") else ["(no tag)"] for t in d.tags])
+    L = ["# Masked packet: the AI's votes against the rater", "",
+         f"{len(d)} items; key sha256 `{sha}`; export {e['exported_at']}; {e['timing']['active_ms_total'] / 60000:.0f} "
+         "active minutes. Written by `mapillary_shadow.py packet-score`."]
+    for title, frame, by in (("Label type and stratum", d, ["label_type", "stratum"]), ("Label type", d, ["label_type"]),
+                             ("Who placed the label", d, ["label_type", "placed_by"]),
+                             ("City", d, ["label_type", "city"]), ("Severity", d, ["label_type", "severity"]),
+                             ("Tag (an item counts once per tag)", tags.explode("tag"), ["label_type", "tag"])):
+        L += ["", f"## {title}", ""] + packet_table(frame, by)
+    with open(os.path.join(args.out, "packet.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+    d[["item_id", "label_uid", "label_type", "stratum", "ai_vote", "served_accuracy", "p_correct", "human_agree",
+       "human_disagree", "verdict", "note", "active_s"]].to_csv(os.path.join(args.out, "packet_ratings.csv"), index=False)
+    print("\n".join(L))
+
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -826,6 +893,12 @@ def build_parser():
     k.add_argument("--n-agree", type=int, default=25)
     k.add_argument("--n-unsure", type=int, default=10)
     k.set_defaults(func=cmd_packet)
+    ks = sub.add_parser("packet-score", help="the AI's votes against a rated packet's export")
+    ks.add_argument("--export", required=True, help="the rating page's JSON export")
+    ks.add_argument("--key", required=True)
+    ks.add_argument("--run", required=True)
+    ks.add_argument("--out", required=True)
+    ks.set_defaults(func=cmd_packet_score)
     return p
 
 

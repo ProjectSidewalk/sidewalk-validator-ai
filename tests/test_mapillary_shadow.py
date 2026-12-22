@@ -207,3 +207,39 @@ def test_packet_page_is_masked_and_names_its_key():
         assert f'data-verdict="{value}"' in page
     for hidden in ("agree_unvoted", "unsure_unvoted", "ai_vote", "served_accuracy", "label_uid"):
         assert hidden not in page
+
+
+def test_packet_score_joins_the_export_to_its_key(tmp_path):
+    """The rated export is checked against its key and scored; the rater's own labels are counted, never named."""
+    rs = pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    import hashlib
+    ids = ["m1", "m2"]
+    pd.DataFrame({"item_id": ids, "label_uid": ["richmond-va:1", "richmond-va:2"], "label_type": "CurbRamp",
+                  "stratum": "agree_unvoted", "ai_vote": "Agree", "served_accuracy": 0.95, "p_correct": 0.99,
+                  "ref_status": "unvoted", "human_agree": 0, "human_disagree": 0}).to_csv(tmp_path / "key.csv", index=False)
+    sha = hashlib.sha256((tmp_path / "key.csv").read_bytes()).hexdigest()
+    bind = f"rater=rater1;rubric=v2;key={sha}"
+    export = {"items_sha256_16": rs.items_sha(ids, bind), "n_items": 2, "bind_sha256_16": rs.bind_sha(bind),
+              "exported_at": "2026-12-22T00:00:00Z", "export_version": 2, "meta": {"rater": "rater1"},
+              "rubric": {"version": "v2", "text": "{}", "sha256": hashlib.sha256(b"{}").hexdigest()},
+              "verdicts": {"m1": "correct", "m2": "incorrect"}, "cards": {"m1": {"note": "ok"}, "m2": {}},
+              "timing": {"active_ms_total": 60000, "cards": {i: {"active_ms": 1500} for i in ids}}}
+    (tmp_path / "e.json").write_text(json.dumps(export))
+    (tmp_path / "rawlabels").mkdir()
+    pd.DataFrame({"label_id": [1, 2], "user_id": ["u-secret", "x"]}).to_csv(tmp_path / "rawlabels/richmond-va.csv", index=False)
+    labels = pd.DataFrame({c: ["", ""] for c in ms.LABEL_COLUMNS})
+    labels = labels.assign(label_uid=["richmond-va:1", "richmond-va:2"], city="richmond-va", label_id=[1, 2], severity=1,
+                           tags='["steep"]', staff_placed=0)
+    labels.to_csv(tmp_path / "labels.csv", index=False)
+    args = ["packet-score", "--export", str(tmp_path / "e.json"), "--key", str(tmp_path / "key.csv"),
+            "--run", str(tmp_path), "--out", str(tmp_path)]
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv("RATER_ID", "u-secret")
+        ms.main(args)
+    out = (tmp_path / "packet.md").read_text() + (tmp_path / "packet_ratings.csv").read_text()
+    assert "| CurbRamp | the rater | 1/1" in out and "| CurbRamp | anyone else | 0/1" in out
+    assert "| CurbRamp | steep | 1/2" in out and "u-secret" not in out
+    export["verdicts"] = {"m1": "correct", "m2": None}
+    (tmp_path / "e.json").write_text(json.dumps(export))
+    with pytest.raises(SystemExit, match="not rated"):
+        ms.main(args)

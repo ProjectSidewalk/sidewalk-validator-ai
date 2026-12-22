@@ -4,7 +4,8 @@
 score); tables in [`mapillary-shadow-2026-12/tables.md`](mapillary-shadow-2026-12/tables.md), per-label results in
 [`mapillary-shadow-2026-12/per_label.csv`](mapillary-shadow-2026-12/per_label.csv). Run directory (private, not in the
 repo): `~/Data/mapillary-shadow-2026-12/run/` on the Mac, `/gscratch/makelab/jfroehli/mapillary-shadow-2026-12/` on
-klone. No new ground truth was collected; the reference is the human votes already on the server.
+klone. The reference is the human votes already on the server,
+plus one masked packet rated on 2026-12-22.
 
 **In short.** The four Mapillary deployments hold 2,546 human-placed labels of the five AI types on 965
 panoramas, and **every panorama is in the lab store**, so no label would become a permanent AI failure today. Served
@@ -21,6 +22,10 @@ footing as GSV. Before merging, decide on SurfaceProblem: the AI would put about
 unseen-deployment record is the weakest (GSV AUC 0.71, Agree precision 0.88) and whose Mapillary reference here is 38
 human Agrees against 1 Disagree. Ideally, first run the 137-item masked review packet (about 15 minutes). No nadir or
 levelling pre-filter is needed.
+
+**Update 2026-12-22: the masked packet is rated** ([results](#masked-packet-rated-2026-12-22)). A project lead called 86
+of the AI's 87 sampled Agrees correct, SurfaceProblem 24 of 25, so no type trips the hold rule set before rating. But
+that lead had placed 93 of the 137 labels, and all 35 SurfaceProblems came from project leads.
 
 ## Question
 
@@ -198,7 +203,42 @@ numbers, but at a 95–97% base rate that comparison means little.
   false Agree. For SurfaceProblem it halves the Agrees (64% → 32%). The single false Crosswalk Agree survives up to
   0.96. With one or two errors per type, the sweep does not support a different threshold.
 
+## Masked packet, rated 2026-12-22
+
+One project lead rated all 137 items without the AI's votes (11 active minutes, median 1.3 s per item, no Can't tell).
+Every table, with severity, tag and city slices, is in [`packet.md`](mapillary-shadow-2026-12/packet.md); per item in
+[`packet_ratings.csv`](mapillary-shadow-2026-12/packet_ratings.csv).
+
+| Type | AI Agree: right (Wilson 95%) | AI Unsure: label correct | All: label correct |
+|---|---|---|---|
+| CurbRamp | 26/26 (0.871-1.000) | 7/10 | 33/36 |
+| Crosswalk | 26/26 (0.871-1.000) | 10/10 | 36/36 |
+| SurfaceProblem | 24/25 (0.805-0.993) | 10/10 | 34/35 |
+| Obstacle | 8/8 (0.676-1.000) | 7/10 | 15/18 |
+| NoCurbRamp | 2/2 (0.342-1.000) | 9/10 | 11/12 |
+
+- **No type is held** under the rule below (2 or more wrong in a type's 25 sampled Agrees). The one wrong Agree is a
+  SurfaceProblem, `richmond-va:34776`: grass beside the path that does not impede it.
+- **Both conflicts went to the AI.** The rater called `laurens-ia:2780` (CurbRamp) and `richmond-va:25195` (Crosswalk)
+  correct, against one human Disagree each.
+- **Seven of the eight incorrect labels were ones the AI left Unsure**, so it did not endorse them. It also left 43
+  correct ones Unsure.
+- **The rater is not independent of the labels.** The rater placed 93 of the 137, and called 91 of those correct. On
+  labels placed by people who are not leads, the AI's Agrees were right 22 of 22 times (0.851-1.000): 13 Crosswalk, 8
+  CurbRamp, 1 Obstacle, no SurfaceProblem.
+- **SurfaceProblem is the least tested.** All 35 items were placed by leads, 31 by the rater. The AI's 751 Agrees on
+  this type look the same: 629 are on the rater's labels, 103 on another lead's, 19 on anyone else's. So the packet
+  covers what would be voted on today, and says nothing about SurfaceProblems from the public.
+- Nearly every label is correct, so these precisions cannot be told apart from always voting Agree, except that the AI
+  held back on seven of the eight bad ones. The slices are too thin to read by severity or tag, and training counts per
+  slice are not added here.
+
 ## Recommendation for SidewalkWebpage#6213
+
+**Updated 2026-12-22, after the packet:** SurfaceProblem can be turned on for Mapillary with the other types. It passes
+the rule, and 19 of its 751 Agrees would land on labels from people who are not leads. Check it again once the public
+has placed enough SurfaceProblems on Mapillary to sample. The table and points below are as written before the rating.
+
 
 | type | evidence on Mapillary | recommendation |
 |---|---|---|
@@ -272,6 +312,10 @@ numbers, but at a 95–97% base rate that comparison means little.
 - Bootstrap: 1,000 panorama resamples, seed 20261216. Packet: seed 20261216, key
   `0d48fc0ac918308bce2ba956691fcc308c10abf822219efada6b7ac5a1b05e69`.
 
+- Packet rating: export `mapillary_shadow_2026_12__<rater>__2026-12-22_0954.json`, sha256
+  `6b345dc3b72824a280b3bab975228327a013723b234722b1c27ad36c763cbb69`, in `~/Data/mapillary-shadow-2026-12/ratings/`
+  (outside the repo). The page's Mapillary links were re-aimed at the label after 77 items; nothing else changed.
+
 ## Reproduce
 
 ```
@@ -289,6 +333,13 @@ python analysis/mapillary_shadow.py report --run RUN --maps MAPS \
 python analysis/mapillary_shadow.py packet --run RUN --crops RUN/crops --maps MAPS \
   --min-accuracy richmond-va=0.92,laurens-ia=0.92,juneau-ak=0.92,evansdale-ia=0.92 --rater RATER \
   --out ~/Data/mapillary-shadow-2026-12/packet-2026-12-22
+```
+
+Score a rated packet (same environment as the page; `RATER_ID` tells the rater's own labels apart and is never written):
+
+```
+RATER_ID=<user_id> python analysis/mapillary_shadow.py packet-score --export EXPORT.json \
+  --key ~/Data/mapillary-shadow-2026-12/packet-2026-12-22_key.csv --run RUN --out docs/mapillary-shadow-2026-12
 ```
 
 **The packet page** was rebuilt on 2026-12-22 on sidewalk-panorama-tools' shared review sheet (v1.5.0, issue #147), which
