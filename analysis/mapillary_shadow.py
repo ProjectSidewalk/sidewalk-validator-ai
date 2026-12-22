@@ -702,62 +702,77 @@ def packet_items(df, n_agree=25, n_unsure=10, seed=SEED):
     return out.iloc[rng.permutation(len(out))].reset_index(drop=True)
 
 
+PACKET_SHEET = "mapillary_shadow_2026_12"
+PACKET_RUBRIC = "v2"       # v1 was the analysis/rating_page.py page of 2026-12-16, never rated
+NICE = {"CurbRamp": "curb ramp", "NoCurbRamp": "missing curb ramp", "Obstacle": "obstacle",
+        "SurfaceProblem": "surface problem", "Crosswalk": "crosswalk"}
+
+
+def packet_page(cards, rater, key_sha256):
+    """The masked rating page (HTML) for ``cards``, built on sidewalk-panorama-tools' shared review sheet (#147): saved
+    in the browser, timed, and exported as JSON with the rubric's wording and hash. The export's ``verdicts`` map
+    item_id to correct / incorrect / cant_tell; join them to key.csv on item_id. ``meta.key_sha256`` names that key."""
+    try:
+        from sidewalk_panorama_tools.review_sheet import build_card_sheet
+    except ImportError as e:
+        raise SystemExit("packet needs sidewalk-panorama-tools >= 1.5.0 (this repo pins an older one for training: "
+                         "use a separate environment, see docs/mapillary-shadow-2026-12.md)") from e
+    intro = (f"<p>{len(cards)} cards. Each is the crop the AI validator sees for a label a person placed on a "
+             "Mapillary panorama (camera frame, no tilt correction). The label sits at the <strong>ring in the "
+             "centre</strong>; its type is in the card's title.</p>"
+             "<p>Judge the ringed spot as you would when labeling in Project Sidewalk: <strong>would you place a "
+             "label of this type there?</strong> Something of that type elsewhere in the crop does not count. The zoom "
+             "view can hide the ring (<kbd>m</kbd>).</p>"
+             "<p>The AI's verdict is not shown, on purpose. Please finish and export before opening the key file.</p>")
+    return build_card_sheet(
+        sheet=PACKET_SHEET, title="Mapillary labels: is each one correct?", intro_html=intro,
+        question="Is this label correct at the ringed spot?",
+        verdicts=[("correct", "Correct"), ("incorrect", "Incorrect"), ("cant_tell", "Can't tell")],
+        cards=cards, export_label=rater, bind=f"rater={rater};rubric={PACKET_RUBRIC};key={key_sha256}",
+        export_meta={"rater": rater, "key_sha256": key_sha256, "seed": SEED}, rubric_version=PACKET_RUBRIC)
+
+
 def cmd_packet(args):
-    """index.html + items/ + a blank sheet + the key (the AI verdict and stratum, in a separate file to open only after
-    rating) for a masked review of the crops as served."""
+    """index.html + items/ for a masked review of the crops as served, and the key (the AI verdict and stratum) as
+    ``<out>_key.csv`` beside the folder, to open only after rating. Refuses a folder that already holds a page."""
     import hashlib
-    import shutil
     from PIL import Image, ImageDraw
-    from analysis.rating_page import render_page
+    out = os.path.abspath(os.path.expanduser(args.out))
+    if os.path.exists(os.path.join(out, "index.html")):
+        raise SystemExit(f"{out} already holds a page: build into a new folder")
     thresholds = parse_thresholds(args.min_accuracy)
     labels = ae.read_labels(os.path.join(args.run, "labels.csv"))
     manifest = pd.read_csv(os.path.join(args.run, "manifest.csv"), dtype=str, keep_default_na=False)
     preds = pd.read_csv(os.path.join(args.run, "predictions.csv"))
     df = score_frame(labels, manifest, preds, load_maps(args.maps), thresholds)
     items = packet_items(df, args.n_agree, args.n_unsure)
-    os.makedirs(os.path.join(args.out, "items"), exist_ok=True)
-    cards, fixed, key = [], {}, []
+    os.makedirs(os.path.join(out, "items"), exist_ok=True)
+    cards, key = [], []
     for i, r in enumerate(items.itertuples(), 1):
         iid = "m" + hashlib.sha256(f"{SEED}:{r.label_uid}".encode()).hexdigest()[:8]
-        src = os.path.join(args.crops, f"{r.city}_{r.label_id}.webp")
-        img = Image.open(src).convert("RGB")
+        img = Image.open(os.path.join(args.crops, f"{r.city}_{r.label_id}.webp")).convert("RGB")
+        rel, clean = f"items/{i:03d}_{iid}.jpg", f"items/{i:03d}_{iid}_noring.jpg"
+        img.save(os.path.join(out, clean), quality=92)
         w, h = img.size
-        d = ImageDraw.Draw(img)
         rad = max(6, w // 40)
-        d.ellipse([w / 2 - rad, h / 2 - rad, w / 2 + rad, h / 2 + rad], outline=(255, 0, 255), width=2)
-        rel = f"items/{i:03d}_{iid}.jpg"
-        img.save(os.path.join(args.out, rel), quality=92)
-        nice = {"CurbRamp": "curb ramp", "NoCurbRamp": "missing curb ramp", "Obstacle": "obstacle",
-                "SurfaceProblem": "surface problem", "Crosswalk": "crosswalk"}[r.label_type]
-        cards.append({"id": iid, "image": rel, "alt": f"Item {i}: {nice} label at the centre of the crop",
-                      "caption_html": f"{i}. {iid} &middot; <strong>{nice}</strong>",
-                      "extra_html": (f'<a href="https://www.mapillary.com/app/?pKey={r.pano_id}&amp;focus=photo" '
-                                     f'target="_blank" rel="noopener">panorama on Mapillary</a> (the label is at the '
-                                     f'centre of the crop, ringed)')})
-        fixed[iid] = {"label_type": r.label_type}
+        ImageDraw.Draw(img).ellipse([w / 2 - rad, h / 2 - rad, w / 2 + rad, h / 2 + rad], outline=(255, 0, 255),
+                                    width=2)
+        img.save(os.path.join(out, rel), quality=92)
+        nice = NICE[r.label_type]
+        cards.append({"id": iid, "label": f"Card {i}: {nice}", "img": rel, "zoom_img": rel, "zoom_img_clean": clean,
+                      "alt": f"Card {i}: street-level crop with a {nice} label ringed at its centre",
+                      "aside_html": (f'<p><a href="https://www.mapillary.com/app/?pKey={r.pano_id}&amp;focus=photo" '
+                                     f'target="_blank" rel="noopener">Panorama on Mapillary (new tab)</a></p>')})
         key.append({"item_id": iid, "label_uid": r.label_uid, "label_type": r.label_type, "stratum": r.stratum,
                     "ai_vote": r.ai_vote, "served_accuracy": r.served_accuracy, "p_correct": r.p_correct,
                     "ref_status": r.ref_status, "human_agree": r.human_agree, "human_disagree": r.human_disagree})
-    fields = [{"name": "my_verdict", "legend": "Is the label correct?", "kind": "radio",
-               "options": [("correct", "Correct", "c"), ("incorrect", "Incorrect", "i"),
-                           ("cant_tell", "Can't tell", "u")]},
-              {"name": "notes", "legend": "Notes (optional)", "kind": "text"}]
-    cols = ["item_id", "label_type", "my_verdict", "notes"]
-    page = render_page(
-        title="Mapillary shadow review", heading="Mapillary shadow review: is each label correct?",
-        intro_html=("<p>Each card is the crop the AI validator sees, as served for a Mapillary label (rig frame, no "
-                    "tilt correction), with the label at the centre (ringed). Judge whether the label is a correct "
-                    f"label of its type. {len(cards)} items. The AI's verdict and the item's stratum are NOT shown; "
-                    "they are in <code>key.csv</code> beside this page. Do not open it until the sheet is exported."
-                    "</p>"),
-        items=cards, fields=fields, sheet_columns=cols, fixed=fixed, storage_key="mapillary_shadow_2026_12",
-        export_name="mapillary_shadow_sheet")
-    with open(os.path.join(args.out, "index.html"), "w") as f:
-        f.write(page)
-    pd.DataFrame([{"item_id": c["id"], "label_type": fixed[c["id"]]["label_type"], "my_verdict": "", "notes": ""}
-                  for c in cards]).to_csv(os.path.join(args.out, "sheet_blank.csv"), index=False)
-    pd.DataFrame(key).to_csv(os.path.join(args.out, "key.csv"), index=False)
-    print(f"{len(cards)} items -> {args.out}", items.groupby(["label_type", "stratum"]).size().to_dict())
+    key_path = out + "_key.csv"
+    pd.DataFrame(key).to_csv(key_path, index=False)
+    with open(key_path, "rb") as f:
+        key_sha = hashlib.sha256(f.read()).hexdigest()
+    with open(os.path.join(out, "index.html"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(packet_page(cards, args.rater, key_sha))
+    print(f"{len(cards)} items -> {out}\nkey {key_path} sha256 {key_sha}")
 
 
 def build_parser():
@@ -787,6 +802,7 @@ def build_parser():
     k.add_argument("--maps", required=True)
     k.add_argument("--min-accuracy", required=True)
     k.add_argument("--out", required=True)
+    k.add_argument("--rater", default="rater1", help="names the export and the saved answers")
     k.add_argument("--n-agree", type=int, default=25)
     k.add_argument("--n-unsure", type=int, default=10)
     k.set_defaults(func=cmd_packet)

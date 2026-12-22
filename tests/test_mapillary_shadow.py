@@ -195,3 +195,15 @@ def test_report_needs_every_city_threshold(tmp_path):
     with pytest.raises(ValueError, match="ai-validation-min-accuracy"):
         ms.main(["report", "--run", str(run), "--maps", str(maps), "--min-accuracy", "richmond-va=0.92",
                  "--out", str(tmp_path / "rep")])
+
+
+def test_packet_page_is_masked_and_names_its_key():
+    """The page is the shared review sheet, carries the key's hash, and shows no AI verdict, stratum or label id."""
+    pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    card = {"id": "m0123abcd", "label": "Card 1: crosswalk", "img": "items/a.jpg", "alt": "Card 1"}
+    page = ms.packet_page([card], "rater1", "f" * 64)
+    assert "f" * 64 in page and "m0123abcd" in page and "Is this label correct at the ringed spot?" in page
+    for value in ("correct", "incorrect", "cant_tell"):
+        assert f'data-verdict="{value}"' in page
+    for hidden in ("agree_unvoted", "unsure_unvoted", "ai_vote", "served_accuracy", "label_uid"):
+        assert hidden not in page

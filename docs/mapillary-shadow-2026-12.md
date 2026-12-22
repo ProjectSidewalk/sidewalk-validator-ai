@@ -213,8 +213,9 @@ numbers, but at a 95–97% base rate that comparison means little.
 2. **It is not proof.** The reference holds 17 rejections in total, nearly all one-vote, and most labels are
    lead-placed. The honest reading is "no evidence of failure, underpowered" for every type.
 3. **The cheapest extra check is the masked packet:** 137 items. It shows both conflicts, 25 AI-Agree and 10
-   AI-Unsure unvoted labels per type (fewer where the pool is smaller), and a key file to open after rating, in
-   `~/Data/mapillary-shadow-2026-12/packet/`, not in the repo, since it holds street imagery. If it shows 2 or more
+   AI-Unsure unvoted labels per type (fewer where the pool is smaller), in
+   `~/Data/mapillary-shadow-2026-12/packet-2026-12-22/`, not in the repo, since it holds street imagery. The key to
+   open after rating is beside that folder (`packet-2026-12-22_key.csv`). If it shows 2 or more
    wrong Agrees in a type's 25-item AI-Agree sample, hold that type for Mapillary. Doing so needs a per-type filter
    that #6213 does not have today.
 4. **No pre-filter is needed:** nadir affects 5 labels, placeholder poses 29, and levelling changes nothing.
@@ -268,7 +269,7 @@ numbers, but at a 95–97% base rate that comparison means little.
   equals `MODEL_MAP.accuracy_map_sha256`: crosswalk `8375e72e…`, curbramp `e097f568…`, nocurbramp `8dc1f830…`,
   obstacle `b76b567a…`, surfaceproblem `fa4eeec2…`. Thresholds: SidewalkWebpage `develop` 1a1df4a45,
   `ai-validation-min-accuracy` 0.92 for all four cities.
-- Bootstrap: 1,000 panorama resamples, seed 20261216. Packet: seed 20261216, `key.csv`
+- Bootstrap: 1,000 panorama resamples, seed 20261216. Packet: seed 20261216, key
   `0d48fc0ac918308bce2ba956691fcc308c10abf822219efada6b7ac5a1b05e69`.
 
 ## Reproduce
@@ -284,9 +285,18 @@ RUN=/gscratch/makelab/jfroehli/mapillary-shadow-2026-12 STORE=/gscratch/makelab/
 # Mac, with sidewalk-ai-api's accuracy_mappings/ at the commit above:
 python analysis/mapillary_shadow.py report --run RUN --maps MAPS \
   --min-accuracy richmond-va=0.92,laurens-ia=0.92,juneau-ak=0.92,evansdale-ia=0.92 --out docs/mapillary-shadow-2026-12
-# masked review packet (street imagery: outside the repo)
+# masked review packet (street imagery: outside the repo; needs sidewalk-panorama-tools >= 1.5.0, see below)
 python analysis/mapillary_shadow.py packet --run RUN --crops RUN/crops --maps MAPS \
-  --min-accuracy richmond-va=0.92,laurens-ia=0.92,juneau-ak=0.92,evansdale-ia=0.92 --out ~/Data/mapillary-shadow-2026-12/packet
+  --min-accuracy richmond-va=0.92,laurens-ia=0.92,juneau-ak=0.92,evansdale-ia=0.92 --rater RATER \
+  --out ~/Data/mapillary-shadow-2026-12/packet-2026-12-22
 ```
+
+**The packet page** was rebuilt on 2026-12-22 on sidewalk-panorama-tools' shared review sheet (v1.5.0, issue #147), which
+times the review and exports the rubric's wording and hash. The 137 items, their order, the ringed images and the key
+are byte for byte those of the 2026-12-16 page, which was never rated and should not be. The question now says to judge
+the ringed spot as when labeling in Project Sidewalk. The export is JSON: `verdicts` maps `item_id` to `correct`,
+`incorrect` or `cant_tell`, to join to the key on `item_id`; `meta.key_sha256` names the key. This repo pins an older
+sidewalk-panorama-tools for training, so build the packet in an environment of its own:
+`pip install "pandas<3" numpy pillow "sidewalk-panorama-tools @ git+https://github.com/ProjectSidewalk/sidewalk-panorama-tools@v1.5.0"`.
 
 Unit tests: `pytest -q tests/test_mapillary_shadow.py tests/test_ai_labels_eval.py`.
