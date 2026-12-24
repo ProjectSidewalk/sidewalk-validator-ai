@@ -280,12 +280,12 @@
     "decision.json": "c5dc1fbe8af28b281bd097dd77d746faba145029f3361f5d7756fee5bda06f86",
     "decision.md": "adfea2090ed0dfe62a3aebb282e46ee43838c4b76bf307dbd6a21d2b7bb8e2dd",
     "env.md": "500ba99f447dccf2b217208db1237327e491f4450d22a04908e44d5b3a124c47",
-    "gate.md": "4c97a72d8836e9174da33ce77ce39310109b5fec2d16e98e7f19af6a452c293f",
+    "gate.md": "f96c4197132337335abed60c50fd5fbdce74f324e93d604e40f0951c1b4ff411",
     "runs.md": "12dc383bc444c0bb4123cd8906a0c97ed2a5c34222d1e1ed04514d299617eda5",
     "slices.md": "b14bf1d6f9186b854fa649269c18f3fc90572386aff85f1cf790562a0a0ad0df"
   },
   "report_git": {
-    "git_commit": "9daf84da2294250e9053a45776c40bc22e3cf819",
+    "git_commit": "f5c8a78d6310c2a49655a5dbcdeecd7fd87f77b2",
     "git_dirty": false
   },
   "n_boot": 1000,
@@ -301,5 +301,9 @@
   ],
   "arms": [
     448
-  ]
+  ],
+  "epochs": 25,
+  "min_boot": 200,
+  "allow_gc": false,
+  "allow_batch": false
 }
