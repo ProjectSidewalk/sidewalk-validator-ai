@@ -1,4 +1,4 @@
-"""What the AI may vote in a city it never saw, at the site's 0.92 bar, under a few abstention rules.
+"""What the AI may vote in a city it never saw, at the site's 0.92 bar, under a few voting rules.
 
 For each fold model: fit the confidence map (isotonic, P(incorrect | score)) on its own familiar ``val`` rows, reweighted
 to the type's production prior, as calibration/calibrate.py does. Apply it to the unseen cities. In each city, rows are

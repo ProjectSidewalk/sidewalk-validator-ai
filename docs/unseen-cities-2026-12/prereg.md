@@ -42,12 +42,18 @@ reweighted to that city's own share of incorrect labels (labels with 2 or more h
 pseudo-labels toward the type). Cities need 20 labels of each class.
 Pooled precision = sum over cities of weighted right over weighted voted, each city weighted by its label count.
 A type **passes the crowd gate (provisional)** only if at least 5 cities have 50 or more AI Agree votes, both lower bounds (two-sided 95%: pooled bootstrap; t-interval over
-city precisions) are at least 0.92, and none of those cities is below 0.90. Fewer cities: **not assessable, abstain** (certain for Crosswalk, which has
+city precisions) are at least 0.92, and none of those cities is below 0.90. Fewer cities: **not assessable** (certain for Crosswalk, which has
 too few; CurbRamp needs all 5 of its cities). Otherwise:
-**abstain until a local check passes**.
+**not shown to clear 0.92**, reported with its measured precision and interval.
+No outcome here switches votes off (amendment of 2026-12-24, below).
 The sealed verdicts are mostly crowd votes, some cast after an old AI vote was visible, so a pass certifies no type for unattended use.
 It needs expert agreement as well: existing expert votes where they exist, else a new check (highest risk: Obstacle, SurfaceProblem).
 The precision is on labels that got a verdict; ambiguous labels in real traffic are not covered.
+
+## Amendment, 2026-12-24, before any sealed read
+Version 2 said a type that misses the bar abstains until a local check passes. Jon decided that narrowly missing 0.92 is no reason to stop votes
+("I don't want to stop AI obstacle Agrees just because at 91%"). The statistics, cities and thresholds above are unchanged; only the consequence
+is: the gate read now describes, and any hold is a separate policy choice. The two critics have not seen this change.
 
 ## Locked choices (second commit)
 _Not yet filled. It will hold the lines `FROZEN ARMS: base, <best>` and `FROZEN GATE RULE: today` or `local`, which the code reads._

@@ -84,7 +84,7 @@ def gate(h, val, gp, cp, traffic, rule, g, y="r", draws=2000, seed=0):
             bs.append(a / b if b else np.nan)
         lo, hi = np.nanpercentile(bs, [2.5, 97.5]) if x.voted.sum() else (np.nan, np.nan); full = x[x.voted >= 50]; q = full.prec
         tlo = q.mean() - student.ppf(.975, len(q) - 1) * q.std() / np.sqrt(len(q)) if len(q) > 1 else np.nan  # cities as the unit, equal weight
-        verdict = ("not assessable: abstain" if len(full) < 5 else "passes the crowd gate (provisional)" if min(lo, tlo) >= BAR and (q >= .90).all() else "abstain until a local check passes")
+        verdict = ("not assessable: too few cities" if len(full) < 5 else "passes the crowd gate (provisional)" if min(lo, tlo) >= BAR and (q >= .90).all() else "not shown to clear 0.92 (no hold follows)")
         out[t] = dict(cities=len(x), with_50_votes=len(full), voted=int(x.voted.sum()), below_bar=int((x.prec < BAR).sum()), prec=round(num(x), 3), ci=[round(lo, 3), round(hi, 3)],
                       city_mean=round(q.mean(), 3), city_t_lower=round(tlo, 3), worst=round(q.min(), 3), cover=round((x.cover * x.weight).sum() / x.weight.sum(), 3), verdict=verdict)
     return out, R

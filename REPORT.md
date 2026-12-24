@@ -28,3 +28,34 @@ City-mean AUC; reference = expert vote where there is one, else the training ver
 
 Against expert votes alone the outside-US drop stays for Obstacle (0.071 [0.020, 0.130]) and is not established for the others (4 cities each, none for Crosswalk).
 Part of the SurfaceProblem drop is therefore local voting habit, not lost skill.
+
+## The AI's live Agree votes, and whether any should be held
+Jon's decision (2026-12-24): Obstacle Agree votes stay on; narrowly missing 0.92 is no reason to hold a type or a city. An earlier draft of this
+track proposed a strict hold; that proposal is withdrawn.
+
+Votes since Oct 28, against human votes cast before the AI's, training labels removed and the rest reweighted:
+
+| type | checked | agreement | Seattle | other cities |
+|---|---|---|---|---|
+| Crosswalk | 1,086 | 0.994 [0.987, 0.997] | 0.994 [0.987, 0.997] | 30 of 30 |
+| CurbRamp | 3,425 | 0.975 [0.969, 0.980] | 0.975 [0.969, 0.980] | 54 of 56 |
+| NoCurbRamp | 373 | 0.950 [0.916, 0.971] | 0.957 [0.923, 0.977] | 19 of 23 |
+| Obstacle | 304 | 0.877 [0.826, 0.914] | 0.877 [0.822, 0.917] | 28 of 32 |
+| SurfaceProblem | 578 | 0.915 [0.885, 0.939] | 0.915 [0.883, 0.939] | 23 of 25 |
+
+Many of these checks are one person's vote. On Seattle Obstacle labels with two or more earlier voters, agreement is 0.946 [0.865, 0.980] (94 of 102), so
+part of the shortfall may be single-voter error.
+
+**No hold is proposed.** No city and type with 20 or more checks is materially below the bar (the lowest is Seattle Obstacle, 0.877). The gap is evidence, not
+quality: 83 of 112 city-type cells have no clean check at all.
+
+Options for Jon. The floors are round numbers for illustration, not fitted, and every one of them was written down after the data were read.
+
+| policy | cells held | votes held | correct votes lost | wrong votes avoided |
+|---|---|---|---|---|
+| no hold, keep reporting | 0 | 0 | 0 | 0 |
+| 20+ checks and measured below 0.80 or 0.85 | 0 | 0 | 0 | 0 |
+| 20+ checks and upper bound below 0.92 (Seattle Obstacle; contradicts the decision above) | 1 | 371 | 325 | 46 |
+| lower bound not above 0.92, or no checks (withdrawn) | 109 | 64,137 | 61,692 | 2,445 |
+
+Watch, too few checks to act on: Chicago Obstacle, 2 right of 4 (75 votes).

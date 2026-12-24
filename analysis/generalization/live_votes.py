@@ -56,14 +56,15 @@ def main():
     for nm, z in (("naive (training rows kept)", g[g.before.fillna(0) != 0].assign(w=1.0)), ("training rows removed, reweighted", g[(g.before.fillna(0) != 0) & ~g.trained])):
         z = z.assign(right=z.before > 0); print("\n" + nm); print(z.groupby("type").apply(summary, include_groups=False).round(3).to_string())
         print(z.assign(sea=np.where(z.city == "seattle-wa", "Seattle", "elsewhere")).groupby(["type", "sea"]).apply(summary, include_groups=False).round(3).to_string())
-    # the hold rule: a city and type votes only when its own clean checks clear the bar; no evidence means hold
+    # what each possible hold policy would cost; which one to use, if any, is a policy choice and not this script's
     z = z.assign(k=z.type + "|" + z.city); c = z.groupby(["type", "city"]).apply(summary, include_groups=False)
-    n = g.groupby(["type", "city"]).size().rename("votes"); c = c.join(n, how="right"); c["checked"] = c.checked.fillna(0); c["passes"] = c.lo >= .92
+    n = g.groupby(["type", "city"]).size().rename("votes"); c = c.join(n, how="right"); c["checked"] = c.checked.fillna(0)
     c["est"] = c.prec.where(c.checked >= 30); pooled = z.groupby("type").apply(summary, include_groups=False).prec
-    c["est"] = c.est.fillna(pd.Series(c.index.get_level_values(0).map(pooled), c.index)); c["lost_right"] = np.where(c.passes, 0, c.votes * c.est); c["avoided_wrong"] = np.where(c.passes, 0, c.votes * (1 - c.est))
-    c.to_csv(o.out.replace(".csv", "_cells.csv")); print("\nstrict per-city hold rule")
-    print(c.groupby("type").agg(cells=("votes", "size"), passing=("passes", "sum"), no_check=("checked", lambda x: (x == 0).sum()), votes=("votes", "sum"), lost_right=("lost_right", "sum"), avoided_wrong=("avoided_wrong", "sum")).round(0).to_string())
-    print(c[c.passes | (c.checked >= 8) | (c.votes >= 500)].round(3).to_string())
+    c["est"] = c.est.fillna(pd.Series(c.index.get_level_values(0).map(pooled), c.index)); c.to_csv(o.out.replace(".csv", "_cells.csv")); P = {}
+    for nm, h in (("no hold", c.votes < 0), ("20+ checks and measured below 0.80", (c.checked >= 20) & (c.prec < .80)), ("20+ checks and measured below 0.85", (c.checked >= 20) & (c.prec < .85)),
+                  ("20+ checks and upper bound below 0.92", (c.checked >= 20) & (c.hi < .92)), ("lower bound not above 0.92, or no checks", ~(c.lo >= .92))):
+        k = c[h]; P[nm] = dict(cells=len(k), votes=k.votes.sum(), lost_right=(k.votes * k.est).sum(), avoided_wrong=(k.votes * (1 - k.est)).sum())
+    print("\nhold policies"); print(pd.DataFrame(P).T.round(0).to_string()); print(c[(c.checked >= 8) | (c.votes >= 500)].round(3).to_string())
 
 
 if __name__ == "__main__":
