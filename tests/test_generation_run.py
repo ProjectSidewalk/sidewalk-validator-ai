@@ -347,12 +347,24 @@ def test_non_2_to_1_file_is_bad_pano(tmp_path):
     (13312, 16384, True), (16384, 13312, True), (16384, 3328, True),
     (16384, 16384, False), (13312, 13312.0, False), (8192, 16384, False), (13312, "3328", False),
     (4096, 13312, False),                                                    # a resized copy proves nothing
+    (4998, 16384, False), (5120, 16384, True),                               # MIN_NATIVE_WIDTH
     (13312, None, False), (13312, float("nan"), False), (None, 16384, False)])
 def test_size_mismatch(native, recorded, bad):
-    assert dg.size_mismatch({"pano_native_w": native}, {"pano_width": recorded}) is bad
+    info = {"pano_native_w": native, "pano_native_h": native and native // 2}
+    row = {"pano_width": recorded, "pano_height": None if recorded is None else float(recorded) / 2}
+    assert dg.size_mismatch(info, row) is bad
+    proven = not bad and None not in (native, recorded) and native == float(recorded)
+    assert dg.size_unverified(info, row) is (not bad and not proven)   # used, but counted
 
 
-def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch):
+@pytest.mark.parametrize("w, h, bad", [(8192, 2048, True), (0, 0, False), (np.inf, 4096, False), (8192, np.inf, False)])
+def test_size_mismatch_other_shapes_and_unusable_records(w, h, bad):
+    info, row = {"pano_native_w": 8192, "pano_native_h": 4096}, {"pano_width": w, "pano_height": h}
+    with np.errstate(all="raise"):
+        assert dg.size_mismatch(info, row) is bad and dg.size_unverified(info, row) is not bad
+
+
+def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch, capsys):
     """A 2:1 file of another frame than the label's gets its own status and no crop; the labels on it don't count as
     missing panoramas, so they neither stop the run nor hide in no_pano."""
     real = dg.read_store_panorama
@@ -361,11 +373,21 @@ def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch):
         read, info = real(store, city, pano_id)
         return read, {**info, "pano_native_w": 6656, "pano_native_h": 3328} if pano_id == "p3" else info
     monkeypatch.setattr(dg, "read_store_panorama", cut_off)  # the rows record 8192x4096
-    run_main(stubbed["tmp"], "--max-missing-frac", "0")
-    m = pd.read_csv(stubbed["tmp"] / "out" / "CurbRamp" / "manifest.csv")
-    assert set(m[m.pano_id == "p3"].status) == {"size_mismatch"} and set(m[m.pano_id != "p3"].status) == {"ok"}
+    remove_panos(stubbed["store"], ["p5"])                                  # one missing pano of five labels: 20%
+    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.2")
+    assert m.groupby("pano_id").status.first().to_dict() == {"p3": "size_mismatch", "p4": "ok", "p5": "no_pano",
+                                                             "shared": "ok"}
     assert not any(os.path.exists(stubbed["tmp"] / "out" / "CurbRamp" / c)
                    for c in m[m.pano_id == "p3"].crop_path.dropna())
+    assert dg.size_report(1, 3) in capsys.readouterr().out                  # the three cut are from 64x32 copies
+    # a run from before the check left the row ok: resuming must cut it again (here: refuse it again), not keep it
+    path = stubbed["tmp"] / "out" / "CurbRamp" / "manifest.csv"
+    old = pd.read_csv(path, dtype=str, keep_default_na=False).replace({"status": {"size_mismatch": "ok"}})
+    old.to_csv(path, index=False)
+    (stubbed["tmp"] / "out" / "CurbRamp" / old[old.pano_id == "p3"].crop_path.iloc[0]).write_bytes(b"x")
+    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.2")
+    assert set(m[m.pano_id == "p3"].status) == {"size_mismatch"} and (m.status == "ok").sum() == 3
+    assert "Redoing 1 ok rows whose crop was cut from a store file of another frame" in capsys.readouterr().out
 
 
 def test_city_key_is_part_of_the_path(tmp_path):

@@ -395,16 +395,20 @@ def backfill(args):
     verify = []
     failures = []
     start = time.time()
-    last = (None, None)
+    last, unverified = (None, None, None), 0
     with ctx:
         for n, row in enumerate(todo.to_dict("records"), start=1):
             key = (row["city"], row["pano_id"])
             if last[0] != key:
-                read, _ = dg.read_store_panorama(args.pano_store, *key)
-                last = (key, read if isinstance(read, str) else np.ascontiguousarray(read[..., ::-1]))
+                read, info = dg.read_store_panorama(args.pano_store, *key)
+                last = (key, read if isinstance(read, str) else np.ascontiguousarray(read[..., ::-1]), info)
             if isinstance(last[1], str):  # no_pano / bad_pano now, although the crop was cut from it
                 failures.append((row["label_uid"], last[1]))
                 continue
+            if dg.size_mismatch(last[2], row):  # not the whole panorama (#144), whatever the crop was cut from
+                failures.append((row["label_uid"], dg.SIZE_MISMATCH_STATUS))
+                continue
+            unverified += dg.size_unverified(last[2], row)
             pose = crop_pose.pose_for_row(row, tilt_beta, rotations)
             why = pose_mismatch(row, pose, tilt_beta)
             if why:
@@ -432,6 +436,7 @@ def backfill(args):
             if n % 500 == 0 or n == len(todo):
                 print(f"{n}/{len(todo)} done, {time.time() - start:.0f} s")
     print(f"index: {len(ctx)} rows in {ctx.path}")
+    print(dg.size_report(sum(why == dg.SIZE_MISMATCH_STATUS for _, why in failures), unverified))
     status = 0
     if verify:
         worst = max(v[2] for v in verify)
@@ -445,7 +450,7 @@ def backfill(args):
                   file=sys.stderr)
             status = 1
     if failures:
-        print(f"{len(failures)} labels skipped, pano unreadable now (e.g. {failures[:3]}); re-run when the store "
+        print(f"{len(failures)} labels skipped, pano unusable now (e.g. {failures[:3]}); re-run when the store "
               "is complete", file=sys.stderr)
         status = 1
     return status

@@ -93,7 +93,7 @@ GSV_BETA = dg.DEFAULT_TILT_BETA
 WORK_NAME = "crop-constant-2026-11"
 POOLED_NAME = "non-public deployment {}"
 
-RECROP_FINAL = ("ok", "no_pano", "bad_pano", "native_mismatch", crop_pose.OVER_TILT_STATUS,
+RECROP_FINAL = ("ok", "no_pano", "bad_pano", "native_mismatch", dg.SIZE_MISMATCH_STATUS, crop_pose.OVER_TILT_STATUS,
                 crop_pose.PAST_POLE_STATUS)
 """Statuses a resumed ``recrop`` does not retry; ``error:*`` rows are retried and the later row wins."""
 RECROP_FIELDS = (["label_uid", "label_type", "status", "renderer", "tilt_applied", "store_root", "read_store",
@@ -555,7 +555,9 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     Per panorama, one ``pano_reader(store, city, pano_id)`` (``read_store_panorama``; ``store`` is the row's own
     recorded store root unless ``pano_store`` overrides it, and with a colon-separated ``pano_store`` the first store
     that holds the file, :func:`read_from_stores`; the store read is the row's ``read_store``); a native size other
-    than the row's ``pano_native_w/h`` is ``native_mismatch`` (lost). A ``no_pano`` for a type of ``complete_types``
+    than the row's ``pano_native_w/h`` is ``native_mismatch`` (lost), and one that is not the whole panorama the label
+    was placed on is ``size_mismatch`` (lost, #144), even when round 3 cut the row from the same file. A
+    ``no_pano`` for a type of ``complete_types``
     (preflight confirmed every one of its panoramas present) raises
     :class:`data_generation.PanoStoreUnavailable`: the store changed under the run, and a final ``no_pano`` row would
     never be retried. A chunk file with another header (an older version's columns) is refused. Per label, the pose of ``crop_pose.pose_for_row(row, gsv_beta)``, the centre row
@@ -582,7 +584,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     todo = rows[~rows.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="stable")
     if limit:
         todo = todo.head(limit)
-    statuses = Counter()
+    statuses, unverified = Counter(), 0
     started = time.time()
     if not len(todo):
         return {"processed": 0, "seconds": 0.0, "statuses": {}}
@@ -620,6 +622,8 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
                         rec["status"] = pano
                     elif not _native_match(info, r):
                         rec.update(status="native_mismatch", native_match=0)
+                    elif dg.size_mismatch(info, r):
+                        rec.update(status=dg.SIZE_MISMATCH_STATUS, native_match=1)
                     else:
                         rec["native_match"] = 1
                         view, tilt = render(pano, r["pano_x"] / r["pano_width"], y_norm, pose.camera_pitch,
@@ -640,6 +644,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
                             os.path.join(stored_root, r["label_type"], r["crop_path"])) if stored_root else float(
                             "inf")
                         rec["status"] = "ok"
+                        unverified += dg.size_unverified(info, r)
             except Exception as e:
                 if dg.is_fatal(e):
                     raise
@@ -648,6 +653,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
             wr.writerow(rec)
             f.flush()
             statuses[rec["status"]] += 1
+    print(dg.size_report(statuses[dg.SIZE_MISMATCH_STATUS], unverified))
     return {"processed": int(sum(statuses.values())), "seconds": time.time() - started, "statuses": dict(statuses)}
 
 

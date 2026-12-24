@@ -1067,7 +1067,7 @@ def cmd_crops(args):
     todo = labels[~labels["label_uid"].isin(done)].sort_values(["city", "pano_id"], kind="mergesort")
     device = dg.resolve_device(args.allow_cpu)
     depth_model = dg.load_depth_model("vitb", device) if len(todo) else None
-    last, counts = (None, None, None), Counter()
+    last, counts, unverified = (None, None, None), Counter(), 0
     with open(manifest_path, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
         for row in todo.to_dict("records"):
@@ -1112,10 +1112,12 @@ def cmd_crops(args):
             w.writerow(rec)
             f.flush()
             counts[rec["status"]] += 1
+            unverified += rec["status"] == "ok" and dg.size_unverified(last[2], row)
+    print(dg.size_report(counts[dg.SIZE_MISMATCH_STATUS], unverified))
     run = {"labels": os.path.abspath(args.labels), "labels_sha256": file_sha256(args.labels),
            "pano_store": os.path.abspath(args.pano_store), "tilt_beta": args.tilt_beta, "depth_encoder": "vitb",
            "renderer": "torch" if device else "numpy", "package_source": dg.package_source(),
-           "status_counts_this_run": dict(counts),
+           "status_counts_this_run": dict(counts), "size_unverified_this_run": unverified,
            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     write_json(os.path.join(args.out, "crops_run.json"), run)
     print(json.dumps(run, indent=2))

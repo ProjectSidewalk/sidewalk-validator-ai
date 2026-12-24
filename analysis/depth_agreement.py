@@ -1194,7 +1194,8 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
     staging). Per label: the pose of ``crop_pose.pose_for_row`` passed to ``render`` exactly as data_generation's
     loop passes it, with ``device`` (``"cuda"``: the torch renderer of round 3; None: numpy, ``--allow-cpu`` smoke
     tests, marked ``renderer=numpy`` so ``compare`` keeps them out of R0). Each encoder's model (loaded once) runs
-    on the BGR view; written: ``label_uid, status, renderer, tilt_applied, d_<enc>_m, d_<enc>_box_m``.
+    on the BGR view. A store file that is not the whole panorama the label was placed on is ``size_mismatch`` (#144),
+    retried by a later run; the pass ends by printing how many. Written: ``label_uid, status, renderer, tilt_applied, d_<enc>_m, d_<enc>_box_m``.
     """
     import csv
     done = _done_uids(out_csv)
@@ -1207,7 +1208,7 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
         [f"d_{e}_{k}" for e in encoders for k in ("m", "box_m")]
     new = not os.path.exists(out_csv) or not os.path.getsize(out_csv)
     renderer = "torch" if device is not None else "numpy"
-    last = (None, None)
+    last, refused, unverified = (None, None, None), 0, 0
     with open(out_csv, "a", newline="") as f:
         wr = csv.DictWriter(f, fieldnames=fields)
         if new:
@@ -1218,10 +1219,13 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
                 key = (r["city"], r["pano_id"])
                 if last[0] != key:
                     store = pano_store or store_root(r["pano_path"], r["city"], r["pano_id"])
-                    last = (key, pano_reader(store, r["city"], r["pano_id"])[0])
-                pano = last[1]
+                    last = (key, *pano_reader(store, r["city"], r["pano_id"]))
+                pano, info = last[1], last[2]
                 if isinstance(pano, str):
                     rec["status"] = pano
+                elif dg.size_mismatch(info, r):
+                    rec["status"] = dg.SIZE_MISMATCH_STATUS
+                    refused += 1
                 else:
                     pose = crop_pose.pose_for_row(r, gsv_beta)
                     y_norm = r["pano_y"] / r["pano_height"] + (pose.click_lat_offset_deg or 0.0) / 180.0
@@ -1234,12 +1238,14 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
                         c, b = centre_depths(model.infer_image(view_bgr))
                         rec[f"d_{enc}_m"], rec[f"d_{enc}_box_m"] = round(c, 4), round(b, 4)
                     rec["status"] = "ok"
+                    unverified += dg.size_unverified(info, r)
             except Exception as e:
                 if dg.is_fatal(e):
                     raise
                 rec["status"] = f"error:{type(e).__name__}"
             wr.writerow(rec)
             f.flush()
+    print(dg.size_report(refused, unverified))
 
 
 def cmd_depth_pass(args):

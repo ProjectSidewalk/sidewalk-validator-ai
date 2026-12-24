@@ -596,7 +596,7 @@ def cmd_render_segment(args):
     out = args.out_dir
     for sub in ("masks_1024", "masks_512", "views_512"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
-    rows, last = [], (None, None, None)
+    rows, last, unverified = [], (None, None, None), 0
     t_render = t_seg = t_read = 0.0
     labels = labels.sort_values(["city", "pano_id", "label_uid"], kind="mergesort")
     for k, r in enumerate(labels.itertuples(index=False), start=1):
@@ -619,6 +619,10 @@ def cmd_render_segment(args):
             rec["pano_store"] = info["where"]
             if isinstance(pano_bgr, str):
                 rec["status"] = pano_bgr
+                rows.append(rec)
+                continue
+            if dg.size_mismatch(info, r._asdict()):  # not the whole panorama the label was placed on (#144)
+                rec["status"] = dg.SIZE_MISMATCH_STATUS
                 rows.append(rec)
                 continue
             rec["native_match"] = (int(info["pano_native_w"]) == int(r.pano_native_w)
@@ -660,6 +664,7 @@ def cmd_render_segment(args):
             Image.fromarray(cv2.resize(view, (SHEET_SIZE, SHEET_SIZE), interpolation=cv2.INTER_AREA)).save(
                 os.path.join(out, "views_512", f"{stem}.jpg"), quality=88)
             rec["status"] = "ok"
+            unverified += dg.size_unverified(info, r._asdict())
         except Exception as e:  # one bad label must not end the job; it is counted in views.csv
             if isinstance(e, dg.PanoStoreUnavailable):
                 raise
@@ -681,7 +686,7 @@ def cmd_render_segment(args):
         "seg_input_size": SEG_SIZE, "mask_sizes": [SEG_SIZE, SHEET_SIZE], "id2label": id2label,
         "sidewalk_classes": list(SIDEWALK_CLASSES), "road_classes": list(ROAD_CLASSES),
         "curb_classes": list(CURB_CLASSES), "n_labels": len(views), "n_ok": n_ok,
-        "status_counts": views.status.value_counts().to_dict(),
+        "status_counts": views.status.value_counts().to_dict(), "size_unverified": unverified,
         "pano_store_counts": views.pano_store.value_counts().to_dict(),
         "seconds": {"read": round(t_read, 1), "render_and_crop_check": round(t_render, 1),
                     "segment": round(t_seg, 1)},
@@ -695,6 +700,7 @@ def cmd_render_segment(args):
     }
     with open(os.path.join(out, "seg_run.json"), "w") as f:
         json.dump(run, f, indent=1)
+    print(dg.size_report(run["status_counts"].get(dg.SIZE_MISMATCH_STATUS, 0), unverified))
     print(json.dumps({k: run[k] for k in ("n_labels", "n_ok", "status_counts", "seconds", "seg_views_per_s")}))
     ok = views[views.status == "ok"]
     if len(ok) and "crop_mad" in ok and ok.crop_mad.notna().any():
