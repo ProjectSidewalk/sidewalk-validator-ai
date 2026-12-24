@@ -60,6 +60,7 @@ because each reports one measurement at one point in time; the pipeline pages ar
 
 | page | question |
 |---|---|
+| [`store-truncation-2026-12.md`](store-truncation-2026-12.md) | How many round-3 rows were cropped from truncated pano-store files, and does it hurt the validators? 0.7% of rows; no retrain, but those panos can draw wrong Agrees ([#144](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/144)) |
 | [`vlm-gemini-arms-2026-12.md`](vlm-gemini-arms-2026-12.md) | **Run 2026-12-06.** Does a tuned prompt close Gemini 3.8 Flash's gap to round 3 on the public held-out crops? Few-shot, a two-scale wide crop and rewritten definitions against two zero-shot runs, plus `gemini-4-neon` zero-shot (pre-registered; no Flash arm improves macro-AUC, Neon +0.069; [#47](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/47)) |
 
 ## Decisions, audit and hygiene
