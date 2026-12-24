@@ -14,7 +14,8 @@ import argparse, json, os, time
 import numpy as np, pandas as pd, torch, torch.nn as nn, torch.nn.functional as F
 
 TYPES = ["CurbRamp", "NoCurbRamp", "Obstacle", "SurfaceProblem", "Crosswalk"]
-BACKBONE = {"dinov2": "facebook/dinov2-large", "dinov3": "facebook/dinov3-vitl16-pretrain-lvd1689m"}
+BACKBONE = {"dinov2": ("facebook/dinov2-large", "main"),  # (repo, revision); DINOv3 at the commit backbones.py pins
+            "dinov3": ("facebook/dinov3-vitl16-pretrain-lvd1689m", "ea8dc2863c51be0a264bab82070e3e8836b02d51")}
 
 
 class Net(nn.Module):
@@ -22,7 +23,7 @@ class Net(nn.Module):
     def __init__(self, key, n_out):
         super().__init__()
         from transformers import AutoModel
-        self.body = AutoModel.from_pretrained(BACKBONE[key])
+        self.body = AutoModel.from_pretrained(BACKBONE[key][0], revision=BACKBONE[key][1])
         self.skip = 1 + getattr(self.body.config, "num_register_tokens", 0)
         self.head = nn.Linear(2 * self.body.config.hidden_size, n_out)
         nn.init.normal_(self.head.weight, std=0.02); nn.init.zeros_(self.head.bias)
