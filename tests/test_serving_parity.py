@@ -19,6 +19,7 @@ import sys
 import types
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import data_generation as dg
@@ -159,6 +160,26 @@ def test_train_worker_device_flag(monkeypatch, tmp_path):
         with pytest.raises(SystemExit, match=message):
             sp.train_worker(parse(base + ["--device", device]))
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_train_index_records_the_device_asked_for(tmp_path, device):
+    f = tmp_path / "input"
+    f.write_bytes(b"x")
+    args = sp.build_parser().parse_args(["train-worker", "--pano", str(f), "--depth-checkpoint", str(f), "--api-dir",
+                                         "api", "--out", "out", "--device", device])
+    assert sp.train_index_header(args, mps=False)["device"] == device
+
+
+@pytest.mark.parametrize("train_index, device", [({}, "cpu"), ({"device": "cpu"}, "cpu"), ({"device": "cuda"}, "cuda")])
+def test_summary_names_the_training_device(train_index, device):
+    crops = pd.read_csv(os.path.join(sp.REPO_ROOT, "docs", "serving-parity-2026-10", "crops.csv"))
+    pano = {"identical": True, "max_abs": 0.0}
+    text = sp.summarize(crops, pd.DataFrame(), {"versions": {}, **train_index}, {"versions": {}}, pano, {})
+    stages = [line.split("|")[2].strip() for line in text.splitlines() if line.startswith("|")]
+    # One row for the matched poses and one for roll1_only, then the numpy row.
+    assert [s for s in stages if s.startswith("2 view train")] == [f"2 view train torch {device} vs API cpu"] * 2
+    assert [s for s in stages if s.startswith("2 view numpy")] == [f"2 view numpy vs torch {device} (train)"]
 
 
 def test_load_points_roundtrip(tmp_path):

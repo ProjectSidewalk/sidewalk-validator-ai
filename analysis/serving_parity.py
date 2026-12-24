@@ -409,6 +409,13 @@ class RecordingDepth:
         return out
 
 
+def train_index_header(args, mps):
+    """The first fields of the train worker's ``index.json``: versions, input hashes and the device asked for."""
+    return {"side": "train", "versions": versions(), "pano": os.path.abspath(args.pano),
+            "pano_sha256": sha256_file(args.pano), "depth_checkpoint_sha256": sha256_file(args.depth_checkpoint),
+            "device": args.device, "mps": mps, "cases": {}}
+
+
 def train_worker(args):
     """Stages 1-5 (+ the 4.55 half of 6) with the training code, writing ``<out>/index.json`` and per-case files."""
     import torch
@@ -424,9 +431,7 @@ def train_worker(args):
     run_dir = make_run_dir(os.path.join(out, "run"), args.depth_checkpoint)
     points = load_points(args.points)
     mps = bool(args.mps and torch.backends.mps.is_available())
-    index = {"side": "train", "versions": versions(), "pano": os.path.abspath(args.pano),
-             "pano_sha256": sha256_file(args.pano), "depth_checkpoint_sha256": sha256_file(args.depth_checkpoint),
-             "device": args.device, "mps": mps, "cases": {}}
+    index = train_index_header(args, mps)
 
     # Stage 1: read + resize, the training call.
     pano_bgr, info = dg.read_store_panorama(store, STORE_CITY, STORE_PANO_ID)
