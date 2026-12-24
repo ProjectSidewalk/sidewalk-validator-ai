@@ -6,10 +6,10 @@ aspect check passes them, and crops are cut from the wrong frame. How many round
 files, and does it hurt the served validators?
 
 **Answer.** Only a few rows are affected, and they barely move the metrics. **No retrain is needed.**
-- **452 of 64,465 rows (0.7%), on 409 panos**, are flagged, and at most **1.6% of any type's positive rows**. They are concentrated in columbus-oh (277) and cdmx (159).
-- **The validators do misjudge the flagged crops.** Mean p_correct on flagged test rows is 0.23–0.74, against 0.85–0.93 on the rest, and AUC on the flagged rows alone is 0.25–0.67.
+- **452 of 64,465 rows (0.7%), on 409 panos**, are truncated, and at most **1.6% of any type's positive rows**. They are concentrated in columbus-oh (277) and cdmx (159).
+- **The validators do misjudge the flagged crops.** Mean p_correct on the flagged correct test rows is 0.23–0.74, against 0.85–0.93 on the rest, and AUC on the flagged rows alone is 0.25–0.67.
 - **There are too few flagged rows to matter.** Dropping them raises test AUC by at most 0.003 (SurfaceProblem, paired 95% CI 0.001–0.005).
-- **In serving the failure is mostly safe.** The AI disagrees with nothing on these panos, because the Disagree maps are held back. A low p_correct on a truncated pano mostly means abstention rather than a wrong Agree.
+- **In serving the failure is not safe.** The AI disagrees with nothing on these panos, because the Disagree maps are held back. But the crops push wrong labels *up* as well as right labels down: 10 of the 20 wrong test labels on truncated panos score p_correct > 0.9, against 554 of 3,966 (14%) on good panos. So a wrong Agree looks more likely there, not less. (20 labels on 19 panos: the direction is clear, the size isn't.)
 - **The fix belongs upstream.** Recover the files in the store, then add a recorded-size check to training (#144) and serving (sidewalk-ai-api#32).
 
 ## Method
@@ -34,7 +34,8 @@ bottleneck, now replaced by a dict. **44290132** reran `store` (1 h 06) and **44
 | `truncation-2026-12/store_census.csv` | `d93127314c5ed92c07c33649b2aa204e5fdd25e5ef1ac7419e5a4079661b53ec` |
 | `truncation-2026-12/rows/rows.csv` | `e63068b26008d7217968360ebde9aefd347ce154d6a3f882e2e8411e3952001f` |
 
-The per-row and per-pano lists stay on klone. The aggregates are in `docs/store-truncation-2026-12/`.
+The per-row and per-pano lists stay on klone. The aggregates are in `docs/store-truncation-2026-12/`,
+with the hashes of both files in `sha256.txt`.
 
 ## Results
 
@@ -70,6 +71,10 @@ files, then re-cropping, is enough.
 
 ### Test impact (`impact_predictions.csv`)
 
+"Flagged" in this table is every size mismatch: the 65 truncated test rows plus 21 `mismatch_other` rows (the
+reverse pair above: 2 CurbRamp, 5 NoCurbRamp, 7 Obstacle, 7 SurfaceProblem). The truncated rows alone are in the
+second table.
+
 | type | test n | flagged | AUC all | AUC unflagged | Δ [95%] | AUC flagged | p_correct, correct rows: flagged / rest |
 |---|---:|---:|---:|---:|---|---:|---|
 | CurbRamp | 1,479 | 16 | 0.9676 | 0.9685 | −0.0009 [−0.0017, −0.0003] | 0.67 | 0.56 / 0.93 |
@@ -77,6 +82,16 @@ files, then re-cropping, is enough.
 | Obstacle | 2,266 | 11 | 0.8805 | 0.8821 | −0.0016 [−0.0031, −0.0004] | 0.25 | 0.23 / 0.87 |
 | SurfaceProblem | 2,255 | 33 | 0.8964 | 0.8994 | −0.0030 [−0.0050, −0.0014] | 0.60 | 0.53 / 0.85 |
 | Crosswalk | 445 | 1 | 0.9798 | 0.9797 | +0.0001 | — | — |
+
+Truncated rows only (point estimates, recomputed from the same `rows.csv` and `predictions.csv`):
+
+| type | truncated test rows | AUC on them | Δ when dropped | wrong labels with p_correct > 0.9: truncated / ok |
+|---|---:|---:|---:|---|
+| CurbRamp | 14 | 0.60 | −0.0010 | 4 of 10 / 8% |
+| NoCurbRamp | 20 | 0.39 | −0.0010 | 3 of 4 / 10% |
+| Obstacle | 4 | 0.00 | −0.0007 | 1 of 1 / 22% |
+| SurfaceProblem | 26 | 0.60 | −0.0015 | 2 of 4 / 16% |
+| Crosswalk | 1 | — | +0.0001 | 0 of 1 / 8% |
 
 - The flagged crops are close to chance, which is expected when a crop is cut from the wrong frame.
 - The deltas are real but small; flagged rows are about 1% of the test set.
@@ -104,5 +119,5 @@ files, then re-cropping, is enough.
 
 1. **Re-sync and re-crop after recovery.** Once production recovery finishes (sidewalk-panorama-tools refetch mode), re-sync the klone stores (`context-arms`, and regenerate `s8ps_4k` from the recovered originals). Then re-crop the 452 flagged rows before the next retrain.
 2. **Training guard (#144).** `read_store_panorama` should take the recorded size and refuse a mismatch instead of checking only 2:1.
-3. **Serving guard (sidewalk-ai-api#32).** The same check is needed in serving. Until then the served validators mostly abstain on these panos, as the results above show.
+3. **Serving guard (sidewalk-ai-api#32).** The same check is needed in serving. Until then the served validators can Agree with wrong labels on these panos, as the results above show.
 4. **Reverse pairs.** The 155 rows that are 16384 native / 13312 recorded, mostly seattle-wa, need their own issue.
