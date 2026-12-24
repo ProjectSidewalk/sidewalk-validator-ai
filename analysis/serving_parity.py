@@ -422,7 +422,7 @@ def train_worker(args):
     mps = bool(args.mps and torch.backends.mps.is_available())
     index = {"side": "train", "versions": versions(), "pano": os.path.abspath(args.pano),
              "pano_sha256": sha256_file(args.pano), "depth_checkpoint_sha256": sha256_file(args.depth_checkpoint),
-             "mps": mps, "cases": {}}
+             "device": args.device, "mps": mps, "cases": {}}
 
     # Stage 1: read + resize, the training call.
     pano_bgr, info = dg.read_store_panorama(store, STORE_CITY, STORE_PANO_ID)
@@ -436,7 +436,7 @@ def train_worker(args):
     os.chdir(run_dir)
     try:
         with mps_hidden():
-            depth_cpu = dg.load_depth_model("vitb", "cpu")
+            depth_cpu = dg.load_depth_model("vitb", args.device)
         depth_mps = dg.load_depth_model("vitb", "mps") if mps else None
     finally:
         os.chdir(cwd)
@@ -450,7 +450,7 @@ def train_worker(args):
                    "camera_pitch": pitch, "camera_roll": roll}
             # Stage 2: the three training renderers.
             view_np, tilt_np = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device=None)
-            view_cpu, tilt_cpu = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device="cpu")
+            view_cpu, tilt_cpu = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device=args.device)
             rec["tilt_applied"] = bool(tilt_cpu)
             rec["render_numpy_vs_torch_cpu"] = compare_arrays(view_np, view_cpu)
             view_mps = None
@@ -467,7 +467,7 @@ def train_worker(args):
             rd = RecordingDepth(depth_cpu)
             with mps_hidden():
                 crop, cinfo = dg.create_perspective_crop(rd, pano_rgb, x, y, camera_pitch=pitch, camera_roll=roll,
-                                                         apply_tilt=True, beta=TILT_BETA, device="cpu")
+                                                         apply_tilt=True, beta=TILT_BETA, device=args.device)
             depth = rd.outputs[0]
             rec["depth_input_is_bgr_of_view"] = bool(np.array_equal(rd.inputs[0], view_cpu[..., ::-1]))
             c = dg.VIEW_SIZE // 2
@@ -1331,6 +1331,10 @@ def build_parser():
     t.add_argument("--points")
     t.add_argument("--out", required=True)
     t.add_argument("--models", action="store_true", help="also score the five production validators")
+    t.add_argument("--device", default="cpu", choices=("cpu", "cuda"),
+                   help="where to render and run depth. Training and the server both use cuda, and depth differs enough "
+                        "between the two to move some scores, so the deploy smoke test's rows need cuda (hide the GPU "
+                        "with CUDA_VISIBLE_DEVICES= for cpu: Depth Anything takes one when it sees it)")
     t.add_argument("--mps", action="store_true", help="also render and run depth on mps (probes)")
     a = sub.add_parser("api-worker", help="serving side (API venv)")
     a.add_argument("--api-dir", required=True)
