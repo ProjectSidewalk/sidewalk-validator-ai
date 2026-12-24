@@ -1,5 +1,5 @@
 # Validators in cities they have never seen
-STATUS 2026-12-24 13:20: done. Branch `validator-generalization`, local only. Development cities only; six cities stay sealed and unread.
+STATUS 2026-12-24 15:30: done, including the per-city refit test (failed). Branch `validator-generalization`, local only. Development cities only; six cities stay sealed and unread.
 
 **Short version.** Validators lose accuracy in cities they never saw, mostly SurfaceProblem and Obstacle, and more outside the US. None of five fixes met our
 bar. The AI's Agree votes at the 0.92 bar still measure 0.95 or better in unseen cities for every type, so no type needs to be switched off in a new city.
@@ -71,7 +71,7 @@ existing expert votes, a harder sample.
 (Lowest city: among cities with 50 or more votes.) Weak spot: against experts, Crosswalk outside the US is 48 of 62 (0.774 [0.656, 0.860]); 13 of the 14 errors are in Amsterdam.
 
 **Simplest rule: the 0.92 confidence bar itself, the same in every city, from day one.** Its cost is the share above that it leaves to people.
-- Refitting the map to a city's own share of wrong labels, once people have voted there, lifts the lowest NoCurbRamp city from 0.697 to 0.817 and Obstacle coverage from 30% to 51%,
+- **Withdrawn as a recommendation, see "Refitting the map per city" below** (the share used here came from all of a city's votes, evaluation labels included). Refitting the map to a city's own share of wrong labels lifts the lowest NoCurbRamp city from 0.697 to 0.817 and Obstacle coverage from 30% to 51%,
   at about the same precision. It needs only a count of human verdicts, no new model. It was compared on development cities only.
 - A stricter bar of 0.97 costs a lot of coverage for little: Obstacle 30% to 8%, SurfaceProblem 53% to 36%, NoCurbRamp 60% to 45%.
 - **These are offline numbers for a proper confidence map.** The live service differs: every live Obstacle Agree carries confidence exactly 1.0, so today no bar on the served number can act there.
@@ -106,6 +106,64 @@ Options for Jon. The floors are round numbers for illustration, not fitted, and 
 | lower bound not above 0.92, or no checks (withdrawn) | 109 | 64,137 | 61,692 | 2,445 |
 
 Watch, too few checks to act on: Chicago Obstacle, 2 right of 4 (75 votes).
+
+## Refitting the map per city, tested as it would really be used: FAILS
+Plan frozen before any result: `docs/city-refit-2026-12/plan.md`, sha256 `1089d6998637163cbc5a81fe9e150fa925da2d88c2ceea2f39ef373d87443bae` (commit 88ed7f8, with the code,
+`analysis/generalization/refit.py`). Development cities, out-of-city scores, sealed cities unread. The tested rule: estimate the city's share of wrong labels from its first 100 votes
+in time order, take a cautious (80th percentile) value, refit the map, keep the 0.92 bar. Those labels are removed from the evaluation.
+
+| type | cities | precision today | precision refit | coverage today | coverage refit | change in coverage | cities under 0.92, today / refit |
+|---|---|---|---|---|---|---|---|
+| CurbRamp | 11 | 0.970 [0.916, 0.992] | 0.970 [0.914, 0.992] | 84% | 82% | -2 [-7, 0] | 1 / 1 |
+| NoCurbRamp | 10 | 0.973 [0.905, 0.982] | 0.968 [0.884, 0.978] | 61% | 59% | -1 [-19, +5] | 2 / 2 |
+| Obstacle | 10 | 0.986 [0.970, 0.995] | 0.982 [0.961, 0.989] | 29% | 48% | **+19 [+3, +27]** | 1 / 1 |
+| SurfaceProblem | 11 | 0.953 [0.933, 0.988] | 0.949 [0.929, 0.981] | 56% | 62% | +6 [-1, +13] | 2 / 2 |
+| Crosswalk | 4 | 0.991 [0.950, 0.998] | 0.991 [0.938, 0.998] | 82% | 73% | -9 [-43, 0] | 0 / 0 |
+
+- Clause 1 (coverage +10 points) passes on Obstacle. Clause 3 (no more cities under 0.92) passes, 6 and 6. **Clause 2 fails:** the lower precision bound is under 0.92 for CurbRamp and
+  NoCurbRamp. Both are already under it with today's map, so no rule could have passed; we don't soften the clause afterwards.
+- Even without that clause we would not build it, for three reasons:
+  1. **The gain is two cities.** About 93% of the Obstacle gain comes from cdmx and spgg, where few labels are wrong (7% and 4%) and which hold 64% of the weight. Seattle gains nothing.
+  2. **It is not stable in the number of votes.** Obstacle coverage on one fixed set of labels: 29% today, 30% at 25 votes, 31% at 50, 48% at 100, 37% at 200, 37% at 400.
+     So there is no vote count from which it "works": at 25, 50, 200 and 400 the gain is under 10 points.
+  3. **It misreads the cities that matter most.** See the next table.
+
+### How wrong the first 100 votes are
+| city, type | share wrong in later votes | cautious estimate | effect |
+|---|---|---|---|
+| Amsterdam SurfaceProblem | 58% | 5% | coverage 4% to 18%, at precision 0.45 |
+| Tucson SurfaceProblem | 50% | 17% | none, precision 0.70 with either map |
+| Tucson Obstacle | 41% | 14% | coverage 26% to 47%, precision 0.88 to 0.86 |
+| Chicago NoCurbRamp | 71% | 22% | none, precision 0.70 with either map |
+| Amsterdam NoCurbRamp | 57% | 24% | none, precision 0.72 with either map |
+
+- The plain share of the first 100 votes is too low by a third or more in 7 of 10 cities for Obstacle, 7 of 11 for CurbRamp, 5 of 11 for SurfaceProblem. Caution (2, 4 and 3 cities) helps
+  but does not cure it. More votes don't cure it either: at 400 votes the plain Obstacle share is still too low by 8 points (median).
+- Amsterdam's SurfaceProblem votes include the brick rejections that experts overturn, so part of that 58% is the crowd's error.
+- What people choose to vote on: with the share taken over a city's whole label mix instead, every result stays within half a point of precision.
+- The AI hiding labels: after an AI Agree a label gets a human vote 23% (CurbRamp), 17%, 13% (Obstacle), 28% (SurfaceProblem) and 4% (Crosswalk) less often than after an Unsure. Applied to the
+  estimate, that changes almost nothing. If AI Agrees were never reviewed, the estimate would err on the safe side: Obstacle coverage 36% instead of 48%.
+- Cities without vote times (3 or 4 per type): coverage did not rise.
+
+### Against simply moving the bar
+Moving the Obstacle bar to 0.85 gives slightly more coverage (52%) at a little less precision (0.975 [0.940, 0.986]) and one more city under 0.92. The refit is 0.007 [0.001, 0.023] more precise.
+For SurfaceProblem the bar for equal coverage is 0.895: precision 0.940 against 0.949, difference not established. These are options for Jon, not proposals.
+
+### Why the bar does nothing on live Obstacle Agrees
+1. The API takes its confidence from a float32 softmax. Every score with p(wrong) under about 0.00000006 becomes exactly 1.0. The served models are that sure very often: 38% of the Obstacle
+   "correct" verdicts on validation labels, 20% for SurfaceProblem, 40% for CurbRamp.
+2. In the served Obstacle map only the last key, `1.0`, is over the bar (0.956). The key just below, 0.999999, gives 0.788. So the bar is an on/off switch at "exactly 1.0":
+   all 2,424 live Obstacle Agrees over the bar are stored as 1.0, and any bar up to 0.956 keeps them all. SurfaceProblem has one more step (0.923 from 0.999997).
+3. [sidewalk-ai-api PR 33](https://github.com/ProjectSidewalk/sidewalk-ai-api/pull/33) returns the score in float64 but, rightly, still reads the map in float32. It changes no vote by itself.
+   Reading today's map in float64 would turn all those Agrees off (0.956 becomes 0.788).
+
+To make any finer Obstacle bar possible, in this order: merge and deploy PR 33; refit and publish maps on a finer scale (the logit margin, not the probability), together with an API that reads that scale;
+score again the labels stored as 1.0, whose true score is lost. There is something to rank in there: among Obstacle validation labels at 1.0, 5 of 152 are wrong with p(wrong) under 1e-9 and
+10 of 169 above it, too few to call it a difference.
+For our retrained models the present format costs little (Obstacle coverage 29% to 27%), so it is not what sinks the refit.
+
+**Decision: don't build it.** No design was written and no sealed city was read, since both were conditional on a pass. Two critics (Fable, Neon) refused the first plan; their main points were taken before
+freezing, and neither has seen the final plan. The per-city table and the vote-by-vote explanation were made after the verdict and are descriptive.
 
 ## Not verified
 - The sealed read was not run (reason in the pre-registration), so nothing here is confirmed on untouched cities.
