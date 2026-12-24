@@ -68,7 +68,7 @@ existing expert votes, a harder sample.
 | Obstacle | 15 | 0.975 [0.947, 0.990] | 0.938 | 30% | 1,326/1,443, 0.919 [0.904, 0.932] |
 | SurfaceProblem | 16 | 0.953 [0.933, 0.982] | 0.921 | 53% | 2,523/2,717, 0.929 [0.918, 0.938] |
 
-(Lowest city: among cities with 50 or more votes.)
+(Lowest city: among cities with 50 or more votes.) Weak spot: against experts, Crosswalk outside the US is 48 of 62 (0.774 [0.656, 0.860]); 13 of the 14 errors are in Amsterdam.
 
 **Simplest rule: the 0.92 confidence bar itself, the same in every city, from day one.** Its cost is the share above that it leaves to people.
 - Refitting the map to a city's own share of wrong labels, once people have voted there, lifts the lowest NoCurbRamp city from 0.697 to 0.817 and Obstacle coverage from 30% to 51%,
