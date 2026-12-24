@@ -42,7 +42,8 @@ Stages (subcommands)::
 ``--points`` is a CSV ``point_id,x_norm,y_norm,note`` (default: :data:`DEFAULT_POINTS`). Poses are
 :data:`POSES` at beta 0.95. The Depth Anything code picks cuda, else mps, else cpu for its *input* by itself; both
 workers hide mps while running the reference depth (:func:`mps_hidden`) so the two sides run it on the same device,
-and the train worker runs it once more on mps as a device-sensitivity probe.
+and the train worker runs it once more on mps as a device-sensitivity probe. ``train-worker --device cuda`` runs the
+training render (stage 2) and depth (stage 3) on the GPU instead; the validators (stage 7) stay on the cpu.
 
 Extra packages beyond requirements.txt: flask and the rest of sidewalk-ai-api's requirements.txt in the API venv.
 The pure helpers (:func:`compare_arrays`, :func:`crop_half_train`, :func:`crop_half_api`, :func:`vote_parity`, ...) need
@@ -408,9 +409,19 @@ class RecordingDepth:
         return out
 
 
+def train_index_header(args, mps):
+    """The first fields of the train worker's ``index.json``: versions, input hashes and the device asked for."""
+    return {"side": "train", "versions": versions(), "pano": os.path.abspath(args.pano),
+            "pano_sha256": sha256_file(args.pano), "depth_checkpoint_sha256": sha256_file(args.depth_checkpoint),
+            "device": args.device, "mps": mps, "cases": {}}
+
+
 def train_worker(args):
     """Stages 1-5 (+ the 4.55 half of 6) with the training code, writing ``<out>/index.json`` and per-case files."""
     import torch
+    if (args.device == "cuda") != torch.cuda.is_available():  # Depth Anything sends its input to any GPU it sees
+        sys.exit("--device cuda needs a visible GPU" if args.device == "cuda" else
+                 "--device cpu needs the GPU hidden: set CUDA_VISIBLE_DEVICES= (empty)")
     sys.path.insert(0, REPO_ROOT)
     import data_generation as dg
 
@@ -420,9 +431,7 @@ def train_worker(args):
     run_dir = make_run_dir(os.path.join(out, "run"), args.depth_checkpoint)
     points = load_points(args.points)
     mps = bool(args.mps and torch.backends.mps.is_available())
-    index = {"side": "train", "versions": versions(), "pano": os.path.abspath(args.pano),
-             "pano_sha256": sha256_file(args.pano), "depth_checkpoint_sha256": sha256_file(args.depth_checkpoint),
-             "mps": mps, "cases": {}}
+    index = train_index_header(args, mps)
 
     # Stage 1: read + resize, the training call.
     pano_bgr, info = dg.read_store_panorama(store, STORE_CITY, STORE_PANO_ID)
@@ -436,7 +445,7 @@ def train_worker(args):
     os.chdir(run_dir)
     try:
         with mps_hidden():
-            depth_cpu = dg.load_depth_model("vitb", "cpu")
+            depth_ref = dg.load_depth_model("vitb", args.device)
         depth_mps = dg.load_depth_model("vitb", "mps") if mps else None
     finally:
         os.chdir(cwd)
@@ -450,26 +459,28 @@ def train_worker(args):
                    "camera_pitch": pitch, "camera_roll": roll}
             # Stage 2: the three training renderers.
             view_np, tilt_np = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device=None)
-            view_cpu, tilt_cpu = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device="cpu")
-            rec["tilt_applied"] = bool(tilt_cpu)
-            rec["render_numpy_vs_torch_cpu"] = compare_arrays(view_np, view_cpu)
+            view_torch, tilt_torch = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA,
+                                                          device=args.device)
+            rec["tilt_applied"] = bool(tilt_torch)
+            # The key keeps its old name; the torch side ran on index["device"].
+            rec["render_numpy_vs_torch_cpu"] = compare_arrays(view_np, view_torch)
             view_mps = None
             if mps:
                 try:  # torch 2.7's mps grid_sample has no padding_mode="border"; 2.14's has
                     view_mps, _ = dg.render_label_view(pano_rgb, x, y, pitch, roll, beta=TILT_BETA, device="mps")
-                    rec["render_torch_cpu_vs_mps"] = compare_arrays(view_cpu, view_mps)
+                    rec["render_torch_cpu_vs_mps"] = compare_arrays(view_torch, view_mps)
                 except RuntimeError as e:
                     rec["render_mps_error"] = str(e)[:200]
-            np.save(os.path.join(cdir, "view_rgb.npy"), view_cpu)
+            np.save(os.path.join(cdir, "view_rgb.npy"), view_torch)
             np.save(os.path.join(cdir, "view_numpy.npy"), view_np)
 
             # Stages 3-4: the training composition itself, with the depth model recorded.
-            rd = RecordingDepth(depth_cpu)
+            rd = RecordingDepth(depth_ref)
             with mps_hidden():
                 crop, cinfo = dg.create_perspective_crop(rd, pano_rgb, x, y, camera_pitch=pitch, camera_roll=roll,
-                                                         apply_tilt=True, beta=TILT_BETA, device="cpu")
+                                                         apply_tilt=True, beta=TILT_BETA, device=args.device)
             depth = rd.outputs[0]
-            rec["depth_input_is_bgr_of_view"] = bool(np.array_equal(rd.inputs[0], view_cpu[..., ::-1]))
+            rec["depth_input_is_bgr_of_view"] = bool(np.array_equal(rd.inputs[0], view_torch[..., ::-1]))
             c = dg.VIEW_SIZE // 2
             rec.update(depth_centre=float(depth[c, c]), crop_half_px=int(cinfo["crop_half_px"]),
                        clipped=bool(cinfo["clipped"]), crop_shape=list(crop.shape),
@@ -482,17 +493,17 @@ def train_worker(args):
             save_png(dg.depth_sized_crop(view_np, depth_m)[0], os.path.join(cdir, "crop_numpy_render.png"))
             if view_mps is not None:
                 save_png(dg.depth_sized_crop(view_mps, depth_m)[0], os.path.join(cdir, "crop_mps_render.png"))
-            plus1, half1, _ = dg.depth_sized_crop(view_cpu, CROP_DEPTH_CONSTANT / (rec["crop_half_px"] + 1.5))
+            plus1, half1, _ = dg.depth_sized_crop(view_torch, CROP_DEPTH_CONSTANT / (rec["crop_half_px"] + 1.5))
             assert half1 == rec["crop_half_px"] + 1, (half1, rec["crop_half_px"])
             save_png(plus1, os.path.join(cdir, "crop_half_plus1.png"))
             # Probe: the same view with its channels swapped (RGB into a BGR-expecting model).
             with mps_hidden():
-                swapped = depth_cpu.infer_image(np.ascontiguousarray(view_cpu))
+                swapped = depth_ref.infer_image(np.ascontiguousarray(view_torch))
             rec["probe_swapped_depth_centre"] = float(swapped[c, c])
             rec["probe_swapped_crop_half_px"] = crop_half_train(swapped[c, c])
             if mps:
                 try:
-                    dm = depth_mps.infer_image(np.ascontiguousarray(view_cpu[..., ::-1]))
+                    dm = depth_mps.infer_image(np.ascontiguousarray(view_torch[..., ::-1]))
                     rec["probe_mps_depth_centre"] = float(dm[c, c])
                     rec["probe_mps_crop_half_px"] = crop_half_train(dm[c, c])
                     rec["probe_mps_depth_map_max_abs"] = float(np.abs(dm - depth).max())
@@ -923,6 +934,7 @@ def summarize(crops, models, tr, ap, pano_cmp, other_pano):
     """The markdown summary: stages 1-4 over the poses both sides read the same way, the ``roll1_only`` pose on its own
     (a known frame-rule difference, not rounding), and stages 5-7 per model."""
     import pandas as pd
+    device = tr.get("device", "cpu")  # outputs from before --device have no key
     s = ["# Serving parity summary\n",
          f"train env: {json.dumps(tr['versions'])}\n\napi env: {json.dumps(ap['versions'])}\n",
          f"{len(crops)} cases ({crops.point_id.nunique()} points x {crops.pose.nunique()} poses). "
@@ -933,8 +945,8 @@ def summarize(crops, models, tr, ap, pano_cmp, other_pano):
         if n == 0:
             return []
         return [
-            (tag, "2 view train torch cpu vs API cpu", f"identical {int(c.view_train_vs_api_identical.sum())}/{n}, "
-             f"max {c.view_train_vs_api_max.max():g}"),
+            (tag, f"2 view train torch {device} vs API cpu",
+             f"identical {int(c.view_train_vs_api_identical.sum())}/{n}, max {c.view_train_vs_api_max.max():g}"),
             (tag, "2 tilt_applied agrees", f"{int((c.tilt_applied_train == c.tilt_applied_api).sum())}/{n}"),
             (tag, "3 depth map identical train vs API", f"{int(c.depth_identical.sum())}/{n}, max "
              f"{c.depth_map_max_abs.max():g} m"),
@@ -958,7 +970,7 @@ def summarize(crops, models, tr, ap, pano_cmp, other_pano):
                            f"{int(c[col].sum())} / {int(c[tag + '_vs_api_depth_identical'].sum())} / "
                            f"{int(c[tag + '_vs_api_crop_identical'].sum())} of {len(c)}"))
     st += [
-        ("all", "2 view numpy vs torch cpu (train)", f"max {crops.view_np_vs_torch_max.max():g}, frac px median "
+        ("all", f"2 view numpy vs torch {device} (train)", f"max {crops.view_np_vs_torch_max.max():g}, frac px median "
          f"{crops.view_np_vs_torch_frac_px.median():.2e} max {crops.view_np_vs_torch_frac_px.max():.2e}, centre max "
          f"{crops.view_np_vs_torch_centre_max.max():g}"),
         ("all", f"2 view torch cpu vs mps ({crops.mps_env.iloc[0]} env)", f"max {crops.view_cpu_vs_mps_max.max():g}, frac px max "
@@ -1331,7 +1343,13 @@ def build_parser():
     t.add_argument("--points")
     t.add_argument("--out", required=True)
     t.add_argument("--models", action="store_true", help="also score the five production validators")
-    t.add_argument("--mps", action="store_true", help="also render and run depth on mps (probes)")
+    t.add_argument("--device", default="cpu", choices=("cpu", "cuda"),
+                   help="where to render and run depth; --models always scores on the cpu, and `run` always uses "
+                        "cpu. Training and the server both use cuda, and depth differs enough "
+                        "between the two to move some scores, so the deploy smoke test's rows need cuda (hide the GPU "
+                        "with CUDA_VISIBLE_DEVICES= for cpu: Depth Anything takes one when it sees it)")
+    t.add_argument("--mps", action="store_true",
+                   help="also render and run depth on mps (probes); ignored without mps, so always with --device cuda")
     a = sub.add_parser("api-worker", help="serving side (API venv)")
     a.add_argument("--api-dir", required=True)
     a.add_argument("--depth-checkpoint", required=True)
