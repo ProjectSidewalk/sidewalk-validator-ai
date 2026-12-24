@@ -14,10 +14,13 @@ Two groups:
 The real-panorama, real-model measurement is ``analysis/serving_parity.py`` (docs/serving-parity-2026-10.md).
 """
 import doctest
+import json
 import os
 import sys
+import types
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import data_generation as dg
@@ -141,6 +144,81 @@ def test_api_lookup_matches_calibration():
     amap = {"0.5": 0.1, "0.75": 0.5, "0.99": 0.97}
     for c in (0.4, 0.5, 0.8, 0.995, 1.0):
         assert sp.api_lookup(amap, c) == api_lookup(amap, c)
+
+
+def test_train_worker_device_flag(monkeypatch, tmp_path):
+    base = ["train-worker", "--pano", "p.jpg", "--depth-checkpoint", "d.pth", "--api-dir", "api",
+            "--out", str(tmp_path / "out")]
+    parse = sp.build_parser().parse_args
+    assert parse(base).device == "cpu"
+    assert parse(base + ["--device", "cuda"]).device == "cuda"
+    with pytest.raises(SystemExit):
+        parse(base + ["--device", "mps"])
+    # The flag must match what Depth Anything will do on its own, checked before anything is written.
+    for device, visible, message in (("cuda", False, "needs a visible GPU"), ("cpu", True, "CUDA_VISIBLE_DEVICES=")):
+        cuda = types.SimpleNamespace(is_available=lambda v=visible: v)
+        monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))  # CI has no torch
+        with pytest.raises(SystemExit, match=message):
+            sp.train_worker(parse(base + ["--device", device]))
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_train_index_records_the_device_asked_for(tmp_path, device):
+    f = tmp_path / "input"
+    f.write_bytes(b"x")
+    args = sp.build_parser().parse_args(["train-worker", "--pano", str(f), "--depth-checkpoint", str(f), "--api-dir",
+                                         "api", "--out", "out", "--device", device])
+    assert sp.train_index_header(args, mps=False)["device"] == device
+
+
+def test_train_worker_uses_the_device_it_records(monkeypatch, tmp_path):
+    """The worker itself, with ``--device cuda``, a stand-in torch that sees a GPU, and recorders on the three
+    ``data_generation`` calls that take a device. No GPU: the view is synthetic and the depth is :class:`StubDepth`."""
+    import cv2
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(
+        cuda=types.SimpleNamespace(is_available=lambda: True),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False))))
+    monkeypatch.setattr(sp, "versions", dict)  # it would import the packages that need the real torch
+    monkeypatch.setattr(sp, "POSES", {"level": (None, None)})
+    monkeypatch.setattr(dg, "PANO_SIZE", (512, 256))
+    view, real_crop = structured_pano(4096)[:, :2048], dg.create_perspective_crop
+    devices = {"depth": [], "render": [], "crop": []}
+
+    def load_depth_model(encoder, device):
+        devices["depth"].append(device)
+        return StubDepth()
+
+    def render_label_view(*args, device=None, **kwargs):
+        devices["render"].append(device)
+        return view, False
+
+    def create_perspective_crop(*args, device=None, **kwargs):
+        devices["crop"].append(device)
+        return real_crop(*args, **kwargs)
+
+    for f in (load_depth_model, render_label_view, create_perspective_crop):
+        monkeypatch.setattr(dg, f.__name__, f)
+    pano, points, out = tmp_path / "pano.jpg", tmp_path / "points.csv", tmp_path / "out"
+    assert cv2.imwrite(str(pano), structured_pano(512))
+    points.write_text("point_id,x_norm,y_norm\nA,0.3,0.6\n")
+    sp.train_worker(sp.build_parser().parse_args(
+        ["train-worker", "--pano", str(pano), "--depth-checkpoint", str(pano), "--api-dir", "api",
+         "--points", str(points), "--out", str(out), "--device", "cuda"]))
+    # Renders: the numpy one, the torch one, then the one inside the crop, whose device the recorder above dropped.
+    assert devices == {"depth": ["cuda"], "render": [None, "cuda", None], "crop": ["cuda"]}
+    assert json.loads((out / "index.json").read_text())["device"] == "cuda"
+
+
+@pytest.mark.parametrize("train_index, device", [({}, "cpu"), ({"device": "cpu"}, "cpu"), ({"device": "cuda"}, "cuda")])
+def test_summary_names_the_training_device(train_index, device):
+    crops = pd.read_csv(os.path.join(sp.REPO_ROOT, "docs", "serving-parity-2026-10", "crops.csv"))
+    pano = {"identical": True, "max_abs": 0.0}
+    text = sp.summarize(crops, pd.DataFrame(), {"versions": {}, **train_index}, {"versions": {}}, pano, {})
+    stages = [line.split("|")[2].strip() for line in text.splitlines() if line.startswith("|")]
+    # One row for the matched poses and one for roll1_only, then the numpy row.
+    assert [s for s in stages if s.startswith("2 view train")] == [f"2 view train torch {device} vs API cpu"] * 2
+    assert [s for s in stages if s.startswith("2 view numpy")] == [f"2 view numpy vs torch {device} (train)"]
 
 
 def test_load_points_roundtrip(tmp_path):
