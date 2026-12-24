@@ -55,6 +55,12 @@ Version 2 said a type that misses the bar abstains until a local check passes. J
 ("I don't want to stop AI obstacle Agrees just because at 91%"). The statistics, cities and thresholds above are unchanged; only the consequence
 is: the gate read now describes, and any hold is a separate policy choice. The two critics have not seen this change.
 
+## Outcome, 2026-12-24: the sealed cities were NOT read
+No arm met the choice rule (best: `joint`, +0.0028 of the needed +0.005, and -0.028 on Obstacle rows with 3 or more votes). The plan would then
+read `base` alone for the gate. We chose not to: no choice of arm needs confirming, 14 to 16 development cities already give the same number out of city, no decision
+depends on it since the amendment, and these are the only untouched cities. Fable reviewed this and recommended it. They stay sealed for a
+later model that earns a comparison. The choices below stay unfilled, so `train.py --split final` still refuses to run.
+
 ## Locked choices (second commit)
 _Not yet filled. It will hold the lines `FROZEN ARMS: base, <best>` and `FROZEN GATE RULE: today` or `local`, which the code reads._
 

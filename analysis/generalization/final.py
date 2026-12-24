@@ -123,6 +123,7 @@ def main():
     d = pd.read_csv(o.folds); d["r"] = d.e.where(d.e.notna(), d.y).astype(int); d["nv"] = d.ca + d.cd + d.ea + d.ed; V = pd.read_pickle(o.votes); gp, cp = priors(V); res = {}
     if o.standin is None:
         assert not o.best; names, rule, res["prereg_sha256"] = locked(); split, seeds = "final0", [42, 43, 44]; best = [n for n in names if n != "base"]; assert len(best) <= 1
+        seeds = seeds if best else [42]  # the gate alone needs only the served seed
     else:
         rule, split, seeds, best = "today", f"city{o.standin}", [42], [o.best] if o.best else []
     arms = dict(base="base", **{"best": b for b in best}); h, _ = build(d, o.runs, arms, split, seeds); one, val = build(d, o.runs, arms, split, [42])
