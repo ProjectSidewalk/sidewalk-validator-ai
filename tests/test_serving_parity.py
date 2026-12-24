@@ -14,6 +14,7 @@ Two groups:
 The real-panorama, real-model measurement is ``analysis/serving_parity.py`` (docs/serving-parity-2026-10.md).
 """
 import doctest
+import json
 import os
 import sys
 import types
@@ -169,6 +170,44 @@ def test_train_index_records_the_device_asked_for(tmp_path, device):
     args = sp.build_parser().parse_args(["train-worker", "--pano", str(f), "--depth-checkpoint", str(f), "--api-dir",
                                          "api", "--out", "out", "--device", device])
     assert sp.train_index_header(args, mps=False)["device"] == device
+
+
+def test_train_worker_uses_the_device_it_records(monkeypatch, tmp_path):
+    """The worker itself, with ``--device cuda``, a stand-in torch that sees a GPU, and recorders on the three
+    ``data_generation`` calls that take a device. No GPU: the view is synthetic and the depth is :class:`StubDepth`."""
+    import cv2
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(
+        cuda=types.SimpleNamespace(is_available=lambda: True),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False))))
+    monkeypatch.setattr(sp, "versions", dict)  # it would import the packages that need the real torch
+    monkeypatch.setattr(sp, "POSES", {"level": (None, None)})
+    monkeypatch.setattr(dg, "PANO_SIZE", (512, 256))
+    view, real_crop = structured_pano(4096)[:, :2048], dg.create_perspective_crop
+    devices = {"depth": [], "render": [], "crop": []}
+
+    def load_depth_model(encoder, device):
+        devices["depth"].append(device)
+        return StubDepth()
+
+    def render_label_view(*args, device=None, **kwargs):
+        devices["render"].append(device)
+        return view, False
+
+    def create_perspective_crop(*args, device=None, **kwargs):
+        devices["crop"].append(device)
+        return real_crop(*args, **kwargs)
+
+    for f in (load_depth_model, render_label_view, create_perspective_crop):
+        monkeypatch.setattr(dg, f.__name__, f)
+    pano, points, out = tmp_path / "pano.jpg", tmp_path / "points.csv", tmp_path / "out"
+    assert cv2.imwrite(str(pano), structured_pano(512))
+    points.write_text("point_id,x_norm,y_norm\nA,0.3,0.6\n")
+    sp.train_worker(sp.build_parser().parse_args(
+        ["train-worker", "--pano", str(pano), "--depth-checkpoint", str(pano), "--api-dir", "api",
+         "--points", str(points), "--out", str(out), "--device", "cuda"]))
+    # Renders: the numpy one, the torch one, then the one inside the crop, whose device the recorder above dropped.
+    assert devices == {"depth": ["cuda"], "render": [None, "cuda", None], "crop": ["cuda"]}
+    assert json.loads((out / "index.json").read_text())["device"] == "cuda"
 
 
 @pytest.mark.parametrize("train_index, device", [({}, "cpu"), ({"device": "cpu"}, "cpu"), ({"device": "cuda"}, "cuda")])
