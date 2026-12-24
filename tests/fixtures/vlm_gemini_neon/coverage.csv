@@ -1,0 +1,5 @@
+leg,key,n_expected,n_written,complete,complete_types
+gemini-4-neon,N,132,132,True,"CurbRamp,NoCurbRamp"
+gemini-4-neon-rewrite,NR,80,80,True,"CurbRamp,NoCurbRamp"
+gemini-4-neon-fewshot4,NF,64,64,True,"CurbRamp,NoCurbRamp"
+gemini-4-neon-z2,N2,48,48,True,"CurbRamp,NoCurbRamp"

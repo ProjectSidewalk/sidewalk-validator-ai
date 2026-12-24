@@ -1,0 +1,2 @@
+n_crops,n_deployments,complete,macro_auc_n2,macro_auc_n,diff,diff_lo,diff_hi
+48,5,True,0.660839,0.673077,-0.012238,-0.075893,0.007502
