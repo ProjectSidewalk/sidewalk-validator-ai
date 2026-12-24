@@ -16,6 +16,7 @@ The real-panorama, real-model measurement is ``analysis/serving_parity.py`` (doc
 import doctest
 import os
 import sys
+import types
 
 import numpy as np
 import pytest
@@ -141,6 +142,23 @@ def test_api_lookup_matches_calibration():
     amap = {"0.5": 0.1, "0.75": 0.5, "0.99": 0.97}
     for c in (0.4, 0.5, 0.8, 0.995, 1.0):
         assert sp.api_lookup(amap, c) == api_lookup(amap, c)
+
+
+def test_train_worker_device_flag(monkeypatch, tmp_path):
+    base = ["train-worker", "--pano", "p.jpg", "--depth-checkpoint", "d.pth", "--api-dir", "api",
+            "--out", str(tmp_path / "out")]
+    parse = sp.build_parser().parse_args
+    assert parse(base).device == "cpu"
+    assert parse(base + ["--device", "cuda"]).device == "cuda"
+    with pytest.raises(SystemExit):
+        parse(base + ["--device", "mps"])
+    # The flag must match what Depth Anything will do on its own, checked before anything is written.
+    for device, visible, message in (("cuda", False, "needs a visible GPU"), ("cpu", True, "CUDA_VISIBLE_DEVICES=")):
+        cuda = types.SimpleNamespace(is_available=lambda v=visible: v)
+        monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))  # CI has no torch
+        with pytest.raises(SystemExit, match=message):
+            sp.train_worker(parse(base + ["--device", device]))
+    assert not (tmp_path / "out").exists()
 
 
 def test_load_points_roundtrip(tmp_path):
