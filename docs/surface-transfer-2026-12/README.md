@@ -110,3 +110,28 @@ deployments (64 cards), not within-city. The analysis used 2,000 bootstrap draws
 [`brick_prereg.md`](brick_prereg.md): retrain without the volunteer-rejected brick rows, against a matched control. It
 tests the mechanism and is not a shipping candidate. Correction to that file and to the debate brief: there are four
 expert-rejected brick test rows, not three.
+
+### Result (2026-12-24): FAIL, by the registered rule
+
+All six runs finished. Mean over seeds 42, 43, 44, with each run's threshold set as registered. Intervals resample the
+51 labels (not registered, descriptive) and leave out training-seed noise.
+
+| Share of the 51 expert-valid brick test labels rejected | seed 42 | 43 | 44 | mean |
+|---|---:|---:|---:|---:|
+| baseline | 32 | 28 | 28 | 57.5% |
+| control (same number of other rejected rows removed) | 32 | 28 | 35 | 62.1% |
+| drop (volunteer-rejected brick rows removed) | 20 | 22 | 24 | 43.1% |
+
+| Condition | result | bar | |
+|---|---|---|---|
+| 1. drop - baseline | -0.144 [-0.229, -0.065], negative on all 3 seeds | -0.20 or lower | **fails** |
+| 2. drop - control | -0.190 [-0.281, -0.105] | -0.15 or lower | passes |
+| 3. non-brick within-city AUC change | familiar -0.002, unseen -0.009 | no worse than -0.01 | passes, narrowly |
+
+- The targets explain **part** of it: rejection fell on every seed and by more than the control. But the cleaned model
+  still rejects 43% of valid brick, so removing the tagged rows is not a sufficient fix.
+- **The headline does not move.** Unseen AUC against the volunteers: 0.717 baseline, 0.718 drop, 0.722 control
+  (within-city 0.694, 0.673, 0.700). Against experts, n 170: 0.734, 0.753, 0.707, with wide intervals.
+- The 18 unseen labels alone: 54%, 37% (drop), 69% (control). Outside amsterdam (41 labels): 47%, 36%, 53%.
+- Of the 4 expert-rejected brick rows, drop still rejects 2, 3 and 2; baseline 2, 3 and 3. Too few to judge.
+- Not tested: whether untagged brick in training, or a real visual shift, keeps the rest of the rejection.
