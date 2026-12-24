@@ -73,7 +73,8 @@ docs/audit-2026-10-14.md.
 reads through ``SIDEWALK_SCRAPES_DIR``), with a ``.pano-store`` marker file at the root. Each is resized to 8192x4096
 with ``cv2.INTER_LINEAR``, the same method as the API's cache path (byte-identical pixels also need matching opencv
 builds). Nothing is downloaded: a pano missing from the store is ``no_pano``, an unreadable or non-2:1 file is
-``bad_pano``, and a store that stops answering (a dropped mount, a vanished marker) stops the run. Labels on
+``bad_pano``, a file cut off or padded so its size doesn't fit the label's recorded one is ``size_mismatch`` (#144),
+and a store that stops answering (a dropped mount, a vanished marker) stops the run. Labels on
 Mapillary and Panoramax imagery are kept (until #72 they were dropped as ``non_gsv``; docs/decisions.md) and rendered
 as above; any other provider (e.g. Infra3D) is dropped as ``unsupported_source``.
 
@@ -971,6 +972,30 @@ def read_store_panorama(store, city, pano_id):
     return cv2.resize(img, PANO_SIZE, interpolation=cv2.INTER_LINEAR), info
 
 
+SIZE_MISMATCH_STATUS = "size_mismatch"
+MIN_NATIVE_WIDTH = 5000  # a narrower file is a resized copy (e.g. a 4096 px staged store): its width proves nothing
+
+
+def size_mismatch(info, row):
+    """True when the store file read into ``info`` can't be the whole panorama ``row``'s label was placed on (#144).
+
+    Some store files are the top-left 13312x6656 of a 16384x8192 panorama, and some have black filler around a
+    13312x6656 one. Both are 2:1, so :func:`read_store_panorama` accepts them, but the label's normalized x, y then
+    points at another spot. A file of the right panorama is the recorded width times a power of two. The same rule as
+    sidewalk-ai-api's ``frame_problem``.
+
+    >>> size_mismatch({"pano_native_w": 13312}, {"pano_width": 16384})
+    True
+    >>> size_mismatch({"pano_native_w": 8192}, {"pano_width": 16384.0})
+    False
+    """
+    native, recorded = info.get("pano_native_w"), pd.to_numeric(row.get("pano_width"), errors="coerce")
+    if not native or native < MIN_NATIVE_WIDTH or not recorded > 0:
+        return False
+    halvings = np.log2(recorded / native)
+    return bool(abs(halvings - round(halvings)) > 0.01)
+
+
 def check_pano_store_marker(store):
     """Exit unless ``store`` is a directory with a ``.pano-store`` marker file (any contents; the store or a verified
     staged copy writes it); return the marker's first line. Run before any download, so a mistyped path or an
@@ -1685,6 +1710,8 @@ def main(argv=None):
                     rec['status'] = skip
                 elif isinstance(pano_bgr, str):
                     rec['status'] = pano_bgr
+                elif size_mismatch(last_pano[2], row):
+                    rec['status'] = SIZE_MISMATCH_STATUS
                 elif args.job_window_crops:  # issue #53: the backend's crop-job window from the native file
                     crop, info = job_crop.crop_for_row(rec['pano_path'], row, rec['label_uid'],
                                                        os.path.join(base_dir, job_crop.SIDECAR_FILE))
@@ -1751,7 +1778,7 @@ def main(argv=None):
                  f"above --max-missing-frac {args.max_missing_frac}: the dataset would shrink silently.")
     if n_ok == 0:
         # e.g. a store without these cities' panos: fail the SLURM job instead of an empty dataset with exit 0
-        sys.exit(f"No crops in {manifest_path}: every label failed or was skipped (no_pano/bad_pano, a panoramax_* "
+        sys.exit(f"No crops in {manifest_path}: every label failed or was skipped (no_pano/bad_pano, size_mismatch, a panoramax_* "
                  f"skip, or error; check --pano-store "
                  f"{args.pano_store}).")
 

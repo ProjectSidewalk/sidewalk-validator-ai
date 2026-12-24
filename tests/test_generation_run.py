@@ -343,6 +343,31 @@ def test_non_2_to_1_file_is_bad_pano(tmp_path):
         "bad_pano", {"pano_path": str(path), "pano_native_w": 64, "pano_native_h": 48})
 
 
+@pytest.mark.parametrize("native, recorded, bad", [
+    (13312, 16384, True), (16384, 13312, True), (16384, 3328, True),
+    (16384, 16384, False), (13312, 13312.0, False), (8192, 16384, False), (13312, "3328", False),
+    (4096, 13312, False),                                                    # a resized copy proves nothing
+    (13312, None, False), (13312, float("nan"), False), (None, 16384, False)])
+def test_size_mismatch(native, recorded, bad):
+    assert dg.size_mismatch({"pano_native_w": native}, {"pano_width": recorded}) is bad
+
+
+def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch):
+    """A 2:1 file of another frame than the label's gets its own status and no crop; the labels on it don't count as
+    missing panoramas, so they neither stop the run nor hide in no_pano."""
+    real = dg.read_store_panorama
+
+    def cut_off(store, city, pano_id):
+        read, info = real(store, city, pano_id)
+        return read, {**info, "pano_native_w": 6656, "pano_native_h": 3328} if pano_id == "p3" else info
+    monkeypatch.setattr(dg, "read_store_panorama", cut_off)  # the rows record 8192x4096
+    run_main(stubbed["tmp"], "--max-missing-frac", "0")
+    m = pd.read_csv(stubbed["tmp"] / "out" / "CurbRamp" / "manifest.csv")
+    assert set(m[m.pano_id == "p3"].status) == {"size_mismatch"} and set(m[m.pano_id != "p3"].status) == {"ok"}
+    assert not any(os.path.exists(stubbed["tmp"] / "out" / "CurbRamp" / c)
+                   for c in m[m.pano_id == "p3"].crop_path.dropna())
+
+
 def test_city_key_is_part_of_the_path(tmp_path):
     """The same pano_id in two cities is two files; each label reads its own city's."""
     write_pano(tmp_path, "seattle-wa", "abcdef", bgr=(10, 10, 10))

@@ -518,6 +518,8 @@ def cmd_crops(args):
                 rec.update({k: ("" if v is None else v) for k, v in info.items() if k in rec})
                 if isinstance(pano_bgr, str):
                     rec["status"] = pano_bgr
+                elif dg.size_mismatch(info, row._asdict()):
+                    rec["status"] = dg.SIZE_MISMATCH_STATUS
                 else:
                     pano_rgb = np.ascontiguousarray(pano_bgr[..., ::-1])
                     crop, cinfo = dg.create_perspective_crop(
