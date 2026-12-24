@@ -1,9 +1,10 @@
 """The one read of the sealed cities, and its dry run on a development fold.
 
-    python final.py --folds F --runs R --votes V --best joint --rule today            # sealed (needs the final runs)
-    python final.py ... --standin 2                                                   # development fold 2 plays the sealed set
+    python final.py --folds F --runs R --votes V --out O          # sealed: arms and gate rule come from the locked pre-registration
+    python final.py ... --standin 2 --best joint                  # dry run on development fold 2
 
-Reference ``r``: the expert's vote where one exists, otherwise the training verdict. ``y`` (training verdict only) is secondary.
+Reference ``r``: the expert's vote where one exists, otherwise the training verdict. ``y`` (training verdict only) is secondary, and is what the
+confidence map is fitted on, as in serving.
 """
 import argparse, glob, itertools, json
 import numpy as np, pandas as pd
@@ -55,18 +56,21 @@ def compare(h, y, a="base", b="best", draws=2000, seed=0):
     ci = lambda x: np.nanpercentile(x, [2.5, 97.5], axis=0).round(3).tolist(); obs = stat(D); fl = []
     for s in itertools.product([1, -1], repeat=len(C)):
         w = dict(zip(C, s)); fl.append(stat(D * [w[c] for _, c in D.index]))
-    return dict(diff=round(obs, 4), ci=ci(S), signflip_p=round(float(np.mean(np.array(fl) >= obs - 1e-12)), 4), cities=len(C),
-                per_type={t: dict(cities=len(D[t]), n=int(sum(len(G[t, c][0]) for c in D[t].index)), base=round(A[t].mean(), 3), best=round(B[t].mean(), 3), diff=round(D[t].mean(), 3), ci=ci(per[t])) for t in T})
+    lo = float(np.nanpercentile(S, 2.5)); p = float(np.mean(np.array(fl) >= obs - 1e-12)); worst = min(D[t].mean() for t in T)
+    verdict = "FAILS" if obs <= 0 else "WORKS" if lo > 0 and p <= .05 and obs >= .005 and worst >= -.010 else "UNDECIDED"
+    return dict(verdict=verdict, diff=round(obs, 4), ci=ci(S), signflip_p=round(p, 4), cities=len(C),
+                per_type={t: dict(cities=len(D[t]), n=int(sum(len(G[t, c][0]) for c in D[t].index)), base=round(A[t].mean(), 3), best=round(B[t].mean(), 3), diff=round(D[t].mean(), 4),
+                                  **{k + "_ci": [ci(per[t])[0][i], ci(per[t])[1][i]] for i, k in enumerate(("base", "best", "diff"))}) for t in T})
 
 
 def gate(h, val, gp, cp, traffic, rule, g, y="r", draws=2000, seed=0):
     """Agree votes per eligible city: precision and coverage under the city's own class share; pooled with city weight = its label count."""
     R = []; keep = {}
     for (t, c), _ in cells_gate(h, y).iterrows():
-        k = h[(h.label_type == t) & (h.city == c)]; v = val[val.label_type == t]; p = cp.get((t, c), gp[t]); yy = k[y].to_numpy(int)
-        m = votes_for(v.z.to_numpy(), v[y].to_numpy(int), k.z.to_numpy(), p if rule == "local" else gp[t], g)[0]
+        k = h[(h.label_type == t) & (h.city == c)]; v = val[val.label_type == t]; p = cp[t, c]; yy = k[y].to_numpy(int)
+        m = votes_for(v.z.to_numpy(), v["y"].to_numpy(int), k.z.to_numpy(), p if rule == "local" else gp[t], g)[0]
         w = weights(yy, p); keep[t, c] = (yy, m, k.grp.to_numpy(), p)
-        R.append(dict(type=t, city=c, n=len(k), voted=int(m.sum()), wrong=int((m & (yy == 1)).sum()), cover=w[m].sum(), prec=w[m & (yy == 0)].sum() / w[m].sum() if m.any() else np.nan, weight=traffic.get((t, c), 0)))
+        R.append(dict(type=t, city=c, n=len(k), voted=int(m.sum()), wrong=int((m & (yy == 1)).sum()), cover=w[m].sum(), prec=w[m & (yy == 0)].sum() / w[m].sum() if m.any() else np.nan, weight=traffic[t, c]))
     R = pd.DataFrame(R); out = {}; r = np.random.default_rng(seed)
     for t, x in R.groupby("type"):
         num = lambda z: (z.prec.fillna(0) * z.cover * z.weight).sum() / max((z.cover * z.weight).sum(), 1e-12); bs = []
@@ -80,7 +84,7 @@ def gate(h, val, gp, cp, traffic, rule, g, y="r", draws=2000, seed=0):
             bs.append(a / b if b else np.nan)
         lo, hi = np.nanpercentile(bs, [2.5, 97.5]) if x.voted.sum() else (np.nan, np.nan); full = x[x.voted >= 50]; q = full.prec
         tlo = q.mean() - student.ppf(.975, len(q) - 1) * q.std() / np.sqrt(len(q)) if len(q) > 1 else np.nan  # cities as the unit, equal weight
-        verdict = ("not assessable: abstain" if len(full) < 5 else "safe from day one" if min(lo, tlo) >= BAR and (q >= .90).all() else "abstain until a local check passes")
+        verdict = ("not assessable: abstain" if len(full) < 5 else "passes the crowd gate (provisional)" if min(lo, tlo) >= BAR and (q >= .90).all() else "abstain until a local check passes")
         out[t] = dict(cities=len(x), with_50_votes=len(full), voted=int(x.voted.sum()), below_bar=int((x.prec < BAR).sum()), prec=round(num(x), 3), ci=[round(lo, 3), round(hi, 3)],
                       city_mean=round(q.mean(), 3), city_t_lower=round(tlo, 3), worst=round(q.min(), 3), cover=round((x.cover * x.weight).sum() / x.weight.sum(), 3), verdict=verdict)
     return out, R
@@ -94,30 +98,42 @@ def traffic_of(votes): return votes.groupby(["label_type", "city"]).size().to_di
 
 
 def build(d, runs, arms, split, seeds):
-    """Rows of the scored set and of the shared validation rows, one score column per arm."""
-    H, V = [], []
+    """The scored rows with one score column per arm, and each arm's own familiar validation rows (score ``z``)."""
+    H, V = [], {k: [] for k in arms}
     for t in TYPES:
-        x = d[d.label_type == t].set_index("label_uid"); f = {k: scores(runs, a, t, split, seeds) for k, a in arms.items()}
-        for part, L in (("held", H), ("val", V)):
-            i = f["base"].index[f["base"].part == part]; L.append(x.loc[i].assign(**{k: q.z.loc[i] for k, q in f.items()}).reset_index())
-    return pd.concat(H, ignore_index=True), pd.concat(V, ignore_index=True)
+        x = d[d.label_type == t].set_index("label_uid"); f = {k: scores(runs, a, t, split, seeds) for k, a in arms.items()}; i = f["base"].index[f["base"].part == "held"]
+        for k, q in f.items():
+            assert set(q.index[q.part == "held"]) == set(i); w = q[q.part == "val"]; V[k].append(x.loc[w.index].assign(z=w.z).reset_index())
+        H.append(x.loc[i].assign(**{k: q.z.loc[i] for k, q in f.items()}).reset_index())
+    return pd.concat(H, ignore_index=True), {k: pd.concat(v, ignore_index=True) for k, v in V.items()}
+
+
+def locked():
+    """The arms and the gate rule named in the committed pre-registration, and its sha256."""
+    import hashlib, os, re
+    b = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../docs/unseen-cities-2026-12/prereg.md"), "rb").read(); s = b.decode()
+    arms = re.search(r"^FROZEN ARMS: (.+)$", s, re.M); rule = re.search(r"^FROZEN GATE RULE: (today|local)$", s, re.M); assert arms and rule, "choices are not locked yet"
+    return arms[1].split(", "), rule[1], hashlib.sha256(b).hexdigest()
 
 
 def main():
     p = argparse.ArgumentParser(); a = p.add_argument
-    a("--folds", required=True); a("--runs", required=True); a("--votes", required=True); a("--best", default=""); a("--rule", choices=["today", "local"], default="today")
-    a("--bar", type=float, default=BAR); a("--standin", type=int); a("--seeds", default="42,43,44"); a("--out"); o = p.parse_args(); seeds = [int(s) for s in o.seeds.split(",")]
-    d = pd.read_csv(o.folds); d["r"] = d.e.where(d.e.notna(), d.y).astype(int); d["nv"] = d.ca + d.cd + d.ea + d.ed
-    V = pd.read_pickle(o.votes); gp, cp = priors(V); split = "final0" if o.standin is None else f"city{o.standin}"
-    arms = dict(base="base", **({"best": o.best} if o.best else {})); h, v = build(d, o.runs, arms, split, seeds)
+    a("--folds", required=True); a("--runs", required=True); a("--votes", required=True); a("--out")
+    a("--standin", type=int, help="dry run: this development fold plays the sealed set, seed 42 only"); a("--best", default="", help="dry run only"); o = p.parse_args()
+    d = pd.read_csv(o.folds); d["r"] = d.e.where(d.e.notna(), d.y).astype(int); d["nv"] = d.ca + d.cd + d.ea + d.ed; V = pd.read_pickle(o.votes); gp, cp = priors(V); res = {}
+    if o.standin is None:
+        assert not o.best; names, rule, res["prereg_sha256"] = locked(); split, seeds = "final0", [42, 43, 44]; best = [n for n in names if n != "base"]; assert len(best) <= 1
+    else:
+        rule, split, seeds, best = "today", f"city{o.standin}", [42], [o.best] if o.best else []
+    arms = dict(base="base", **{"best": b for b in best}); h, _ = build(d, o.runs, arms, split, seeds); one, val = build(d, o.runs, arms, split, [42])
     assert h.sealed.all() if o.standin is None else not h.sealed.any()
-    res = {}
-    if o.best:
-        res["primary"] = compare(h, "r"); res["training verdicts"] = compare(h, "y"); res["3+ votes"] = compare(h[h.nv >= 3], "r"); res["experts only"] = compare(h, "e")
-    for k in arms:
-        G, R = gate(h.assign(z=h[k]), v.assign(z=v[k]), gp, cp, traffic_of(V), o.rule, o.bar); res[f"gate {k}"] = G
-        if o.out: R.to_csv(o.out + f".{k}.cities.csv", index=False)
-    print(json.dumps(res, indent=1)); o.out and json.dump(res, open(o.out + ".json", "w"), indent=1)
+    if best:
+        for k, g, y in (("primary", h, "r"), ("training verdicts", h, "y"), ("3+ votes", h[h.nv >= 3], "r"), ("experts only", h, "e")):
+            res[k] = compare(g, y) if len(cells(g, y)) else "too few labels"
+    use = "best" if best and res["primary"]["verdict"] == "WORKS" else "base"; res["gate arm"], res["gate rule"] = arms[use], rule
+    res["gate"], R = gate(one.assign(z=one[use]), val[use], gp, cp, traffic_of(V), rule, BAR)
+    if o.out: R.to_csv(o.out + ".cities.csv", index=False); json.dump(res, open(o.out + ".json", "w"), indent=1, default=float)
+    print(json.dumps(res, indent=1, default=float))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ decay), but with crops packed as 288 px arrays, bf16, and a short fixed schedule
 
 ``--split city``: rows of the fold's cities are never trained on (unseen). ``--split pano``: rows of the fold's panorama
 groups are never trained on, but their cities are (familiar). ``--split final``: train on every development city and score
-the sealed cities; refused unless ``--unseal`` names the frozen pre-registration file. A tenth of the training groups is
+the sealed cities; refused unless ``--unseal`` is the sha256 of the locked pre-registration (a copy sits beside this script on the cluster). A tenth of the training groups is
 always kept out (``val``) for calibration. Gold-set rows are never trained on.
 """
 import argparse, json, os, time
@@ -70,10 +70,11 @@ def main():
     parts = set(o.arm.split("+")); key = "dinov3" if "dinov3" in parts else "dinov2"
     assert parts <= {"base", "bal", "anchor", "dinov3", "joint"}, parts
     assert (o.split == "final") == bool(o.unseal), "the sealed cities need --unseal, and only --split final reads them"
-    if o.unseal:  # the frozen pre-registration itself, which names the only arms that may be read
-        import re
-        m = re.search(r"^FROZEN ARMS: (.+)$", open(o.unseal).read(), re.M)
-        assert m and o.arm in m[1].split(", "), "this pre-registration does not name the arm"
+    if o.unseal:  # the locked pre-registration beside this file, which names the only arms that may be read
+        import hashlib, re
+        b = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "prereg.md"), "rb").read(); m = re.search(r"^FROZEN ARMS: (.+)$", b.decode(), re.M)
+        assert m and o.arm in m[1].split(", "), "the pre-registration does not name this arm"
+        assert hashlib.sha256(b).hexdigest() == o.unseal, "--unseal must be the sha256 of the committed pre-registration"; print("prereg", o.unseal)
     out = o.out or f"{o.work}/runs/{o.arm}.{o.type}.{o.split}{o.fold}.s{o.seed}.csv"
     if os.path.exists(out):
         return print("done already", out)
