@@ -54,6 +54,12 @@ def rows():
         for i, (pano, (w, h)) in LABELS.items()])
 
 
+def two_refused():
+    """:func:`rows` and label 6, a second one refused in the same city: a per-city count must add up."""
+    second = rows()[lambda d: d.label_id == "2"].assign(label_id="6", label_uid=f"{CITY}:6")
+    return pd.concat([rows(), second], ignore_index=True)
+
+
 def statuses(path):
     d = pd.read_csv(path, dtype=str, keep_default_na=False).drop_duplicates("label_uid", keep="last")
     return dict(zip(d.label_uid, d.status))
@@ -127,15 +133,16 @@ def test_context_backfill(store, tmp_path, capsys):
     base = tmp_path / "data/CurbRamp"
     base.mkdir(parents=True)
     (base / "generation_run.json").write_text(json.dumps({"settings": {"renderer": "numpy"}, "tilt_beta": 0.95}))
-    m = rows().drop(columns=["pano_x", "pano_y", "pano_width", "pano_height"])
+    two_refused().drop(columns=["pano_path"]).to_csv(tmp_path / f"{CITY}.csv", index=False)
+    m = two_refused().drop(columns=["pano_x", "pano_y", "pano_width", "pano_height"])
     m.assign(status="ok", crop_half_px=4, tilt_beta=0.95, tilt_applied=1,
-             crop_path=[f"correct/{i}.webp" for i in LABELS]).to_csv(base / "manifest.csv", index=False)
+             crop_path=[f"correct/{i}.webp" for i in m.label_id]).to_csv(base / "manifest.csv", index=False)
     assert context_crops.main(["backfill", "--data-dir", str(tmp_path / "data"), "--label_type", "CurbRamp",
                                "--pano-store", str(store), "--rawlabels-cache", str(tmp_path), "--allow-cpu"]) == 1
     idx = pd.read_csv(base / "context" / context_crops.INDEX_FILE)
     assert set(idx.label_uid) == {u for u, s in WANT.items() if s == "ok"}
     said = capsys.readouterr()
-    assert REPORT in said.out and f"('{CITY}:2', 'size_mismatch')" in said.err
+    assert dg.size_report({CITY: 2}, 1) in said.out and f"('{CITY}:2', 'size_mismatch')" in said.err
 
 
 def test_depth_pass_and_its_retry(store, tmp_path, capsys):
@@ -144,13 +151,14 @@ def test_depth_pass_and_its_retry(store, tmp_path, capsys):
     out = str(tmp_path / "d.csv")
 
     def run():
-        da.depth_pass(rows(), out, ("vitb",), None, model_loader=lambda e, d: model, render=dg.render_label_view,
+        da.depth_pass(two_refused(), out, ("vitb",), None, model_loader=lambda e, d: model, render=dg.render_label_view,
                       pano_store=str(store))
     run()
-    assert statuses(out) == WANT and REPORT in capsys.readouterr().out
+    assert statuses(out) == {**WANT, f"{CITY}:6": "size_mismatch"}
+    assert dg.size_report({CITY: 2}, 1) in capsys.readouterr().out
     write_pano(store, CITY, "cut", size=SIZES["whole"])                      # the store is repaired
     run()
-    assert statuses(out) == {**WANT, f"{CITY}:2": "ok"} and dg.size_report({}, 0) in capsys.readouterr().out
+    assert statuses(out) == {**WANT, f"{CITY}:2": "ok", f"{CITY}:6": "ok"} and dg.size_report({}, 0) in capsys.readouterr().out
 
 
 def test_crop_constant_recrop(store, tmp_path, capsys):
@@ -203,8 +211,7 @@ def test_sidewalk_seg_render(store, tmp_path, monkeypatch, capsys):
 
 
 def test_sidewalk_seg_counts_every_refused_label_of_a_city(store, tmp_path, monkeypatch, capsys):
-    second = rows()[lambda d: d.label_id == "2"].assign(label_id="6", label_uid=f"{CITY}:6")
-    render_segment(pd.concat([rows(), second], ignore_index=True), store, tmp_path, monkeypatch)
+    render_segment(two_refused(), store, tmp_path, monkeypatch)
     assert dg.size_report({CITY: 2}, 1) in capsys.readouterr().out
 
 
