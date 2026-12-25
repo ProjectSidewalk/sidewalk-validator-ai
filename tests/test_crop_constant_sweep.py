@@ -469,6 +469,23 @@ def test_preflight_counts_the_rows_whose_file_is_not_the_whole_panorama(r3_400, 
     assert rec["missing_panoramas"] is None and sum("CurbRamp 3" in f for f in rec["failures"]) == 1
 
 
+def cut_two_and_one(root):
+    """Give 2 CurbRamp rows and 1 SurfaceProblem row the native size of a cut-off file; either breaks G2 here."""
+    for t, n in (("CurbRamp", 2), ("SurfaceProblem", 1)):
+        path = os.path.join(root, t, "split.csv")
+        s = pd.read_csv(path, dtype=str, keep_default_na=False)
+        s.loc[s.index[:n], ["pano_native_w", "pano_native_h"]] = ["13312", "6656"]
+        s.to_csv(path, index=False)
+
+
+def test_preflight_counts_mismatched_rows_per_type(r3, tmp_path):
+    root, frame = r3
+    cut_two_and_one(root)
+    rec = cc.preflight(root, os.path.join(root, "rawlabels"), TYPES, mkstore(tmp_path / "s", files_of(frame)))["store"]
+    assert rec["size_mismatch_rows"] == {"CurbRamp": 2, "SurfaceProblem": 1}
+    assert "(CurbRamp 2, SurfaceProblem 1)" in rec["failures"][0]
+
+
 @pytest.mark.parametrize("break_it", ["a row dropped", "the file gone"])
 def test_preflight_records_rawlabels_it_cannot_join(r3_400, tmp_path, break_it):
     """rawLabels other than round 3's is what G0 exists to record: a failure in preflight.json, not a traceback."""
@@ -1224,6 +1241,20 @@ def test_submit_without_restage_reads_a_shared_store_and_needs_the_baseline_arm(
     assert "PANO_STORE=/gscratch/scrubbed/tester/shared/store" in pre and "--dependency" not in pre
     r = _dry_run(tmp_path, ARMS="4000 8000")
     assert r.returncode == 2 and "6100" in r.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("restage", ["0", "1"])
+def test_submit_refuses_mismatched_rows_before_any_job(tmp_path, restage):
+    """The rows recrop will refuse are known without a store: say so before the stage job pulls 215 GB (#144)."""
+    root = str(tmp_path / "round3")
+    make_round3(root, write_stored=False)
+    cut_two_and_one(root)
+    r = _dry_run(tmp_path, RESTAGE=restage)
+    assert r.returncode == 2 and "sbatch" not in r.stdout and "stage-list" not in r.stdout
+    assert "(CurbRamp 2, SurfaceProblem 1) break G2" in r.stderr and "cannot be re-run as registered" in r.stderr
+    text = read_launcher("crop_constant_submit.sh")
+    assert text.index("size-check --root") < text.index('mkdir -p "$W/logs"')        # a real launch writes nothing either
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")

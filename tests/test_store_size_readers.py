@@ -96,6 +96,16 @@ def test_ai_labels_crops_and_a_resume_over_an_old_run(store, tmp_path, monkeypat
         ae.main([*argv[:-2], str(tmp_path / "out3"), "--allow-cpu"])
 
 
+def test_ai_labels_stops_at_the_second_unusable_panorama_in_a_row(store, tmp_path, monkeypatch):
+    """Without its ok label, "cut" is unusable and "gone" comes next: only an ok label restarts the count."""
+    import ai_labels_eval as ae
+    rows()[lambda d: d.label_id != "4"].to_csv(tmp_path / "labels.csv", index=False)
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 2)
+    with pytest.raises(SystemExit, match=r"2 panoramas in a row missing or unusable \(last: no_pano\)"):
+        ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(store), "--out",
+                 str(tmp_path / "out"), "--allow-cpu"])
+
+
 def test_generation_resume_cuts_an_old_mismatched_row_again(tmp_path):
     base = tmp_path / "CurbRamp"
     (base / "correct").mkdir(parents=True)
@@ -168,7 +178,7 @@ class _Any:
         return np.zeros((1024, 1024))
 
 
-def test_sidewalk_seg_render(store, tmp_path, monkeypatch, capsys):
+def render_segment(labels, store, tmp_path, monkeypatch):
     import sidewalk_seg as ss
     no = types.SimpleNamespace(is_available=lambda: False)
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(
@@ -177,14 +187,25 @@ def test_sidewalk_seg_render(store, tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "transformers", types.SimpleNamespace(
         AutoImageProcessor=loader, Mask2FormerForUniversalSegmentation=loader, __version__="0"))
     cols = ["pano_x", "pano_y", "pano_width", "pano_height"]
-    rows().drop(columns=cols).assign(depth_m=5.0, crop_half_px=4, tilt_beta=0.95, crop_path="c.webp",
+    labels.drop(columns=[*cols, "pano_path"]).join(labels[cols]).to_csv(tmp_path / f"{CITY}.csv", index=False)
+    labels.drop(columns=cols).assign(depth_m=5.0, crop_half_px=4, tilt_beta=0.95, crop_path="c.webp",
                                      pano_native_w=8192, pano_native_h=4096).to_csv(tmp_path / "l.csv", index=False)
     ss.main(["render-segment", "--labels", str(tmp_path / "l.csv"), "--store", str(store), "--rawlabels-dir",
              str(tmp_path), "--out-dir", str(tmp_path / "o"), "--seg-revision", "0" * 40, "--allow-cpu"])
+
+
+def test_sidewalk_seg_render(store, tmp_path, monkeypatch, capsys):
+    render_segment(rows(), store, tmp_path, monkeypatch)
     assert statuses(tmp_path / "o/views.csv") == WANT and REPORT in capsys.readouterr().out
     assert len(os.listdir(tmp_path / "o/views_512")) == 3
     run = json.loads((tmp_path / "o/seg_run.json").read_text())
     assert run["status_counts"]["size_mismatch"] == 1 and run["size_unverified"] == 1
+
+
+def test_sidewalk_seg_counts_every_refused_label_of_a_city(store, tmp_path, monkeypatch, capsys):
+    second = rows()[lambda d: d.label_id == "2"].assign(label_id="6", label_uid=f"{CITY}:6")
+    render_segment(pd.concat([rows(), second], ignore_index=True), store, tmp_path, monkeypatch)
+    assert dg.size_report({CITY: 2}, 1) in capsys.readouterr().out
 
 
 READERS = {"read_store_panorama", "read_from_stores"}
