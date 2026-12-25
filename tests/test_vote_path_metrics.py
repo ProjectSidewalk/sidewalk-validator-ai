@@ -193,12 +193,15 @@ def test_a_repeated_label_is_not_scored_twice(tmp_path):
 
 def test_the_hard_and_gold_slices_are_test_labels_only():
     # Mistake: validation labels, which the map is fitted on, in a slice reported as unseen.
-    n = 12
-    df = pd.DataFrame({"label_uid": [f"a:{i}" for i in range(n)], "split": ["val", "test", "test_heldout"] * 4,
-                       "true": ["correct", "incorrect"] * 6, "p_incorrect": 0.4, "p_correct": 0.6, "hard": 1})
-    assert evaluate.report(df)["hard"]["n"] == 8 and evaluate.report(df.assign(gold=True))["gold"]["n"] == 8
-    only = df[df.split != "test"].assign(hard=lambda d: (d.split == "test_heldout").astype(int))
-    assert evaluate.report(pd.concat([only, df[df.split == "test"].assign(hard=0)]))["hard"]["n"] == 4
+    # The splits have 2, 4 and 8 rows, so every choice of splits has its own total.
+    df = pd.DataFrame({"label_uid": [f"a:{i}" for i in range(14)],
+                       "split": ["val"] * 2 + ["test"] * 4 + ["test_heldout"] * 8, "true": ["correct", "incorrect"] * 7,
+                       "p_incorrect": 0.4, "p_correct": 0.6})
+    for name in ("hard", "gold"):
+        assert evaluate.report(df.assign(**{name: True}))[name]["n"] == 4 + 8
+        for split, n in (("val", 0), ("test", 4), ("test_heldout", 8)):
+            got = evaluate.report(df.assign(**{name: df.split == split})).get(name, {"n": 0})      # no hard rows, no entry
+            assert got["n"] == n, (name, split)
 
 
 def test_unusable_metric_inputs_are_refused():
@@ -235,6 +238,7 @@ def test_parity_counts_changed_verdicts_and_votes():
     new = np.array([[4.0, 0.0], [4.0, 0.0], [0.0, 0.1], [0.0, 0.1]])
     got = export_onnx.parity(ref, new)
     assert (got["n"], got["verdict_flips"], got["vote_changes"]) == (4, 2, 1)
+    assert got["max_abs_dlogit"] == 4 and got["max_abs_dprob"] == pytest.approx(np.tanh(2))    # the second crop
     same = export_onnx.parity(ref, ref)
     assert (same["verdict_flips"], same["vote_changes"], same["max_abs_dlogit"], same["max_abs_dprob"]) == (0, 0, 0, 0)
     none = export_onnx.parity(ref[:0], ref[:0])
@@ -309,12 +313,14 @@ def test_the_expert_check_of_disagree_votes():
     rows = pd.DataFrame([item(i, *r) for i, r in enumerate([
         ("Disagree", "correct", "incorrect", 0.92), ("Disagree", "correct", "incorrect", 0.5),
         ("Disagree", "correct", "correct", 0.95), ("Disagree", "correct", "correct", 0.5),
-        ("Agree", "correct", "incorrect", 0.95), ("Disagree", "incorrect", "incorrect", 0.95)])])
+        ("Agree", "correct", "incorrect", 0.95), ("Disagree", "incorrect", "incorrect", 0.95),
+        ("Disagree", "correct", "incorrect", 0.97)])])
     s = dis.gold_run_stats(rows)
-    assert (s["n_hard_correct"], s["false_alarm_gated"], s["false_alarm_any"]) == (4, 0.25, 0.5)
+    assert (s["n_hard_correct"], s["false_alarm_gated"], s["false_alarm_any"]) == (5, 0.4, 0.6)
     b = s["gated_disagree"]
-    assert (b["n"], b["confirmed"], b["overturned"]) == (3, 1, 2)
-    assert s["by_round"]["1"]["auc"] == dis.auc([0, 0, 0, 0, 1], [0.92, 0.5, 0.05, 0.5, 0.95])
+    assert (b["n"], b["confirmed"], b["overturned"]) == (4, 1, 3)
+    # p_incorrect 0.95 for the one truly incorrect item; 0.92, 0.5, 0.05, 0.5 and 0.97 for the correct ones: above 4 of 5
+    assert s["by_round"]["1"]["auc"] == pytest.approx(0.8)
     block = {"n": 100, "confirmed": 92, "overturned": 8, "share": 0.92, "lo": 0.80}
     assert dis.a3_result(block)[0] == "pass"
     assert dis.a3_result({**block, "share": 0.919})[0] == "fail" and dis.a3_result({**block, "lo": 0.799})[0] == "fail"
