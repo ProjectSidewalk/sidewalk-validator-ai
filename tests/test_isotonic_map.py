@@ -167,3 +167,33 @@ def test_zero_below_fitted_range():
     m = im.curve_to_class_map(curve)
     assert im.api_lookup(m, 0.8) == 0.0 and im.api_lookup(m, 0.95) == 1.0
     assert float(curve.value(0.8)[0]) == 0.0
+
+
+def _blocks(*blocks):
+    """Rows of consecutive blocks ``(right, wrong)``: within a block the right rows come first (lower confidence), so
+    isotonic regression pools it whole. Right rows weigh 1 and wrong ones 0.7, as a prior correction would."""
+    y = np.concatenate([np.r_[np.ones(r), np.zeros(w)] for r, w in blocks])
+    c = 0.9 + np.arange(len(y)) * 1e-6
+    return c, y, np.where(y == 1, 1.0, 0.7)
+
+
+def test_neighbouring_blocks_with_the_same_mean_are_one_block():
+    # 120:40 and 180:60 are both 3 to 1, but the weighted fit returns their means about 1e-15 apart. Left as two
+    # blocks, each has under 300 labels and is served at its lower bound; the one block of 400 is served at its mean.
+    c, y, w = _blocks((120, 40), (180, 60))
+    mean = 300 / (300 + 0.7 * 100)
+    from sklearn.isotonic import IsotonicRegression
+    steps = np.diff(IsotonicRegression(increasing=True).fit(c, y, sample_weight=w).predict(c))
+    assert 0 < steps.max() < 1e-12                     # the case is the one described: rounding, not a real step
+    curve = im.fit_isotonic(c, y, w)
+    assert curve.block_start.tolist() == [c[0]]
+    assert curve.block_n[0] == pytest.approx(w.sum() ** 2 / (w ** 2).sum()) and not curve.thin().any()
+    assert im.curve_to_class_map(curve)["0.9025"] == np.floor(mean * 1e4) / 1e4
+
+
+def test_blocks_with_close_but_different_means_stay_apart():
+    # 0.9 and 0.90001: as close as the closest real steps in the studies' maps (1.2e-5)
+    c, y, _ = _blocks((9000, 1000), (9001, 1000))
+    curve = im.fit_isotonic(c, y)
+    assert curve.block_n.tolist() == [10000, 10001]
+    assert curve.block_mean.tolist() == pytest.approx([0.9, 9001 / 10001], abs=1e-12)

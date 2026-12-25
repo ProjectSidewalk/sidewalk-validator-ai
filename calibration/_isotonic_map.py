@@ -22,6 +22,15 @@ fitted curve at ``c``.
 Below the lowest confidence seen in the fit data the curve is 0.0, not a flat extrapolation, so a grid point with no
 support can never clear the gate. Above the highest it is held flat (confidences top out at 1.0).
 
+**The pinned round-3 NoCurbRamp map predates a fix here.** Until ``BLOCK_MEAN_TOL`` (December 2026), two neighbouring
+blocks with the same mean stayed two blocks when rounding left their means 1e-16 apart. Each looked smaller than the
+one block they are, so the thin-block guard could serve a value too low (never too high). Refitting the five served
+round-3 maps now gives the same files except ``nocurbramp.json``, whose ``incorrect`` side differs at two thresholds:
+``"0.9995"`` (0.7206 pinned, 0.7711 now) and ``"0.9997"`` (0.7506, 0.7711). That verdict is held back, so no vote
+changes, and the pinned map stays. A refit of NoCurbRamp whose sha256 is not the pinned ``8dc1f830...`` is therefore
+expected; to rebuild the pinned bytes, run ``calibrate.py`` at commit ``e4eb432`` (docs/calibration-2026-10.md, "A
+refit of the round-3 NoCurbRamp map").
+
 Example::
 
     verdict, confidence = predict_verdicts(p_correct, p_incorrect)
@@ -97,6 +106,14 @@ def wilson_lower(p, n, z=MAP_Z):
     return np.where(n > 0, np.clip(lo, 0.0, 1.0), 0.0)
 
 
+BLOCK_MEAN_TOL = 1e-9
+"""Neighbouring fitted values closer than this are one isotonic block. Weights are floats, so two equal means can come
+out slightly apart and cannot be compared exactly. Over the 1,128 maps refitted from the studies' predictions on
+2026-12-24 every step was either below 6e-16 (rounding) or above 1e-5 (real); on made-up weighted data the rounding
+gap reached 4e-14 at 10,000 rows and 1.4e-12 at a million. Served values have 4 decimals, so two means this close are
+served alike anyway; only their label counts are joined."""
+
+
 class IsotonicCurve:
     """A fitted non-decreasing step curve of P(verdict correct) against confidence, with its isotonic blocks.
 
@@ -119,8 +136,8 @@ class IsotonicCurve:
         iso = IsotonicRegression(increasing=True, out_of_bounds="clip", y_min=0.0, y_max=1.0)
         iso.fit(confidence, correct, sample_weight=weight)
         fitted = iso.predict(x)
-        # a new block starts wherever the fitted value changes
-        starts = np.r_[0, np.flatnonzero(np.diff(fitted) != 0) + 1]
+        # a new block starts wherever the fitted value changes by more than rounding
+        starts = np.r_[0, np.flatnonzero(np.diff(fitted) > BLOCK_MEAN_TOL) + 1]
         ends = np.r_[starts[1:], len(x)]
         self.block_start = x[starts]
         self.block_mean = fitted[starts]

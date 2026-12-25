@@ -111,6 +111,10 @@ confidence:
 | Crosswalk | Agree | 27 | 7 | -0.0005 |
 | Crosswalk | Disagree | 36 | 36 | -0.0641 |
 
+- **Equal neighbours (fixed December 2026).** Two neighbouring blocks with the same mean are one block. Until the fix
+  they could stay two when rounding left their means about 1e-16 apart, and the guard then judged each half by its own
+  count. That could only lower a served value. Refitting this page's maps with the fix changes none of them; see
+  [below](#a-refit-of-the-round-3-nocurbramp-map) for the one served map it does change.
 - **Below the fitted range the map serves 0.0.** Below the lowest fitted confidence, and in the first grid cell
   [0.5, 0.5025), the API records `validation_estimated_accuracy = 0`. For Crosswalk `incorrect` this cell runs to
   0.52 and for Crosswalk `correct` to 0.505.
@@ -329,3 +333,25 @@ A per-city gate would be a SidewalkWebpage decision; these maps are global.
 - The human majority is itself noisy (expert-vs-crowd agreement 86–91% in `analysis/analyze.py`).
 - These maps describe the current model revisions and city mix. A retrain or a large new deployment needs a new fit.
   `calibrate_from_production.py` re-runs on a fresh pull in under a minute.
+
+## A refit of the round-3 NoCurbRamp map
+
+The five maps the API serves now were fitted by `calibration/calibrate.py` on the round-3 validation predictions,
+before the equal-neighbours fix (Method, above). Refitted with it on 2026-12-24, four come out as the same file. The
+fifth, `nocurbramp.json`, differs at two of its 231 thresholds, both on the `incorrect` (Disagree) side:
+
+| threshold | pinned | refitted |
+|---|---:|---:|
+| 0.9995 | 0.7206 | 0.7711 |
+| 0.9997 | 0.7506 | 0.7711 |
+
+- **A different sha256 is expected.** The pinned file is
+  `8dc1f8309df13041bb6e027b720d41a2e0baa9491fb4e123c5e45c584dafbf26`; a refit with today's code is not.
+- **No vote changes.** Disagree is held back at 0.9199, and with or without that cap the number of labels at or above
+  0.92 is the same on `val`, `test` and `test_heldout`. So the pinned map stays.
+- **To rebuild the pinned file**, check out commit `e4eb432` (the last one before the fix) and run, with round 3's
+  `predictions.csv` and `deployment_priors.json`, `python -m calibration.calibrate --predictions
+  NoCurbRamp/predictions.csv --priors deployment_priors.json --label-type NoCurbRamp --out nocurbramp.json --hold-back
+  incorrect --hold-back-reason "..."`.
+- **Studies.** 1,128 maps were refitted from the predictions kept from the studies. 218 change somewhere, and one run
+  changes at the gate: see the note in [round 4](round4-2026-11.md#recipe-and-maps-pilot).
