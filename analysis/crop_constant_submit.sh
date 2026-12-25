@@ -4,6 +4,10 @@
 # write their logs to its logs/), with the conda env active. Stage 1 ran 2026-11-28 to 11-29 (jobs in
 # $W/crop_constant_jobs.txt; result: docs/crop-constant-2026-11.md, section 8).
 #
+# THE SWEEP CANNOT BE RE-RUN AS REGISTERED (2026-12-24, #144): 310 of its rows were cut from store files that are not
+# the whole panorama, the re-cut now refuses them, and that breaks G2 (doc, section 8.1). On round 3's splits this
+# script therefore stops, before anything is written or submitted. It needs a new round's split.csv.
+#
 #   R3=/gscratch/makelab/$USER/sidewalk-validator-ai/retrain-2026-10 analysis/crop_constant_submit.sh
 #   DRY_RUN=1 R3=... analysis/crop_constant_submit.sh        # print every command, submit nothing
 #
@@ -140,6 +144,13 @@ fi
 TYPES_ARG="${TYPES// /:}"; TYPES_CSV="${TYPES// /,}"
 N=$("$PYTHON" analysis/crop_constant_sweep.py chunks --root "$R3" --types "$TYPES_CSV" --time-limit "$RECROP_TIME")
 SEEDS=$("$PYTHON" analysis/crop_constant_sweep.py registered-seeds)
+# Read from the splits and rawLabels alone, so it runs here, DRY_RUN=1 included, and not first in preflight, which
+# comes after the stage job's 215 GB or more.
+"$PYTHON" analysis/crop_constant_sweep.py size-check --root "$R3" --rawlabels-dir "$RAWLABELS" --types "$TYPES_CSV" || {
+  echo "refusing: the size check failed; nothing submitted. On round 3's splits the sweep cannot be re-run as" \
+       "registered: docs/crop-constant-2026-11.md, section 8.1" >&2
+  exit 2
+}
 
 J=0
 SBATCH=(sbatch --parsable --kill-on-invalid-dep=yes)   # one array for both paths, so the dry run prints what runs

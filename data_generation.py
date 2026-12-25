@@ -73,7 +73,8 @@ docs/audit-2026-10-14.md.
 reads through ``SIDEWALK_SCRAPES_DIR``), with a ``.pano-store`` marker file at the root. Each is resized to 8192x4096
 with ``cv2.INTER_LINEAR``, the same method as the API's cache path (byte-identical pixels also need matching opencv
 builds). Nothing is downloaded: a pano missing from the store is ``no_pano``, an unreadable or non-2:1 file is
-``bad_pano``, and a store that stops answering (a dropped mount, a vanished marker) stops the run. Labels on
+``bad_pano``, a file cut off or padded so its size doesn't fit the label's recorded one is ``size_mismatch`` (#144),
+and a store that stops answering (a dropped mount, a vanished marker) stops the run. Labels on
 Mapillary and Panoramax imagery are kept (until #72 they were dropped as ``non_gsv``; docs/decisions.md) and rendered
 as above; any other provider (e.g. Infra3D) is dropped as ``unsupported_source``.
 
@@ -759,7 +760,9 @@ class ManifestWriter:
     ``selection`` (``{label_uid: label_class}``, the CURRENT full selection) with the same class, and it has a
     ``pano_path`` (an ``ok`` row without one was made by the removed tile fetcher, not from the store). Every other
     row is dropped: a label still selected is attempted again and gets exactly one fresh row, and a label no longer
-    selected leaves the manifest (its crop file stays on disk, unused). ``self.stale`` counts the dropped ``ok`` rows
+    selected leaves the manifest (its crop file stays on disk, unused). With ``sizes`` (``{label_uid: {"pano_width",
+    "pano_height"}}``), an ``ok`` row cut from a file of another frame (:func:`size_mismatch`, before #144's check
+    existed) is dropped too. ``self.stale`` counts the dropped ``ok`` rows
     by reason. The kept rows are rewritten atomically before any append, so ``label_uid`` stays unique in the file at
     every moment.
 
@@ -770,12 +773,12 @@ class ManifestWriter:
                 m.write({...})
     """
 
-    def __init__(self, path, base_dir, selection, keep_ok=True, sources=None, face_ids=None):
+    def __init__(self, path, base_dir, selection, keep_ok=True, sources=None, face_ids=None, sizes=None):
         self.path = path
         self.base_dir = base_dir
         self.done = set()
         self.stale = Counter()
-        self.previously_missing_panos = set()  # (city, pano_id) whose last row was a missing status
+        self.previously_missing_panos = set()  # (city, pano_id) whose last row was, or now is, a missing status
         kept = []
         if os.path.exists(path) and os.path.getsize(path) > 0:
             old = pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -794,6 +797,9 @@ class ManifestWriter:
                     self.stale['class_changed'] += 1
                 elif not row.get('pano_path'):
                     self.stale['not_from_store'] += 1
+                elif sizes is not None and size_mismatch(row, sizes[uid]):
+                    self.stale[SIZE_MISMATCH_STATUS] += 1
+                    self.previously_missing_panos.add((row.get('city'), row.get('pano_id')))
                 else:
                     if sources is not None:  # the rule that decides a label can change with new votes
                         row['class_source'] = sources.get(uid, '')
@@ -945,7 +951,8 @@ def read_store_panorama(store, city, pano_id):
     ``no_pano``), ``pano_native_w`` and ``pano_native_h`` (None unless decoded).
 
     The read and the resize are the API's cache path (``cv2.imread`` + ``cv2.resize(..., INTER_LINEAR)``); identical
-    bytes also need the same opencv build. Only ``FileNotFoundError`` is ``no_pano``, and only once the store's marker
+    bytes also need the same opencv build. This does not compare the file with the size a label records, because one
+    panorama's labels can record different ones: every caller asks :func:`size_mismatch` per label. Only ``FileNotFoundError`` is ``no_pano``, and only once the store's marker
     and city directory are confirmed present; any other ``OSError`` raises :class:`PanoStoreUnavailable`.
     """
     import cv2
@@ -969,6 +976,61 @@ def read_store_panorama(store, city, pano_id):
         print(f"pano {city}/{pano_id}: {path} is {w}x{h}, not 2:1")
         return "bad_pano", info
     return cv2.resize(img, PANO_SIZE, interpolation=cv2.INTER_LINEAR), info
+
+
+SIZE_MISMATCH_STATUS = "size_mismatch"
+MIN_NATIVE_WIDTH = 5000  # a narrower file is a resized copy (e.g. a 4096 px staged store): its width proves nothing
+
+
+def size_mismatch(info, row):
+    """True when the store file read into ``info`` can't be the whole panorama ``row``'s label was placed on (#144).
+
+    Some store files are the top-left 13312x6656 of a 16384x8192 panorama, and some have black filler around a
+    13312x6656 one. Both are 2:1, so :func:`read_store_panorama` accepts them, but the label's normalized x, y then
+    points at another spot. A file of the right panorama is the recorded width times a power of two (sidewalk-ai-api's
+    ``frame_problem``), and has the recorded shape. False also when the size can't tell: :func:`size_unverified`.
+
+    >>> size_mismatch({"pano_native_w": 13312, "pano_native_h": 6656}, {"pano_width": 16384, "pano_height": 8192})
+    True
+    >>> size_mismatch({"pano_native_w": 8192, "pano_native_h": 4096}, {"pano_width": 16384.0, "pano_height": 8192.0})
+    False
+    """
+    sizes = _native_and_recorded(info, row)
+    if sizes is None:
+        return False
+    (native_w, native_h), (width, height) = sizes
+    if abs(native_w / native_h - width / height) >= 0.01:
+        return True
+    halvings = np.log2(width / native_w)
+    return bool(native_w >= MIN_NATIVE_WIDTH and abs(halvings - round(halvings)) > 0.01)
+
+
+def _native_and_recorded(info, row):
+    """((w, h) of the store file, (w, h) the label records), or None unless all four are positive finite numbers."""
+    v = [pd.to_numeric(x, errors="coerce") for x in (info.get("pano_native_w"), info.get("pano_native_h"),
+                                                     row.get("pano_width"), row.get("pano_height"))]
+    if not all(x is not None and 0 < x < np.inf for x in v):
+        return None
+    return (float(v[0]), float(v[1])), (float(v[2]), float(v[3]))
+
+
+def size_unverified(info, row):
+    """True when the file is used although its size doesn't show it is the whole panorama: the label records no size,
+    or the file is a resized copy (of a cut-off original, perhaps). Callers count these and report the number.
+
+    >>> size_unverified({"pano_native_w": 4096, "pano_native_h": 2048}, {"pano_width": 16384, "pano_height": 8192})
+    True
+    """
+    sizes = _native_and_recorded(info, row)
+    return sizes is None or (sizes[0] != sizes[1] and not size_mismatch(info, row))
+
+
+def size_report(refused, n_unverified):
+    """The line every reader of the store ends with, zeros included. ``refused``: labels per city, so a city that
+    loses a large share shows even when the whole run loses little."""
+    cities = ", ".join(f"{c} {n}" for c, n in sorted(refused.items()) if n)
+    return (f"store file sizes: {sum(refused.values())} labels refused ({SIZE_MISMATCH_STATUS}: the file is not the whole "
+            f"panorama{'; by city: ' + cities if cities else ''}), {n_unverified} used without proof (no recorded size, or a resized copy)")
 
 
 def check_pano_store_marker(store):
@@ -1280,7 +1342,7 @@ def is_fatal(exc):
 
 MAX_CONSECUTIVE_ERRORS = 50
 MAX_CONSECUTIVE_MISSING_PANOS = 50  # panoramas in a row missing from the store or unusable (MISSING_STATUSES)
-MISSING_STATUSES = ("no_pano", "bad_pano")
+MISSING_STATUSES = ("no_pano", "bad_pano", SIZE_MISMATCH_STATUS)
 # Written by the removed tile fetcher. Such rows are never ok, so a resume drops and retries them, and they cannot reach
 # the final count; they are only read so a pano that failed under the old fetcher is not counted as a new outage.
 LEGACY_MISSING_STATUSES = ("incomplete_pano",)
@@ -1519,6 +1581,7 @@ def main(argv=None):
     sel_hash = selection_hash(combined_filtered)
     source_counts = combined_filtered['class_source'].value_counts().to_dict()
     sources = dict(zip(combined_filtered['label_uid'], combined_filtered['class_source']))  # both before --limit
+    sizes = combined_filtered.set_index('label_uid')[['pano_width', 'pano_height']].to_dict('index')  # before it too
     face_ids = dict(zip(combined_filtered['label_uid'], combined_filtered['face_id'])) if 'face_id' in combined_filtered else None
     if args.limit is not None:
         combined_filtered = combined_filtered.head(args.limit)
@@ -1606,7 +1669,8 @@ def main(argv=None):
     run_pose_counts = pose_counts([poses[u] for u in combined_filtered['label_uid']],
                                   combined_filtered['pano_source'].astype(str).str.strip().str.lower())
     print(f"Crop pose by provider (pose_source/reason): {run_pose_counts}")
-    manifest = ManifestWriter(manifest_path, base_dir, selection, keep_ok=not changed, sources=sources, face_ids=face_ids)
+    manifest = ManifestWriter(manifest_path, base_dir, selection, keep_ok=not changed, sources=sources, face_ids=face_ids,
+                              sizes=sizes)
     # Issue #14: a label whose crop is cut again below loses its context row too (keep = the kept ok rows).
     ctx = (context_crops.ContextIndex(context_crops.context_dir(base_dir), keep=manifest.done)
            if args.context_crops else None)
@@ -1618,6 +1682,10 @@ def main(argv=None):
     if not_from_store:
         print(f"Redoing {not_from_store} ok rows made by the removed tile fetcher (no pano_path): their crops were "
               f"not cut from the pano store.")
+
+    if manifest.stale.get(SIZE_MISMATCH_STATUS):
+        print(f"Redoing {manifest.stale[SIZE_MISMATCH_STATUS]} ok rows whose crop was cut from a store file of another "
+              f"frame ({SIZE_MISMATCH_STATUS}, #144).")
 
     # pano_store is provenance, not a resume setting: it says where the pixels were read, not which labels or how
     # they were rendered, so moving or remounting the store must not invalidate every crop (see RESUME_SETTINGS).
@@ -1639,7 +1707,7 @@ def main(argv=None):
     combined_filtered = combined_filtered.sort_values('pano_id', kind='mergesort')
     total_images = len(combined_filtered)
     start_time = time.time()
-    status_counts = Counter()
+    status_counts, refused, unverified = Counter(), Counter(), 0
     last_pano = (None, None, None)  # ((city, pano_id), BGR array or the status string it failed with, info)
     consecutive_errors = consecutive_missing = 0
     with manifest, (ctx if ctx is not None else contextlib.nullcontext()):
@@ -1665,14 +1733,16 @@ def main(argv=None):
                     else:
                         read, pano_info = read_store_panorama(args.pano_store, row['city'], row['pano_id'])
                     last_pano = ((row['city'], row['pano_id']), read, pano_info)
-                    if isinstance(last_pano[1], str):
+                    unusable = read if isinstance(read, str) else (
+                        SIZE_MISMATCH_STATUS if size_mismatch(pano_info, row) else None)
+                    if unusable:
                         # Only panoramas missing for the first time count: a resume re-fetches exactly the panos that
                         # failed before, back to back, and must not read that as an outage.
                         if (row['city'], row['pano_id']) not in manifest.previously_missing_panos:
                             consecutive_missing += 1
                         if consecutive_missing >= MAX_CONSECUTIVE_MISSING_PANOS:
                             sys.exit(f"Aborting: {consecutive_missing} panoramas in a row were missing or unusable "
-                                     f"(last: {last_pano[1]}, {row['city']}/{row['pano_id']}). Check the --pano-store "
+                                     f"(last: {unusable}, {row['city']}/{row['pano_id']}). Check the --pano-store "
                                      f"path ({args.pano_store}) and that its city directory names match the city_ids "
                                      f"({pano_store_path(args.pano_store, row['city'], row['pano_id'])} was looked "
                                      f"for); the run is resumable.")
@@ -1685,6 +1755,8 @@ def main(argv=None):
                     rec['status'] = skip
                 elif isinstance(pano_bgr, str):
                     rec['status'] = pano_bgr
+                elif size_mismatch(last_pano[2], row):
+                    rec['status'] = SIZE_MISMATCH_STATUS
                 elif args.job_window_crops:  # issue #53: the backend's crop-job window from the native file
                     crop, info = job_crop.crop_for_row(rec['pano_path'], row, rec['label_uid'],
                                                        os.path.join(base_dir, job_crop.SIDECAR_FILE))
@@ -1716,6 +1788,10 @@ def main(argv=None):
                 rec['status'] = f"error:{type(e).__name__}"
             manifest.write(rec)
             status_counts[rec['status']] += 1
+            refused[row['city']] += rec['status'] == SIZE_MISMATCH_STATUS
+            if rec['status'] == 'ok':        # a panorama is judged by its first label; another of its labels may fit
+                consecutive_missing = 0
+            unverified += rec['status'] == 'ok' and size_unverified(last_pano[2], row)
             consecutive_errors = consecutive_errors + 1 if rec['status'].startswith('error:') else 0
             if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
                 sys.exit(f"Aborting: {consecutive_errors} consecutive labels failed with error:* (last: "
@@ -1737,6 +1813,7 @@ def main(argv=None):
     print("Processing complete.")
     print(f"  dropped for unusable pano geometry (before selection): {dict(dropped) or 'none'}")
     print(f"  status counts: {dict(status_counts)}; {n_ok} ok rows in {manifest_path}")
+    print(f"  {size_report(refused, unverified)}")
     print(f"  crop pose by provider (selected rows of this run, pose_source/reason): {run_pose_counts}")
     if 'pose_source' in final:
         ok = final[final['status'] == 'ok']
@@ -1747,11 +1824,11 @@ def main(argv=None):
         print(f"  redone because they predate the pano store (no pano_path): {not_from_store} ok rows")
     if attempted and missing / attempted > args.max_missing_frac:
         sys.exit(f"{missing} of {attempted} attempted labels in the manifest ({missing / attempted:.0%}) are "
-                 f"no_pano/bad_pano, "
+                 f"{'/'.join(MISSING_STATUSES)}, "
                  f"above --max-missing-frac {args.max_missing_frac}: the dataset would shrink silently.")
     if n_ok == 0:
         # e.g. a store without these cities' panos: fail the SLURM job instead of an empty dataset with exit 0
-        sys.exit(f"No crops in {manifest_path}: every label failed or was skipped (no_pano/bad_pano, a panoramax_* "
+        sys.exit(f"No crops in {manifest_path}: every label failed or was skipped (no_pano/bad_pano, size_mismatch, a panoramax_* "
                  f"skip, or error; check --pano-store "
                  f"{args.pano_store}).")
 
