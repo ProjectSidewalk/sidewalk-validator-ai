@@ -467,10 +467,16 @@ def cmd_crops(args):
     if os.path.exists(manifest_path):
         old = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
         ok = old[(old.status == "ok") & old.crop_path.map(lambda p: os.path.exists(os.path.join(args.out, p)))]
+        sizes = labels.drop_duplicates("label_uid").set_index("label_uid")[["pano_width", "pano_height"]].to_dict("index")
+        cut_off = [dg.size_mismatch(r, sizes.get(r["label_uid"], {})) for r in ok.to_dict("records")]
+        if any(cut_off):  # cut before #144's check: tried again, and refused while the store file stays as it is
+            print(f"redoing {sum(cut_off)} ok crops cut from a store file of another frame ({dg.SIZE_MISMATCH_STATUS})")
+        cut_rows, ok = ok[np.array(cut_off, bool)], ok[~np.array(cut_off, bool)]
         done = set(ok.label_uid)
         # panoramas already recorded missing: retried, but not counted toward the consecutive-missing stop (a resume
         # puts all the failed rows back to back), as data_generation.py does
-        known_missing = set(zip(old[old.status.isin(dg.MISSING_STATUSES)].city, old[old.status.isin(dg.MISSING_STATUSES)].pano_id))
+        gone = pd.concat([old[old.status.isin(dg.MISSING_STATUSES)], cut_rows])
+        known_missing = set(zip(gone.city, gone.pano_id))
         old[old.label_uid.isin(done)].to_csv(manifest_path, index=False)  # drop failed rows: they are retried
         print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
     else:
@@ -495,7 +501,7 @@ def cmd_crops(args):
     # and after MAX_CONSECUTIVE_ERRORS labels in a row with an error:* status, as data_generation.py does: a bug that
     # fails every label (issue #114's untyped pano_id) must end the run, not write a crops_run.json and exit 0
     consecutive_errors = 0
-    status_counts, t0 = Counter(), time.time()
+    status_counts, refused, unverified, t0 = Counter(), Counter(), 0, time.time()
     with open(manifest_path, "a", newline="") as f:
         import csv
         w = csv.DictWriter(f, fieldnames=MANIFEST_COLUMNS)
@@ -518,6 +524,8 @@ def cmd_crops(args):
                 rec.update({k: ("" if v is None else v) for k, v in info.items() if k in rec})
                 if isinstance(pano_bgr, str):
                     rec["status"] = pano_bgr
+                elif dg.size_mismatch(info, row):
+                    rec["status"] = dg.SIZE_MISMATCH_STATUS
                 else:
                     pano_rgb = np.ascontiguousarray(pano_bgr[..., ::-1])
                     crop, cinfo = dg.create_perspective_crop(
@@ -537,6 +545,8 @@ def cmd_crops(args):
             w.writerow(rec)
             f.flush()
             status_counts[rec["status"]] += 1
+            refused[row.city] += rec["status"] == dg.SIZE_MISMATCH_STATUS
+            unverified += rec["status"] == "ok" and dg.size_unverified(last[2], row)
             consecutive_errors = consecutive_errors + 1 if rec["status"].startswith("error:") else 0
             if consecutive_errors >= dg.MAX_CONSECUTIVE_ERRORS:
                 sys.exit(f"STOP: {consecutive_errors} labels in a row failed with error:* (last: {rec['status']}); "
@@ -546,8 +556,11 @@ def cmd_crops(args):
                 last_counted = last[0]
                 consecutive_missing = consecutive_missing + 1 if rec["status"] in dg.MISSING_STATUSES else 0
                 if consecutive_missing >= dg.MAX_CONSECUTIVE_MISSING_PANOS:
-                    sys.exit(f"STOP: {consecutive_missing} panoramas in a row missing from {args.pano_store}; "
-                             f"is the stage complete? (data_generation.MAX_CONSECUTIVE_MISSING_PANOS)")
+                    sys.exit(f"STOP: {consecutive_missing} panoramas in a row missing or unusable (last: "
+                             f"{rec['status']}) in {args.pano_store}; is the stage complete, and are its files whole "
+                             f"panoramas? (data_generation.MAX_CONSECUTIVE_MISSING_PANOS)")
+            if rec["status"] == "ok":  # a panorama is judged by its first label; another of its labels may fit
+                consecutive_missing = 0
             if i % 50 == 0 or i == len(todo):
                 el = time.time() - t0
                 print(f"{i}/{len(todo)} {rec['label_uid']} {rec['status']}; {el / i:.2f} s/label, "
@@ -561,10 +574,12 @@ def cmd_crops(args):
            "tilt_beta": args.tilt_beta, "depth_encoder": None if fixed is not None else "vitb",
            "fixed_crop_half_px": fixed, "renderer": "torch" if device else "numpy",
            "package_source": dg.package_source(), "status_counts_this_run": dict(status_counts),
+           "size_unverified_this_run": unverified,
            "status_counts": pd.read_csv(manifest_path, dtype=str, keep_default_na=False).status.value_counts().to_dict(),
            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     with open(crops_run_path, "w") as f:
         json.dump(run, f, indent=2)
+    print(dg.size_report(refused, unverified))
     print(json.dumps(run, indent=2))
 
 
