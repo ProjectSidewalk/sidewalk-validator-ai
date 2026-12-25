@@ -596,7 +596,7 @@ def cmd_render_segment(args):
     out = args.out_dir
     for sub in ("masks_1024", "masks_512", "views_512"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
-    rows, last, unverified = [], (None, None, None), 0
+    rows, last, refused, unverified = [], (None, None, None), {}, 0
     t_render = t_seg = t_read = 0.0
     labels = labels.sort_values(["city", "pano_id", "label_uid"], kind="mergesort")
     for k, r in enumerate(labels.itertuples(index=False), start=1):
@@ -623,6 +623,7 @@ def cmd_render_segment(args):
                 continue
             if dg.size_mismatch(info, r._asdict()):  # not the whole panorama the label was placed on (#144)
                 rec["status"] = dg.SIZE_MISMATCH_STATUS
+                refused[r.city] = refused.get(r.city, 0) + 1
                 rows.append(rec)
                 continue
             rec["native_match"] = (int(info["pano_native_w"]) == int(r.pano_native_w)
@@ -700,8 +701,7 @@ def cmd_render_segment(args):
     }
     with open(os.path.join(out, "seg_run.json"), "w") as f:
         json.dump(run, f, indent=1)
-    print(dg.size_report(
-        labels.city[(views.status == dg.SIZE_MISMATCH_STATUS).to_numpy()].value_counts().to_dict(), unverified))
+    print(dg.size_report(refused, unverified))
     print(json.dumps({k: run[k] for k in ("n_labels", "n_ok", "status_counts", "seconds", "seg_views_per_s")}))
     ok = views[views.status == "ok"]
     if len(ok) and "crop_mad" in ok and ok.crop_mad.notna().any():

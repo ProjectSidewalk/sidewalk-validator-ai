@@ -349,6 +349,7 @@ def test_non_2_to_1_file_is_bad_pano(tmp_path):
     (4096, 13312, False),                                                    # a resized copy proves nothing
     (4998, 16384, False), (5120, 16384, True),                               # MIN_NATIVE_WIDTH
     (5000, 16384, True), (16384, 15000, True),                               # its edge; an eighth of a halving off
+    (16384, 16100, True), (16384, 16300, False),                             # 0.025 and 0.007 of one
     (13312, None, False), (13312, float("nan"), False), (None, 16384, False)])
 def test_size_mismatch(native, recorded, bad):
     info = {"pano_native_w": native, "pano_native_h": native and native // 2}
@@ -415,6 +416,21 @@ def test_cut_off_files_in_a_row_stop_a_run_but_not_its_resume(stubbed, monkeypat
     (out / "manifest.csv").unlink()
     with pytest.raises(SystemExit, match=r"3 panoramas in a row .*last: size_mismatch"):
         run_main(stubbed["tmp"])
+
+
+def test_a_panorama_with_a_usable_label_is_no_outage(stubbed, monkeypatch):
+    """One panorama's labels can disagree about its size: if its first is refused and its next is ok, the count of
+    unusable panoramas in a row starts again."""
+    write_city(stubbed["tmp"], [label(1, 4, 0, pano="shared"), label(2, 0, 3, pano="shared"), label(6, 0, 3, pano="zz")])
+    seen = []
+
+    def first_label_only(info, row):
+        seen.append(row["label_id"])
+        return row["label_id"] == seen[0]
+    monkeypatch.setattr(dg, "size_mismatch", first_label_only)
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 2)
+    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.9")
+    assert m.status.tolist() == ["size_mismatch", "ok", "no_pano"]
 
 
 def test_limit_over_an_existing_run_keeps_the_rows_beyond_it(stubbed):

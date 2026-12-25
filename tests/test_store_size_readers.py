@@ -88,6 +88,12 @@ def test_ai_labels_crops_and_a_resume_over_an_old_run(store, tmp_path, monkeypat
     said = capsys.readouterr().out
     assert statuses(out / "manifest.csv") == WANT
     assert "redoing 1 ok crops" in said and "resuming: 3 crops already ok, 2 rows retried" in said
+    # "cut" has a refused label and then an ok one, so it and "gone" are not two unusable panoramas in a row
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 2)
+    ae.main([*argv[:-2], str(tmp_path / "out2"), "--allow-cpu"])
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 1)
+    with pytest.raises(SystemExit, match=r"missing or unusable \(last: size_mismatch\).*whole panoramas"):
+        ae.main([*argv[:-2], str(tmp_path / "out3"), "--allow-cpu"])
 
 
 def test_generation_resume_cuts_an_old_mismatched_row_again(tmp_path):
@@ -193,7 +199,8 @@ def skips_the_check(source):
     def name(node):
         return getattr(node, "attr", None) or getattr(node, "id", None)
     used = {name(n) for n in tree} | {n.name for n in tree if isinstance(n, ast.alias)}
-    called = {name(n.func) for n in tree if isinstance(n, ast.Call)}
+    renamed = {n.asname: n.name for n in tree if isinstance(n, ast.alias) and n.asname}
+    called = {renamed.get(name(n.func), name(n.func)) for n in tree if isinstance(n, ast.Call)}
     return bool(used & READERS) and not CHECKS <= called
 
 
@@ -207,6 +214,12 @@ def skips_the_check(source):
 def test_the_guard_sees_every_way_to_read(source):
     assert skips_the_check(source)
     assert not skips_the_check(source + "\ndg.size_mismatch(i, r), dg.size_unverified(i, r), dg.size_report(c, 0)")
+
+
+def test_the_guard_knows_a_renamed_check():
+    source = ("from data_generation import read_store_panorama, size_mismatch as sm, size_unverified as su, size_report\n"
+              "read_store_panorama(s, c, p), sm(i, r), size_report(c, 0)")
+    assert skips_the_check(source) and not skips_the_check(source + ", su(i, r)")
 
 
 def test_no_reader_skips_the_check():
@@ -227,4 +240,4 @@ def test_no_reader_skips_the_check():
 def test_size_report_names_the_cities():
     said = dg.size_report({"b-city": 1, "a-city": 14}, 2)
     assert "15 labels refused" in said and "by city: a-city 14, b-city 1" in said and "2 used without proof" in said
-    assert "0 labels refused" in dg.size_report({}, 0) and "by city" not in dg.size_report({}, 0)
+    assert "0 labels refused" in dg.size_report({}, 0) and "by city" not in dg.size_report({"a-city": 0}, 0)

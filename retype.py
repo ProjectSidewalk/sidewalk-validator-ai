@@ -1114,7 +1114,7 @@ def cmd_crops(args):
             counts[rec["status"]] += 1
             refused[row["city"]] += rec["status"] == dg.SIZE_MISMATCH_STATUS
             unverified += rec["status"] == "ok" and dg.size_unverified(last[2], row)
-    print(dg.size_report(+refused, unverified))
+    print(dg.size_report(refused, unverified))
     run = {"labels": os.path.abspath(args.labels), "labels_sha256": file_sha256(args.labels),
            "pano_store": os.path.abspath(args.pano_store), "tilt_beta": args.tilt_beta, "depth_encoder": "vitb",
            "renderer": "torch" if device else "numpy", "package_source": dg.package_source(),

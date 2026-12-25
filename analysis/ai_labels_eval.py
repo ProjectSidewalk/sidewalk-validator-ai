@@ -556,8 +556,11 @@ def cmd_crops(args):
                 last_counted = last[0]
                 consecutive_missing = consecutive_missing + 1 if rec["status"] in dg.MISSING_STATUSES else 0
                 if consecutive_missing >= dg.MAX_CONSECUTIVE_MISSING_PANOS:
-                    sys.exit(f"STOP: {consecutive_missing} panoramas in a row missing from {args.pano_store}; "
-                             f"is the stage complete? (data_generation.MAX_CONSECUTIVE_MISSING_PANOS)")
+                    sys.exit(f"STOP: {consecutive_missing} panoramas in a row missing or unusable (last: "
+                             f"{rec['status']}) in {args.pano_store}; is the stage complete, and are its files whole "
+                             f"panoramas? (data_generation.MAX_CONSECUTIVE_MISSING_PANOS)")
+            if rec["status"] == "ok":  # a panorama is judged by its first label; another of its labels may fit
+                consecutive_missing = 0
             if i % 50 == 0 or i == len(todo):
                 el = time.time() - t0
                 print(f"{i}/{len(todo)} {rec['label_uid']} {rec['status']}; {el / i:.2f} s/label, "
@@ -576,7 +579,7 @@ def cmd_crops(args):
            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     with open(crops_run_path, "w") as f:
         json.dump(run, f, indent=2)
-    print(dg.size_report(+refused, unverified))
+    print(dg.size_report(refused, unverified))
     print(json.dumps(run, indent=2))
 
 

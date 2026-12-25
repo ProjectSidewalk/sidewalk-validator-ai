@@ -1028,7 +1028,7 @@ def size_unverified(info, row):
 def size_report(refused, n_unverified):
     """The line every reader of the store ends with, zeros included. ``refused``: labels per city, so a city that
     loses a large share shows even when the whole run loses little."""
-    cities = ", ".join(f"{c} {n}" for c, n in sorted(refused.items()))
+    cities = ", ".join(f"{c} {n}" for c, n in sorted(refused.items()) if n)
     return (f"store file sizes: {sum(refused.values())} labels refused ({SIZE_MISMATCH_STATUS}: the file is not the whole "
             f"panorama{'; by city: ' + cities if cities else ''}), {n_unverified} used without proof (no recorded size, or a resized copy)")
 
@@ -1789,6 +1789,8 @@ def main(argv=None):
             manifest.write(rec)
             status_counts[rec['status']] += 1
             refused[row['city']] += rec['status'] == SIZE_MISMATCH_STATUS
+            if rec['status'] == 'ok':        # a panorama is judged by its first label; another of its labels may fit
+                consecutive_missing = 0
             unverified += rec['status'] == 'ok' and size_unverified(last_pano[2], row)
             consecutive_errors = consecutive_errors + 1 if rec['status'].startswith('error:') else 0
             if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
@@ -1811,7 +1813,7 @@ def main(argv=None):
     print("Processing complete.")
     print(f"  dropped for unusable pano geometry (before selection): {dict(dropped) or 'none'}")
     print(f"  status counts: {dict(status_counts)}; {n_ok} ok rows in {manifest_path}")
-    print(f"  {size_report(+refused, unverified)}")
+    print(f"  {size_report(refused, unverified)}")
     print(f"  crop pose by provider (selected rows of this run, pose_source/reason): {run_pose_counts}")
     if 'pose_source' in final:
         ok = final[final['status'] == 'ok']
