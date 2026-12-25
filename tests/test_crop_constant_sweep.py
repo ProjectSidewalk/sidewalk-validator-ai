@@ -434,6 +434,29 @@ def test_preflight_tolerates_missing_panoramas_only_within_g2(r3_400, tmp_path):
     assert three["g0"]["passed"]                                         # the store fails, not G0
 
 
+def test_preflight_counts_the_rows_whose_file_is_not_the_whole_panorama(r3_400, tmp_path):
+    """From the frame's size columns, before any re-cut: 1 of 400 is within G2, 3 are not, 1 mismatch + 2 missing aren't."""
+    root, panos = r3_400
+    path = os.path.join(root, "CurbRamp", "split.csv")
+    split = pd.read_csv(path, dtype=str, keep_default_na=False)
+    store = _store(tmp_path, panos)
+
+    def cut(n):
+        s = split.copy()
+        s.loc[s.index[:n], ["pano_native_w", "pano_native_h"]] = ["13312", "6656"]
+        s.to_csv(path, index=False)
+    assert _preflight(root, store)["store"]["size_mismatch_rows"] == {"CurbRamp": 0}
+    cut(1)
+    rec = _preflight(root, store)["store"]
+    assert rec["passed"] and rec["size_mismatch_rows"] == {"CurbRamp": 1}
+    two_gone = _preflight(root, _store(tmp_path / "b", panos, missing={p for _, p in panos[-2:]}))["store"]
+    assert not two_gone["passed"] and two_gone["missing_rows"]["CurbRamp"]["lost"] == 2
+    cut(3)
+    rec = _preflight(root, store)["store"]
+    assert not rec["passed"] and rec["size_mismatch_rows"] == {"CurbRamp": 3} and rec["missing_panoramas"] == 0
+    assert "CurbRamp 3" in rec["failures"][0] and "no way to drop" in rec["failures"][0]
+
+
 def test_preflight_refuses_a_store_without_its_marker(r3_400, tmp_path):
     root, panos = r3_400
     store = _store(tmp_path, panos)

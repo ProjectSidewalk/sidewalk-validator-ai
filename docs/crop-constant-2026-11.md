@@ -289,6 +289,15 @@ All passed. **G0**: the split and rawLabels pins match section 9, and `sidewalk-
 equals round 3's stored crops on every row (mean absolute difference 0.0 grey levels, maximum 0.0, on all 26,289
 rows and from both stores read), so the regenerated baseline is round 3's crops exactly.
 
+**Added 2026-12-24 (#144); no number above changes.** 310 of those rows (CurbRamp 104 of 10,437, SurfaceProblem 206
+of 15,852) were cut from a store file that is not the whole panorama, the same rows in every arm. `recrop` now refuses
+such a row as `size_mismatch`, which G2 counts as lost: 1.00 % and 1.30 % of all rows (limit 0.5 %), and 1.08 % (16
+of 1,479) and 1.46 % (33 of 2,255) of `test` (limit 1 %). So **this sweep cannot be run again as registered**, and
+`preflight` now stops it before the re-cut. There is no way yet to drop the rows from every arm, and replacing the
+store files does not help by itself: a repaired file no longer has the size round 3 recorded, so the row is lost as
+`native_mismatch`. It needs a new round's `split.csv`. An old work directory is not re-checked: its `ok` rows are
+final, so `recrop` keeps them.
+
 ### 8.2 Rule read-out
 
 **Outcome: `no_change`.** No arm passes for every swept type; no arm passes for any type.

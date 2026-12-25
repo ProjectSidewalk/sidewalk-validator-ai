@@ -424,7 +424,9 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
     ``expected_pins`` matching, round 3's ``package_source`` equal to this environment's, and the versions of
     :data:`REQUIRED_VERSIONS` recorded. Every store of ``pano_store`` (one path or a colon-separated search path,
     :func:`pano_stores`) must carry its marker, and the panoramas missing from all of them must not break G2 on their
-    own (a missing panorama loses its rows; G2 itself is read after the re-cut). For a type of ``complete_types``
+    own (a missing panorama loses its rows; G2 itself is read after the re-cut), nor may they together with the rows
+    whose store file was not the whole panorama (#144: ``recrop`` refuses them; counted per type in
+    ``store.size_mismatch_rows`` from the sizes round 3 recorded, no file opened). For a type of ``complete_types``
     (the types a shared store is meant to cover), any panorama in no store fails the check. ``store.missing_files``
     lists the missing panoramas, store-relative; ``store.read_from`` counts the panoramas each store will serve.
     With ``shared_store``, :func:`require_fresh_shared_store` runs again here (marker, at most 20 days old). A stat
@@ -465,12 +467,21 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
         # before it is written; the check fails, so the command still exits non-zero (review, 2026-11-29).
         files = None
         store_failures.append(f"a pano store is unavailable (not a missing panorama): {e}")
+    sized = load_frame(root, rawlabels_dir, types)
+    cut_off = set(sized.label_uid[[dg.size_mismatch(r, r) for r in sized.to_dict("records")]])
+    mismatch_rows = {t: int(frame.label_uid[frame.label_type == t].isin(cut_off).sum()) for t in types}
     missing_files, missing_rows, read_from = None, None, {}   # None: unknown, the store could not be read
     if files is not None:
         status = pd.Series(["ok" if files[(c, p)] else "no_pano" for c, p in zip(frame.city, frame.pano_id)])
         g2 = gate_g2(frame, frame[["label_uid"]].assign(status=status.to_numpy()))
         if not g2["passed"]:
             store_failures.append("the panoramas missing from the store already break G2")
+        elif not gate_g2(frame, frame[["label_uid"]].assign(status=np.where(
+                frame.label_uid.isin(cut_off), dg.SIZE_MISMATCH_STATUS, status)))["passed"]:
+            store_failures.append(
+                f"round 3's rows cut from a store file that is not the whole panorama "
+                f"({', '.join(f'{t} {n}' for t, n in mismatch_rows.items())}), with the missing panoramas, break G2: recrop "
+                f"refuses them, and there is no way to drop them from the arms yet (docs/crop-constant-2026-11.md)")
         missing_files = sorted(f"{c}/{p[:2]}/{p}.jpg" for (c, p), s in files.items() if s is None)
         missing_rows = g2["by_type"]
         read_from = {s: sum(v == s for v in files.values()) for s in stores}
@@ -495,7 +506,8 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
                       "complete_types": list(complete_types), "shared_stage_date": shared_date,
                       "panoramas": None if files is None else len(files),
                       "missing_panoramas": None if missing_files is None else len(missing_files),
-                      "missing_files": missing_files, "missing_rows": missing_rows},
+                      "missing_files": missing_files, "missing_rows": missing_rows,
+                      "size_mismatch_rows": mismatch_rows},
             "pins": pins, "package_source": {"now": now, "round3": r3}, "versions": vers}
 
 
@@ -584,7 +596,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     todo = rows[~rows.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="stable")
     if limit:
         todo = todo.head(limit)
-    statuses, unverified = Counter(), 0
+    statuses, refused, unverified = Counter(), Counter(), 0
     started = time.time()
     if not len(todo):
         return {"processed": 0, "seconds": 0.0, "statuses": {}}
@@ -653,7 +665,8 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
             wr.writerow(rec)
             f.flush()
             statuses[rec["status"]] += 1
-    print(dg.size_report(statuses[dg.SIZE_MISMATCH_STATUS], unverified))
+            refused[r["city"]] += rec["status"] == dg.SIZE_MISMATCH_STATUS
+    print(dg.size_report(+refused, unverified))
     return {"processed": int(sum(statuses.values())), "seconds": time.time() - started, "statuses": dict(statuses)}
 
 

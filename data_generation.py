@@ -778,7 +778,7 @@ class ManifestWriter:
         self.base_dir = base_dir
         self.done = set()
         self.stale = Counter()
-        self.previously_missing_panos = set()  # (city, pano_id) whose last row was a missing status
+        self.previously_missing_panos = set()  # (city, pano_id) whose last row was, or now is, a missing status
         kept = []
         if os.path.exists(path) and os.path.getsize(path) > 0:
             old = pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -799,6 +799,7 @@ class ManifestWriter:
                     self.stale['not_from_store'] += 1
                 elif sizes is not None and size_mismatch(row, sizes[uid]):
                     self.stale[SIZE_MISMATCH_STATUS] += 1
+                    self.previously_missing_panos.add((row.get('city'), row.get('pano_id')))
                 else:
                     if sources is not None:  # the rule that decides a label can change with new votes
                         row['class_source'] = sources.get(uid, '')
@@ -1024,10 +1025,12 @@ def size_unverified(info, row):
     return sizes is None or (sizes[0] != sizes[1] and not size_mismatch(info, row))
 
 
-def size_report(n_mismatch, n_unverified):
-    """The line every reader of the store ends with, zeros included."""
-    return (f"store file sizes: {n_mismatch} labels refused ({SIZE_MISMATCH_STATUS}: the file is not the whole panorama), "
-            f"{n_unverified} used without proof (no recorded size, or a resized copy)")
+def size_report(refused, n_unverified):
+    """The line every reader of the store ends with, zeros included. ``refused``: labels per city, so a city that
+    loses a large share shows even when the whole run loses little."""
+    cities = ", ".join(f"{c} {n}" for c, n in sorted(refused.items()))
+    return (f"store file sizes: {sum(refused.values())} labels refused ({SIZE_MISMATCH_STATUS}: the file is not the whole "
+            f"panorama{'; by city: ' + cities if cities else ''}), {n_unverified} used without proof (no recorded size, or a resized copy)")
 
 
 def check_pano_store_marker(store):
@@ -1339,7 +1342,7 @@ def is_fatal(exc):
 
 MAX_CONSECUTIVE_ERRORS = 50
 MAX_CONSECUTIVE_MISSING_PANOS = 50  # panoramas in a row missing from the store or unusable (MISSING_STATUSES)
-MISSING_STATUSES = ("no_pano", "bad_pano")
+MISSING_STATUSES = ("no_pano", "bad_pano", SIZE_MISMATCH_STATUS)
 # Written by the removed tile fetcher. Such rows are never ok, so a resume drops and retries them, and they cannot reach
 # the final count; they are only read so a pano that failed under the old fetcher is not counted as a new outage.
 LEGACY_MISSING_STATUSES = ("incomplete_pano",)
@@ -1578,6 +1581,7 @@ def main(argv=None):
     sel_hash = selection_hash(combined_filtered)
     source_counts = combined_filtered['class_source'].value_counts().to_dict()
     sources = dict(zip(combined_filtered['label_uid'], combined_filtered['class_source']))  # both before --limit
+    sizes = combined_filtered.set_index('label_uid')[['pano_width', 'pano_height']].to_dict('index')  # before it too
     face_ids = dict(zip(combined_filtered['label_uid'], combined_filtered['face_id'])) if 'face_id' in combined_filtered else None
     if args.limit is not None:
         combined_filtered = combined_filtered.head(args.limit)
@@ -1666,8 +1670,7 @@ def main(argv=None):
                                   combined_filtered['pano_source'].astype(str).str.strip().str.lower())
     print(f"Crop pose by provider (pose_source/reason): {run_pose_counts}")
     manifest = ManifestWriter(manifest_path, base_dir, selection, keep_ok=not changed, sources=sources, face_ids=face_ids,
-                              sizes=combined_filtered.set_index('label_uid')[['pano_width', 'pano_height']]
-                              .to_dict('index'))
+                              sizes=sizes)
     # Issue #14: a label whose crop is cut again below loses its context row too (keep = the kept ok rows).
     ctx = (context_crops.ContextIndex(context_crops.context_dir(base_dir), keep=manifest.done)
            if args.context_crops else None)
@@ -1704,7 +1707,7 @@ def main(argv=None):
     combined_filtered = combined_filtered.sort_values('pano_id', kind='mergesort')
     total_images = len(combined_filtered)
     start_time = time.time()
-    status_counts, unverified = Counter(), 0
+    status_counts, refused, unverified = Counter(), Counter(), 0
     last_pano = (None, None, None)  # ((city, pano_id), BGR array or the status string it failed with, info)
     consecutive_errors = consecutive_missing = 0
     with manifest, (ctx if ctx is not None else contextlib.nullcontext()):
@@ -1730,14 +1733,16 @@ def main(argv=None):
                     else:
                         read, pano_info = read_store_panorama(args.pano_store, row['city'], row['pano_id'])
                     last_pano = ((row['city'], row['pano_id']), read, pano_info)
-                    if isinstance(last_pano[1], str):
+                    unusable = read if isinstance(read, str) else (
+                        SIZE_MISMATCH_STATUS if size_mismatch(pano_info, row) else None)
+                    if unusable:
                         # Only panoramas missing for the first time count: a resume re-fetches exactly the panos that
                         # failed before, back to back, and must not read that as an outage.
                         if (row['city'], row['pano_id']) not in manifest.previously_missing_panos:
                             consecutive_missing += 1
                         if consecutive_missing >= MAX_CONSECUTIVE_MISSING_PANOS:
                             sys.exit(f"Aborting: {consecutive_missing} panoramas in a row were missing or unusable "
-                                     f"(last: {last_pano[1]}, {row['city']}/{row['pano_id']}). Check the --pano-store "
+                                     f"(last: {unusable}, {row['city']}/{row['pano_id']}). Check the --pano-store "
                                      f"path ({args.pano_store}) and that its city directory names match the city_ids "
                                      f"({pano_store_path(args.pano_store, row['city'], row['pano_id'])} was looked "
                                      f"for); the run is resumable.")
@@ -1783,6 +1788,7 @@ def main(argv=None):
                 rec['status'] = f"error:{type(e).__name__}"
             manifest.write(rec)
             status_counts[rec['status']] += 1
+            refused[row['city']] += rec['status'] == SIZE_MISMATCH_STATUS
             unverified += rec['status'] == 'ok' and size_unverified(last_pano[2], row)
             consecutive_errors = consecutive_errors + 1 if rec['status'].startswith('error:') else 0
             if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
@@ -1805,7 +1811,7 @@ def main(argv=None):
     print("Processing complete.")
     print(f"  dropped for unusable pano geometry (before selection): {dict(dropped) or 'none'}")
     print(f"  status counts: {dict(status_counts)}; {n_ok} ok rows in {manifest_path}")
-    print(f"  {size_report(status_counts[SIZE_MISMATCH_STATUS], unverified)}")
+    print(f"  {size_report(+refused, unverified)}")
     print(f"  crop pose by provider (selected rows of this run, pose_source/reason): {run_pose_counts}")
     if 'pose_source' in final:
         ok = final[final['status'] == 'ok']
@@ -1816,7 +1822,7 @@ def main(argv=None):
         print(f"  redone because they predate the pano store (no pano_path): {not_from_store} ok rows")
     if attempted and missing / attempted > args.max_missing_frac:
         sys.exit(f"{missing} of {attempted} attempted labels in the manifest ({missing / attempted:.0%}) are "
-                 f"no_pano/bad_pano, "
+                 f"{'/'.join(MISSING_STATUSES)}, "
                  f"above --max-missing-frac {args.max_missing_frac}: the dataset would shrink silently.")
     if n_ok == 0:
         # e.g. a store without these cities' panos: fail the SLURM job instead of an empty dataset with exit 0

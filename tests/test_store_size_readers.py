@@ -4,9 +4,11 @@
 The store: ``whole`` (8192x4096), ``cut`` (6656x3328, the 13:16 cut at half the real size), ``copy`` (a 4096x2048 resized
 copy), and no file for ``gone``. Every label records 8192x4096, except label 4, on ``cut`` too, which records the cut size: one panorama's labels
 can disagree, so a check per panorama would be wrong for one of them."""
+import ast
 import contextlib
 import json
 import os
+import subprocess
 import sys
 import types
 
@@ -25,7 +27,7 @@ LABELS = {1: ("whole", SIZES["whole"]), 2: ("cut", SIZES["whole"]), 3: ("copy", 
           5: ("gone", SIZES["whole"])}
 WANT = {f"{CITY}:1": "ok", f"{CITY}:2": "size_mismatch", f"{CITY}:3": "ok", f"{CITY}:4": "ok",
         f"{CITY}:5": "no_pano"}
-REPORT = dg.size_report(1, 1)       # one refused, one used without proof: the 4096 copy; the missing one is neither
+REPORT = dg.size_report({CITY: 1}, 1)       # one refused, one used without proof: the 4096 copy; the missing one is neither
 
 
 @pytest.fixture
@@ -68,7 +70,7 @@ def test_retype_crops(store, tmp_path, capsys):
     assert REPORT in capsys.readouterr().out
 
 
-def test_ai_labels_crops_and_a_resume_over_an_old_run(store, tmp_path, capsys):
+def test_ai_labels_crops_and_a_resume_over_an_old_run(store, tmp_path, monkeypatch, capsys):
     import ai_labels_eval as ae
     rows().to_csv(tmp_path / "labels.csv", index=False)
     out = tmp_path / "out"
@@ -81,6 +83,7 @@ def test_ai_labels_crops_and_a_resume_over_an_old_run(store, tmp_path, capsys):
     m = pd.read_csv(out / "manifest.csv", dtype=str, keep_default_na=False).replace({"status": {"size_mismatch": "ok"}})
     (out / f"crops/{CITY}_2.webp").write_bytes(b"x")
     m.to_csv(out / "manifest.csv", index=False)
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 1)               # known missing: must not stop the resume
     ae.main(argv)
     said = capsys.readouterr().out
     assert statuses(out / "manifest.csv") == WANT
@@ -100,6 +103,7 @@ def test_generation_resume_cuts_an_old_mismatched_row_again(tmp_path):
                      "pano_native_h": h})
     with dg.ManifestWriter(path, str(base), sel, sizes=sizes) as m:
         assert m.done == set(WANT) - {f"{CITY}:2"} and dict(m.stale) == {"size_mismatch": 1}
+        assert m.previously_missing_panos == {(CITY, "cut")}   # so 50 of them in a row don't stop a resume
 
 
 def test_context_backfill(store, tmp_path, capsys):
@@ -130,7 +134,7 @@ def test_depth_pass_and_its_retry(store, tmp_path, capsys):
     assert statuses(out) == WANT and REPORT in capsys.readouterr().out
     write_pano(store, CITY, "cut", size=SIZES["whole"])                      # the store is repaired
     run()
-    assert statuses(out) == {**WANT, f"{CITY}:2": "ok"} and dg.size_report(0, 0) in capsys.readouterr().out
+    assert statuses(out) == {**WANT, f"{CITY}:2": "ok"} and dg.size_report({}, 0) in capsys.readouterr().out
 
 
 def test_crop_constant_recrop(store, tmp_path, capsys):
@@ -141,6 +145,7 @@ def test_crop_constant_recrop(store, tmp_path, capsys):
                       pano_native_h=[SIZES.get(p, (0, 0))[1] for p, _ in LABELS.values()])
     out = cc.recrop(f, str(tmp_path / "w"), 0, 100, pano_store=str(store), render=dg.render_label_view)
     rec = cc.load_recrop(str(tmp_path / "w"))
+    assert rec.set_index("label_uid").native_match.dropna().to_dict() == {u: 1 for u, s in WANT.items() if s != "no_pano"}
     assert dict(zip(rec.label_uid, rec.status)) == WANT and out["statuses"]["size_mismatch"] == 1
     assert REPORT in capsys.readouterr().out
     assert not os.path.exists(os.path.join(cc.arm_dir(str(tmp_path / "w"), 6100), "CurbRamp/correct/2.webp"))
@@ -176,16 +181,50 @@ def test_sidewalk_seg_render(store, tmp_path, monkeypatch, capsys):
     assert run["status_counts"]["size_mismatch"] == 1 and run["size_unverified"] == 1
 
 
+READERS = {"read_store_panorama", "read_from_stores"}
+CHECKS = {"size_mismatch", "size_unverified", "size_report"}
+
+
+def skips_the_check(source):
+    """Whether ``source`` (Python) uses a store reader under any import style and doesn't call every check. By name in
+    the syntax tree, so comments and strings don't count. It can't see that each read in a file is guarded."""
+    tree = list(ast.walk(ast.parse(source)))
+
+    def name(node):
+        return getattr(node, "attr", None) or getattr(node, "id", None)
+    used = {name(n) for n in tree} | {n.name for n in tree if isinstance(n, ast.alias)}
+    called = {name(n.func) for n in tree if isinstance(n, ast.Call)}
+    return bool(used & READERS) and not CHECKS <= called
+
+
+@pytest.mark.parametrize("source", [
+    "import data_generation\ndata_generation.read_store_panorama(s, c, p)",
+    "from data_generation import read_store_panorama as rsp\nrsp(s, c, p)",
+    "import data_generation as dg\n# dg.size_mismatch( dg.size_unverified( dg.size_report(\ndg.read_store_panorama(s, c, p)",
+    "import crop_constant_sweep as cc\ncc.read_from_stores(ss, c, p)",
+    "from crop_constant_sweep import read_from_stores\nread_from_stores(ss, c, p)",
+    "def f(reader=dg.read_store_panorama):\n    dg.size_mismatch(i, r)"])
+def test_the_guard_sees_every_way_to_read(source):
+    assert skips_the_check(source)
+    assert not skips_the_check(source + "\ndg.size_mismatch(i, r), dg.size_unverified(i, r), dg.size_report(c, 0)")
+
+
 def test_no_reader_skips_the_check():
-    """A new script that reads the store must check the size too. serving_parity.py is exempt: it reads one file it copied
-    itself, through both paths, and has no label's recorded size to compare with."""
+    """Every tracked or new script that reads the store calls the checks. serving_parity.py is exempt: it reads one file
+    it copied itself, through both paths, and has no label's recorded size to compare with."""
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.py"], cwd=REPO, capture_output=True,
+                           text=True, check=True).stdout.splitlines()
+    assert "data_generation.py" in files
     unchecked = []
-    for folder in (REPO, os.path.join(REPO, "analysis")):
-        for name in sorted(os.listdir(folder)):
-            if name.endswith(".py"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    text = f.read()
-                if "dg.read_store_panorama" in text and not ("size_mismatch(" in text and "size_unverified(" in text
-                                                             and "size_report(" in text):
+    for name in files:
+        if not name.startswith("tests/") and os.path.exists(os.path.join(REPO, name)):
+            with open(os.path.join(REPO, name), encoding="utf-8") as f:
+                if skips_the_check(f.read()):
                     unchecked.append(name)
-    assert unchecked == ["serving_parity.py"]
+    assert unchecked == ["analysis/serving_parity.py"]
+
+
+def test_size_report_names_the_cities():
+    said = dg.size_report({"b-city": 1, "a-city": 14}, 2)
+    assert "15 labels refused" in said and "by city: a-city 14, b-city 1" in said and "2 used without proof" in said
+    assert "0 labels refused" in dg.size_report({}, 0) and "by city" not in dg.size_report({}, 0)

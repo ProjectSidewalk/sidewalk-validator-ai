@@ -348,6 +348,7 @@ def test_non_2_to_1_file_is_bad_pano(tmp_path):
     (16384, 16384, False), (13312, 13312.0, False), (8192, 16384, False), (13312, "3328", False),
     (4096, 13312, False),                                                    # a resized copy proves nothing
     (4998, 16384, False), (5120, 16384, True),                               # MIN_NATIVE_WIDTH
+    (5000, 16384, True), (16384, 15000, True),                               # its edge; an eighth of a halving off
     (13312, None, False), (13312, float("nan"), False), (None, 16384, False)])
 def test_size_mismatch(native, recorded, bad):
     info = {"pano_native_w": native, "pano_native_h": native and native // 2}
@@ -357,37 +358,69 @@ def test_size_mismatch(native, recorded, bad):
     assert dg.size_unverified(info, row) is (not bad and not proven)   # used, but counted
 
 
-@pytest.mark.parametrize("w, h, bad", [(8192, 2048, True), (0, 0, False), (np.inf, 4096, False), (8192, np.inf, False)])
+@pytest.mark.parametrize("w, h, bad", [(8192, 2048, True), (8192, 4050, True),
+                                       (8192, 4080, False), (0, 0, False), (np.inf, 4096, False), (8192, np.inf, False)])
 def test_size_mismatch_other_shapes_and_unusable_records(w, h, bad):
     info, row = {"pano_native_w": 8192, "pano_native_h": 4096}, {"pano_width": w, "pano_height": h}
     with np.errstate(all="raise"):
         assert dg.size_mismatch(info, row) is bad and dg.size_unverified(info, row) is not bad
 
 
-def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch, capsys):
-    """A 2:1 file of another frame than the label's gets its own status and no crop; the labels on it don't count as
-    missing panoramas, so they neither stop the run nor hide in no_pano."""
+def cut_off_reader(panos):
+    """``read_store_panorama``, with ``panos`` reported as the 13:16 cut of the 8192x4096 the rows record."""
     real = dg.read_store_panorama
 
-    def cut_off(store, city, pano_id):
-        read, info = real(store, city, pano_id)
-        return read, {**info, "pano_native_w": 6656, "pano_native_h": 3328} if pano_id == "p3" else info
-    monkeypatch.setattr(dg, "read_store_panorama", cut_off)  # the rows record 8192x4096
-    remove_panos(stubbed["store"], ["p5"])                                  # one missing pano of five labels: 20%
-    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.2")
+    def read(store, city, pano_id):
+        bgr, info = real(store, city, pano_id)
+        return bgr, {**info, "pano_native_w": 6656, "pano_native_h": 3328} if pano_id in panos else info
+    return read
+
+
+def test_a_cut_off_store_file_is_skipped_not_cropped(stubbed, monkeypatch, capsys):
+    """A 2:1 file of another frame than the label's gets its own status and no crop, and counts as missing toward
+    --max-missing-frac, as bad_pano does."""
+    monkeypatch.setattr(dg, "read_store_panorama", cut_off_reader({"p3"}))
+    remove_panos(stubbed["store"], ["p5"])                                  # with p3, two of five labels: 40%
+    with pytest.raises(SystemExit, match=r"2 of 5 attempted labels in the manifest \(40%\) are\s+no_pano/bad_pano/size_mis"):
+        run_main(stubbed["tmp"], "--max-missing-frac", "0.39")
+    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.4")
     assert m.groupby("pano_id").status.first().to_dict() == {"p3": "size_mismatch", "p4": "ok", "p5": "no_pano",
                                                              "shared": "ok"}
     assert not any(os.path.exists(stubbed["tmp"] / "out" / "CurbRamp" / c)
                    for c in m[m.pano_id == "p3"].crop_path.dropna())
-    assert dg.size_report(1, 3) in capsys.readouterr().out                  # the three cut are from 64x32 copies
+    assert dg.size_report({CITY: 1}, 3) in capsys.readouterr().out          # the three cut are from 64x32 copies
     # a run from before the check left the row ok: resuming must cut it again (here: refuse it again), not keep it
     path = stubbed["tmp"] / "out" / "CurbRamp" / "manifest.csv"
     old = pd.read_csv(path, dtype=str, keep_default_na=False).replace({"status": {"size_mismatch": "ok"}})
     old.to_csv(path, index=False)
     (stubbed["tmp"] / "out" / "CurbRamp" / old[old.pano_id == "p3"].crop_path.iloc[0]).write_bytes(b"x")
-    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.2")
+    m = run_main(stubbed["tmp"], "--max-missing-frac", "0.4")
     assert set(m[m.pano_id == "p3"].status) == {"size_mismatch"} and (m.status == "ok").sum() == 3
     assert "Redoing 1 ok rows whose crop was cut from a store file of another frame" in capsys.readouterr().out
+
+
+def test_cut_off_files_in_a_row_stop_a_run_but_not_its_resume(stubbed, monkeypatch):
+    """A store staged at a wrong scale refuses every file: stop early. Rows already refused, or cut before the check,
+    come back to back on a resume, and must not stop it."""
+    monkeypatch.setattr(dg, "MAX_CONSECUTIVE_MISSING_PANOS", 3)
+    out = stubbed["tmp"] / "out" / "CurbRamp"
+    run_main(stubbed["tmp"])                                                # all ok: four panoramas
+    m = pd.read_csv(out / "manifest.csv", dtype=str, keep_default_na=False)
+    m.assign(pano_native_w="6656", pano_native_h="3328").to_csv(out / "manifest.csv", index=False)
+    monkeypatch.setattr(dg, "read_store_panorama", cut_off_reader({"p3", "p4", "p5", "shared"}))
+    for _ in range(2):                                                      # from old ok rows, then from refused ones
+        with pytest.raises(SystemExit, match="100%"):
+            run_main(stubbed["tmp"])
+        assert set(pd.read_csv(out / "manifest.csv").status) == {"size_mismatch"}
+    (out / "manifest.csv").unlink()
+    with pytest.raises(SystemExit, match=r"3 panoramas in a row .*last: size_mismatch"):
+        run_main(stubbed["tmp"])
+
+
+def test_limit_over_an_existing_run_keeps_the_rows_beyond_it(stubbed):
+    before = run_main(stubbed["tmp"])
+    after = run_main(stubbed["tmp"], "--limit", "1")
+    assert set(after.label_uid) == set(before.label_uid) and (after.status == "ok").all()
 
 
 def test_city_key_is_part_of_the_path(tmp_path):

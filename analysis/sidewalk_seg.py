@@ -700,7 +700,8 @@ def cmd_render_segment(args):
     }
     with open(os.path.join(out, "seg_run.json"), "w") as f:
         json.dump(run, f, indent=1)
-    print(dg.size_report(run["status_counts"].get(dg.SIZE_MISMATCH_STATUS, 0), unverified))
+    print(dg.size_report(
+        labels.city[(views.status == dg.SIZE_MISMATCH_STATUS).to_numpy()].value_counts().to_dict(), unverified))
     print(json.dumps({k: run[k] for k in ("n_labels", "n_ok", "status_counts", "seconds", "seg_views_per_s")}))
     ok = views[views.status == "ok"]
     if len(ok) and "crop_mad" in ok and ok.crop_mad.notna().any():

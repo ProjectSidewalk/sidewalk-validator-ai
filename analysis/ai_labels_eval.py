@@ -471,11 +471,12 @@ def cmd_crops(args):
         cut_off = [dg.size_mismatch(r, sizes.get(r["label_uid"], {})) for r in ok.to_dict("records")]
         if any(cut_off):  # cut before #144's check: tried again, and refused while the store file stays as it is
             print(f"redoing {sum(cut_off)} ok crops cut from a store file of another frame ({dg.SIZE_MISMATCH_STATUS})")
-            ok = ok[~np.array(cut_off)]
+        cut_rows, ok = ok[np.array(cut_off, bool)], ok[~np.array(cut_off, bool)]
         done = set(ok.label_uid)
         # panoramas already recorded missing: retried, but not counted toward the consecutive-missing stop (a resume
         # puts all the failed rows back to back), as data_generation.py does
-        known_missing = set(zip(old[old.status.isin(dg.MISSING_STATUSES)].city, old[old.status.isin(dg.MISSING_STATUSES)].pano_id))
+        gone = pd.concat([old[old.status.isin(dg.MISSING_STATUSES)], cut_rows])
+        known_missing = set(zip(gone.city, gone.pano_id))
         old[old.label_uid.isin(done)].to_csv(manifest_path, index=False)  # drop failed rows: they are retried
         print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
     else:
@@ -500,7 +501,7 @@ def cmd_crops(args):
     # and after MAX_CONSECUTIVE_ERRORS labels in a row with an error:* status, as data_generation.py does: a bug that
     # fails every label (issue #114's untyped pano_id) must end the run, not write a crops_run.json and exit 0
     consecutive_errors = 0
-    status_counts, unverified, t0 = Counter(), 0, time.time()
+    status_counts, refused, unverified, t0 = Counter(), Counter(), 0, time.time()
     with open(manifest_path, "a", newline="") as f:
         import csv
         w = csv.DictWriter(f, fieldnames=MANIFEST_COLUMNS)
@@ -544,6 +545,7 @@ def cmd_crops(args):
             w.writerow(rec)
             f.flush()
             status_counts[rec["status"]] += 1
+            refused[row.city] += rec["status"] == dg.SIZE_MISMATCH_STATUS
             unverified += rec["status"] == "ok" and dg.size_unverified(last[2], row)
             consecutive_errors = consecutive_errors + 1 if rec["status"].startswith("error:") else 0
             if consecutive_errors >= dg.MAX_CONSECUTIVE_ERRORS:
@@ -574,7 +576,7 @@ def cmd_crops(args):
            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     with open(crops_run_path, "w") as f:
         json.dump(run, f, indent=2)
-    print(dg.size_report(status_counts[dg.SIZE_MISMATCH_STATUS], unverified))
+    print(dg.size_report(+refused, unverified))
     print(json.dumps(run, indent=2))
 
 

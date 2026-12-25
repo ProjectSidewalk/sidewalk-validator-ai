@@ -1208,7 +1208,7 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
         [f"d_{e}_{k}" for e in encoders for k in ("m", "box_m")]
     new = not os.path.exists(out_csv) or not os.path.getsize(out_csv)
     renderer = "torch" if device is not None else "numpy"
-    last, refused, unverified = (None, None, None), 0, 0
+    last, refused, unverified = (None, None, None), {}, 0
     with open(out_csv, "a", newline="") as f:
         wr = csv.DictWriter(f, fieldnames=fields)
         if new:
@@ -1225,7 +1225,7 @@ def depth_pass(sample, out_csv, encoders=("vitb", "vitl"), device="cuda", pano_r
                     rec["status"] = pano
                 elif dg.size_mismatch(info, r):
                     rec["status"] = dg.SIZE_MISMATCH_STATUS
-                    refused += 1
+                    refused[r["city"]] = refused.get(r["city"], 0) + 1
                 else:
                     pose = crop_pose.pose_for_row(r, gsv_beta)
                     y_norm = r["pano_y"] / r["pano_height"] + (pose.click_lat_offset_deg or 0.0) / 180.0

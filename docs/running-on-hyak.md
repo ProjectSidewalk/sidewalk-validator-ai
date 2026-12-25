@@ -104,10 +104,10 @@ at most one kept label in and one out.
 
 **Stopping rather than shrinking.** A run stops after 50 panoramas in a row missing or unusable (usually a wrong
 `PANO_STORE` or city directory names that are not the city_ids), after 50 consecutive per-label errors, or at the
-end if more than 20% of attempted labels ended `no_pano`/`bad_pano` (`--max-missing-frac`). A panorama not in the
+end if more than 20% of attempted labels ended `no_pano`/`bad_pano`/`size_mismatch` (`--max-missing-frac`). A panorama not in the
 store is `no_pano`; a file that cannot be decoded, or is not 2:1, is `bad_pano`, never a stretched crop; one that is
 not the whole panorama (its size doesn't fit the label's recorded one) is `size_mismatch`, and the run ends by
-counting those; they count toward none of these stops either. A Panoramax
+counting those per city. No stop is per city, so read that line: a city can lose far more than the run does. A Panoramax
 label whose pose has both angles non-zero and is past 45° of tilt is `panoramax_over_tilt`, and a pitch-only Panoramax click past a pole is
 `panoramax_pitch_offset_past_pole`; both are skips, decided before the panorama is read, and count toward none of
 these three stops.
