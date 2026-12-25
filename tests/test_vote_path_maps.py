@@ -1,6 +1,6 @@
 """The accuracy maps the API serves (calibration/): mistakes that would make the AI vote when it should not.
 
-Each test names the mistake it catches (found by breaking the code and seeing that no other test noticed)."""
+Each test names the mistake it catches. Most were found by breaking the code and seeing no other test fail."""
 import json
 from decimal import Decimal
 
@@ -112,7 +112,8 @@ def test_impossible_prior_counts_are_refused(tmp_path, counts):
     ("majority2", lambda net, n: n >= 2 and net >= 1, lambda net, n: n >= 2 and net <= -1),
 ])
 def test_every_prior_rule_on_every_small_vote_count(rule, correct, incorrect):
-    # Mistake: a vote rule off by one. Its counts are the class mix every served value is weighted to.
+    # The rules as a full table. Their counts are the class mix every served value is weighted to.
+    # test_prior_rules.py checks chosen counts and already catches a rule off by one.
     for a in range(6):
         for d in range(6):
             want = "correct" if correct(a - d, a + d) else "incorrect" if incorrect(a - d, a + d) else ""
@@ -160,15 +161,16 @@ def test_empty_bins_do_not_count():
 
 # --- maps fitted on production votes ------------------------------------------------------------------------------------
 
-def _assessments(n=3000):
-    """Two deployments that share every label id, with votes that make some verdicts clear the gate and some not."""
-    rng = np.random.default_rng(3)
+def _assessments(n=3000, seed=3):
+    """Two deployments that share every label id, with votes that make some verdicts clear the gate and some not,
+    by a margin that does not depend on the seed (checked for 0 to 29)."""
+    rng = np.random.default_rng(seed)
     verdict = rng.choice(["Agree", "Disagree"], n, p=[0.7, 0.3])
     conf = np.round(rng.uniform(0.5, 1, n), 6)
     right = rng.uniform(size=n) < np.where(verdict == "Agree", 0.75 + 0.25 * (conf > 0.75), 0.4 + 0.5 * (conf - 0.5))
     votes = rng.integers(0, 6, n)
     win = np.where(votes > 0, votes // 2 + 1, 0)
-    tie = (votes == 2) & (rng.uniform(size=n) < 0.3)
+    tie = (votes == 2) & (rng.uniform(size=n) < 0.1)
     win = np.where(tie, 1, win)
     agree = np.where((verdict == "Agree") == right, win, votes - win)
     return pd.DataFrame({"schema": np.where(np.arange(n) % 2, "sidewalk_a", "sidewalk_b"), "label_id": np.arange(n) // 2,
@@ -182,12 +184,11 @@ def test_production_summary_against_a_direct_count(tmp_path):
     # Mistake: the table that decides whether a verdict may vote counting the wrong rows (the wrong side of 0.92,
     # votes lost and gained swapped, or precision over labels that do not pass).
     path = tmp_path / "a.csv"
-    raw = _assessments()
-    raw.to_csv(path, index=False)
+    _assessments().to_csv(path, index=False)
     res = cfp.calibrate(cfp.load_assessments(path), folds=5, seed=42)
     df, seen = res["df"].copy(), set()
-    a, d = raw["h_agree"], raw["h_dis"]
-    df["outcome"] = np.where(a == d, 0.5, ((a > d) == (raw["ai_result"] == "Agree")).astype(float))
+    a, d = df["h_agree"], df["h_dis"]
+    df["outcome"] = np.where(a == d, 0.5, ((a > d) == (df["ai_result"] == "Agree")).astype(float))
     for row in res["summary"].to_dict("records"):
         g = df[(df.label_type == row["label_type"]) & (df.ai_result == row["verdict"])]
         if not len(g):
@@ -225,6 +226,22 @@ def test_a_verdict_measured_at_exactly_092_is_held_back_and_capped():
     assert max(res["maps"]["CurbRamp"]["correct"].values()) == im.HOLD_BACK_CAP
 
 
+def test_a_label_served_exactly_092_counts_as_a_vote():
+    # Mistake: "above 0.92" in the summary's vote and precision columns, where the API means "at least 0.92".
+    right = np.r_[np.ones(920), np.zeros(80), np.ones(5000)].astype(int)
+    df = pd.DataFrame({"label_uid": [f"s:{i}" for i in range(6000)], "label_type": "CurbRamp", "ai_result": "Agree",
+                       "ai_confidence": [0.8] * 1000 + [0.99] * 5000, "ai_accuracy": 0.92, "h_n": 2,
+                       "h_agree": 2 * right, "h_dis": 2 * (1 - right)})
+    res = cfp.calibrate(df, folds=1)
+    assert im.api_lookup(res["maps"]["CurbRamp"]["correct"], 0.8) == 0.92
+    row = res["summary"].set_index(["label_type", "verdict"]).loc[("CurbRamp", "Agree")]
+    assert row["decision"] == "clears"
+    for col in ("old_votes", "new_votes", "old_gate_n", "new_gate_n", "shipped_gate_n"):
+        assert row[col] == 6000, col
+    for col in ("old_gate_precision", "new_gate_precision", "shipped_gate_precision"):
+        assert row[col] == pytest.approx(5920 / 6000), col
+
+
 def test_each_out_of_fold_value_comes_from_a_map_that_never_saw_the_label(tmp_path):
     # Mistake: folds mixed up, so a label is scored by a map fitted on itself and the check is too kind.
     path = tmp_path / "a.csv"
@@ -233,6 +250,7 @@ def test_each_out_of_fold_value_comes_from_a_map_that_never_saw_the_label(tmp_pa
     df = res["df"]
     g = df[(df.label_type == "CurbRamp") & (df.ai_result == "Agree") & df.labelled]
     assert res["classes"][("CurbRamp", "Agree")]["decision"] == "clears"      # so no cap hides the values
+    assert set(g.fold) == set(range(5))
     for k in range(5):
         rest, held = g[g.fold != k], g[g.fold == k]
         fitted = im.curve_to_class_map(im.fit_isotonic(rest.ai_confidence, rest.correct))
@@ -266,11 +284,12 @@ def test_production_rows_are_cut_by_date_and_repeats_are_refused(tmp_path):
 def test_the_check_of_the_old_map_finds_a_wrong_map():
     # Mistake: a check that passes whatever map the API serves. Values one rounding step away are "consistent" only.
     served = {"0.5": 0.4, "0.9": 0.93, "0.95": 0.97}
-    maps = {"correct": served, "incorrect": served}
+    maps = {"correct": served, "incorrect": {"0.5": 0.3, "0.9": 0.6, "0.95": 0.8}}
     rows = pd.DataFrame({"ai_result": ["Agree", "Agree", "Disagree", "Agree"],
-                         "ai_confidence": [0.96, 0.95, 0.9, 0.6], "ai_accuracy": [0.97, 0.93, 0.93, 0.4]})
+                         "ai_confidence": [0.96, 0.95, 0.9, 0.6], "ai_accuracy": [0.97, 0.93, 0.6, 0.4]})
     assert cfp.check_old_map(rows, maps) == {"exact": 0.75, "consistent": 1.0}     # 0.95 may have been 0.94996
-    df = _assessments().assign(ai_accuracy=lambda d: [im.api_lookup(served, c) for c in d.ai_confidence])
+    df = _assessments().assign(ai_accuracy=lambda d: [
+        im.api_lookup(maps["correct" if v == "Agree" else "incorrect"], c) for v, c in zip(d.ai_result, d.ai_confidence)])
     df["label_uid"], df["h_n"] = df.schema + ":" + df.label_id.astype(str), df.h_agree + df.h_dis
     assert cfp.calibrate(df, old_maps={"Obstacle": maps})["old_map_match"] == {"Obstacle": {"exact": 1, "consistent": 1}}
     df.loc[df.label_type == "CurbRamp", "ai_accuracy"] = 0.1          # another type's rows say nothing about this map

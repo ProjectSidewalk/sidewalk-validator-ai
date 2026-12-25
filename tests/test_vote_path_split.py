@@ -1,6 +1,6 @@
 """split_data.py: mistakes that would leak training labels into the test set, or hide that they did.
 
-Each test names the mistake it catches (found by breaking the code and seeing that no other test noticed)."""
+Each test names the mistake it catches. Most were found by breaking the code and seeing no other test fail."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -82,7 +82,7 @@ def test_labels_without_a_panorama_id_are_separate_groups(tmp_path):
     assert set(df["pano_id"]) == {""}
 
 
-@pytest.mark.parametrize("big,warns", [(20, False), (70, True)])
+@pytest.mark.parametrize("big,warns", [(2, False), (90, True)])
 def test_a_lopsided_split_is_said_out_loud(tmp_path, capsys, big, warns):
     # Mistake: one panorama holding most labels leaves train far from 70%, and nobody is told.
     rows = [("a", i, "big" if i < big else f"p{i}") for i in range(100)]

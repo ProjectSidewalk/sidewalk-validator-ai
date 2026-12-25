@@ -1,9 +1,10 @@
 """evaluate.py, export_onnx.py, fine_tune_classifier.py and the reports: mistakes that would make a model look better
 than it is, or turn its answers around.
 
-Each test names the mistake it catches (found by breaking the code and seeing that no other test noticed)."""
+Each test names the mistake it catches. Most were found by breaking the code and seeing no other test fail."""
 import hashlib
 import json
+import os
 import sys
 import types
 
@@ -219,7 +220,7 @@ def test_training_rows_and_validation_rows_do_not_mix(tmp_path):
         train, val = ft.load_split_frames("CurbRamp", str(tmp_path), target)
         for frame, name in ((train, "train"), (val, "val")):
             want = split[split.split == name]
-            assert [p.rsplit("/", 1)[1] for p in frame.image] == want.crop_path.tolist()
+            assert [os.path.basename(p) for p in frame.image] == want.crop_path.tolist()
             assert frame.label.tolist() == [0 if c == "correct" else 1 for c in want.label_class]
             assert frame.index.tolist() == list(range(len(want)))
         if target == "soft":
@@ -271,7 +272,7 @@ def test_label_bootstrap_has_the_right_spread_and_keeps_pairs():
 def test_no_interval_for_a_class_with_few_labels():
     # Mistake: checking only the "incorrect" count, so 3 correct labels still get an interval.
     few = sl.MIN_CLASS_FOR_CI - 1
-    for n_pos, n_neg, shown in ((few, 40, False), (40, few, False), (few + 1, 40, True)):
+    for n_pos, n_neg, shown in ((few, 40, False), (40, few, False), (few + 1, 40, True), (40, few + 1, True)):
         y = np.r_[np.ones(n_pos), np.zeros(n_neg)]
         lo, hi = sl.bootstrap_auc(y, np.random.default_rng(0).normal(y), np.arange(len(y)), n_boot=50)
         assert (lo < hi) if shown else (np.isnan(lo) and np.isnan(hi))
@@ -285,8 +286,8 @@ def test_two_models_scored_against_different_truth_are_not_compared():
 
 
 def test_where_a_map_starts_to_vote():
-    # Mistake: a threshold sorted as text, or 0.92 itself not counted as voting.
-    assert rr.clears_at({"0.5": 0.1, "0.99": 0.91, "0.995": 0.92, "1.0": 0.99}) == "0.995"
+    # Mistake: trusting the order the thresholds are written in, or 0.92 itself not counted as voting.
+    assert rr.clears_at({"1.0": 0.99, "0.5": 0.1, "0.995": 0.92, "0.99": 0.91}) == "0.995"
     assert rr.clears_at({"0.5": 0.1, "1.0": 0.9199}) == "never"
 
 
@@ -314,7 +315,7 @@ def test_the_expert_check_of_disagree_votes():
     b = s["gated_disagree"]
     assert (b["n"], b["confirmed"], b["overturned"]) == (3, 1, 2)
     assert s["by_round"]["1"]["auc"] == dis.auc([0, 0, 0, 0, 1], [0.92, 0.5, 0.05, 0.5, 0.95])
-    block = {"n": 100, "confirmed": 92, "overturned": 8, "share": dis.A3_SHARE, "lo": dis.A3_LOWER}
+    block = {"n": 100, "confirmed": 92, "overturned": 8, "share": 0.92, "lo": 0.80}
     assert dis.a3_result(block)[0] == "pass"
     assert dis.a3_result({**block, "share": 0.919})[0] == "fail" and dis.a3_result({**block, "lo": 0.799})[0] == "fail"
 

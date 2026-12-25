@@ -1,6 +1,6 @@
 """publish_to_hf.py: mistakes that would publish a map, weights or crops that do not belong together.
 
-Each test names the mistake it catches (found by breaking the code and seeing that no other test noticed)."""
+Each test names the mistake it catches. Most were found by breaking the code and seeing no other test fail."""
 import hashlib
 import json
 import os
@@ -80,7 +80,7 @@ def test_a_malformed_map_is_not_published(tmp_path):
 def test_an_incomplete_model_is_not_published(tmp_path):
     root, *_ = make_root(tmp_path)
     os.remove(os.path.join(root, T, "dinov2", "checkpoint-2", "model.safetensors"))
-    with pytest.raises(pub.PublishError):
+    with pytest.raises(pub.PublishError, match="missing .*model.safetensors"):
         pub.stage(root, T)
 
 
@@ -99,7 +99,8 @@ def test_file_times_in_order_warn_about_nothing(tmp_path, capsys):
     (warning,) = pub.check_bindings(*args)
     assert later[1] in warning and "re-run" in warning
     os.utime(weights, (2500, 2500))
-    assert len(pub.check_bindings(*args)) == 2
+    found = pub.check_bindings(*args)
+    assert len(found) == 2 and sum(weights in w for w in found) == 1 and sum(later[1] in w for w in found) == 1
 
 
 @pytest.mark.parametrize("n_train,ok", [(3167, False), (3168, True), (3232, True), (3233, False)])
@@ -109,12 +110,14 @@ def test_train_size_check_allows_one_step_either_way(n_train, ok):
     assert pub.check_train_size(state, n_train, grad_accum=4)[0] is ok
 
 
+@pytest.mark.parametrize("what", ["both", "model"])
 @pytest.mark.parametrize("change", ["weights", "name"])
-def test_a_retrain_after_staging_is_not_pushed(tmp_path, change):
+def test_a_retrain_after_staging_is_not_pushed(tmp_path, change, what):
     # Mistake: pushing the staged card and map with a newer model behind them, when only the weights or only the
-    # checkpoint's name shows it.
+    # checkpoint's name shows it. A model-only staging has its own copy of the check.
     root, *_ = make_root(tmp_path)
-    pub.stage(root, T)
+    pub.stage(root, T, what=what)
+    pub.verify_staged(root, T, what=what)                  # fine until something changes
     dinov2 = os.path.join(root, T, "dinov2")
     if change == "weights":
         path = os.path.join(dinov2, "checkpoint-2", "model.safetensors")
@@ -129,7 +132,7 @@ def test_a_retrain_after_staging_is_not_pushed(tmp_path, change):
         with open(state, "w") as f:
             json.dump({**d, "best_model_checkpoint": "checkpoint-3"}, f)
     with pytest.raises(pub.PublishError, match="best checkpoint changed since staging"):
-        pub.verify_staged(root, T)
+        pub.verify_staged(root, T, what=what)
 
 
 def test_a_non_webp_crop_is_refused(tmp_path):
@@ -144,7 +147,7 @@ def test_a_non_webp_crop_is_refused(tmp_path):
 
 def test_a_bad_repo_prefix_stops_staging_first(tmp_path):
     root, *_ = make_root(tmp_path)
-    with pytest.raises(pub.PublishError):
+    with pytest.raises(pub.PublishError, match="--repo-prefix .* must look like"):
         pub.stage(root, T, prefix="no-namespace")
     assert not os.path.exists(os.path.join(root, T, "publish"))
 
