@@ -24,12 +24,12 @@ support can never clear the gate. Above the highest it is held flat (confidences
 
 **The pinned round-3 NoCurbRamp map predates a fix here.** Until ``BLOCK_MEAN_TOL`` (December 2026), two neighbouring
 blocks with the same mean stayed two blocks when rounding left their means 1e-16 apart. Each looked smaller than the
-one block they are, so the thin-block guard could serve a value too low (never too high). Refitting the five served
-round-3 maps now gives the same files except ``nocurbramp.json``, whose ``incorrect`` side differs at two thresholds:
-``"0.9995"`` (0.7206 pinned, 0.7711 now) and ``"0.9997"`` (0.7506, 0.7711). That verdict is held back, so no vote
-changes, and the pinned map stays. A refit of NoCurbRamp whose sha256 is not the pinned ``8dc1f830...`` is therefore
-expected; to rebuild the pinned bytes, run ``calibrate.py`` at commit ``e4eb432`` (docs/calibration-2026-10.md, "A
-refit of the round-3 NoCurbRamp map").
+one block they are, so the thin-block guard could serve a value too low. Refitting the five served round-3 maps now
+gives the same files except ``nocurbramp.json``, whose ``incorrect`` side differs at two thresholds: ``"0.9995"``
+(0.7206 pinned, 0.7711 now) and ``"0.9997"`` (0.7506, 0.7711). That verdict is held back, so no vote changes, and the
+pinned map stays. A refit of NoCurbRamp whose sha256 is not the pinned ``8dc1f830...`` is therefore expected; to
+rebuild the pinned bytes, run ``calibrate.py`` at commit ``e4eb432`` (docs/calibration-2026-10.md, "A refit of the
+round-3 NoCurbRamp map").
 
 Example::
 
@@ -107,11 +107,15 @@ def wilson_lower(p, n, z=MAP_Z):
 
 
 BLOCK_MEAN_TOL = 1e-9
-"""Neighbouring fitted values closer than this are one isotonic block. Weights are floats, so two equal means can come
-out slightly apart and cannot be compared exactly. Over the 1,128 maps refitted from the studies' predictions on
-2026-12-24 every step was either below 6e-16 (rounding) or above 1e-5 (real); on made-up weighted data the rounding
-gap reached 4e-14 at 10,000 rows and 1.4e-12 at a million. Served values have 4 decimals, so two means this close are
-served alike anyway; only their label counts are joined."""
+"""Fitted values within this of a block's first value belong to that block. Weights are floats, so two equal means can
+come out slightly apart and cannot be compared exactly. Over the 1,128 maps refitted from the studies' predictions on
+2026-12-24 every step was either below 6e-16 (rounding) or above 1e-5 (real); on made-up weighted data the rounding gap
+reached 4e-14 at 10,000 rows and 1.4e-12 at a million. The served value is the block's own mean, computed from its rows,
+so no value comes from the tolerance."""
+
+BLOCK_N_TOL = 1e-6
+"""A block this close to ``THIN_BLOCK_N`` labels has them: the Kish size of 300 rows of weight 1.1 comes out as
+299.99999999999983."""
 
 
 class IsotonicCurve:
@@ -119,7 +123,8 @@ class IsotonicCurve:
 
     Attributes:
         block_start: ascending confidence at which each block starts (its smallest fitted confidence).
-        block_mean: the block's (weighted) mean outcome, i.e. the isotonic fit.
+        block_mean: the block's (weighted) mean outcome, computed from its rows (the isotonic fit, without the fit's
+            rounding).
         block_n: the block's size (Kish effective size when weighted), used for the confidence bound.
         n, x_min, x_max: number of examples and the fitted confidence range.
 
@@ -132,17 +137,23 @@ class IsotonicCurve:
         correct = np.asarray(correct, dtype=float)
         weight = np.ones_like(confidence) if weight is None else np.asarray(weight, dtype=float)
         order = np.argsort(confidence, kind="mergesort")
-        x, w = confidence[order], weight[order]
+        x, y, w = confidence[order], correct[order], weight[order]
         iso = IsotonicRegression(increasing=True, out_of_bounds="clip", y_min=0.0, y_max=1.0)
         iso.fit(confidence, correct, sample_weight=weight)
         fitted = iso.predict(x)
-        # a new block starts wherever the fitted value changes by more than rounding
-        starts = np.r_[0, np.flatnonzero(np.diff(fitted) > BLOCK_MEAN_TOL) + 1]
+        # a new block starts where the fitted value is above the block's first value by more than rounding
+        starts = [0]
+        for i in np.flatnonzero(np.diff(fitted)) + 1:
+            if fitted[i] - fitted[starts[-1]] > BLOCK_MEAN_TOL:
+                starts.append(i)
+        starts = np.array(starts)
         ends = np.r_[starts[1:], len(x)]
         self.block_start = x[starts]
-        self.block_mean = fitted[starts]
         sw = np.array([w[a:b].sum() for a, b in zip(starts, ends)])
         sw2 = np.array([(w[a:b] ** 2).sum() for a, b in zip(starts, ends)])
+        swy = np.array([(w[a:b] * y[a:b]).sum() for a, b in zip(starts, ends)])
+        # rows of weight 0 (a class whose prior is 0) have no mean of their own: keep the fit's value
+        self.block_mean = np.where(sw > 0, swy / np.where(sw > 0, sw, 1), fitted[starts])
         self.block_n = np.where(sw2 > 0, sw ** 2 / np.where(sw2 > 0, sw2, 1), 0.0)
         self.n, self.x_min, self.x_max = len(x), float(x[0]), float(x[-1])
 
@@ -156,7 +167,7 @@ class IsotonicCurve:
 
     def thin(self, min_n=THIN_BLOCK_N):
         """Boolean mask of the blocks the thin-block guard applies to (fewer than ``min_n`` labels)."""
-        return self.block_n < min_n
+        return self.block_n < min_n - BLOCK_N_TOL
 
     def guarded_block_values(self, min_n=THIN_BLOCK_N, z=MAP_Z):
         """Per-block served values: the block mean, or its 90% Wilson lower bound for thin blocks.
