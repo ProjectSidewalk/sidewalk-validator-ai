@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import split_data as sd
+from test_split_data import write_chain
 
 
 def _manifest(rows):
@@ -90,6 +91,14 @@ def test_a_lopsided_split_is_said_out_loud(tmp_path, capsys, big, warns):
     err = capsys.readouterr().err
     assert ("achieved train/val/test shares" in err) == warns
     assert "no crop file" not in err
+
+
+def test_a_big_group_is_judged_by_its_share_of_the_rows(tmp_path):
+    # Mistake: a limit on the row count alone. 60 of 2,000 rows (3%) is under the 5% limit; 120 is over it.
+    for chain, code in ((60, 0), (120, 2)):
+        (tmp_path / str(chain)).mkdir()
+        write_chain(tmp_path / str(chain), chain=chain, n=2000)
+        assert sd.main(["--label_type", "Toy", "--out", str(tmp_path / str(chain))]) == code
 
 
 def test_missing_crop_files_are_reported(tmp_path, capsys):
