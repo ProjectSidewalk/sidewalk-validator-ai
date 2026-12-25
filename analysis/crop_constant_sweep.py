@@ -93,7 +93,7 @@ GSV_BETA = dg.DEFAULT_TILT_BETA
 WORK_NAME = "crop-constant-2026-11"
 POOLED_NAME = "non-public deployment {}"
 
-RECROP_FINAL = ("ok", "no_pano", "bad_pano", "native_mismatch", crop_pose.OVER_TILT_STATUS,
+RECROP_FINAL = ("ok", "no_pano", "bad_pano", "native_mismatch", dg.SIZE_MISMATCH_STATUS, crop_pose.OVER_TILT_STATUS,
                 crop_pose.PAST_POLE_STATUS)
 """Statuses a resumed ``recrop`` does not retry; ``error:*`` rows are retried and the later row wins."""
 RECROP_FIELDS = (["label_uid", "label_type", "status", "renderer", "tilt_applied", "store_root", "read_store",
@@ -418,13 +418,42 @@ def round3_package_sources(root, types):
     return out
 
 
+NO_DROP = ("recrop refuses them, and there is no way to drop them from the arms yet "
+           "(docs/crop-constant-2026-11.md)")
+
+
+def mismatched_rows(frame, root, rawlabels_dir, types):
+    """``(mask, {type: rows})``: the rows of ``frame`` (:func:`read_splits`) whose store file was not the whole
+    panorama (#144), from the sizes round 3 recorded; no file is opened. Raises as :func:`load_frame` does."""
+    sized = load_frame(root, rawlabels_dir, types)
+    cut_off = set(sized.label_uid[[dg.size_mismatch(r, r) for r in sized.to_dict("records")]])
+    mask = frame.label_uid.isin(cut_off).to_numpy()
+    return mask, {t: int(mask[(frame.label_type == t).to_numpy()].sum()) for t in types}
+
+
+def _mismatch_text(counts):
+    return (f"round 3's rows cut from a store file that is not the whole panorama "
+            f"({', '.join(f'{t} {n}' for t, n in (counts or {}).items())})")
+
+
+def mismatch_failure(frame, mask, counts):
+    """Why the rows of :func:`mismatched_rows` alone break G2, or None when they don't."""
+    status = np.where(mask, dg.SIZE_MISMATCH_STATUS, "ok")
+    if gate_g2(frame, frame[["label_uid"]].assign(status=status))["passed"]:
+        return None
+    return f"{_mismatch_text(counts)} break G2 on their own: {NO_DROP}"
+
+
 def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source, versions=None,
               expected_pins=da.ROUND3_PINS, complete_types=(), shared_store=None, shared_staged=None, today=None):
     """G0 and the store check, as a record (``preflight.json``). ``g0.passed`` needs: every input pin of
     ``expected_pins`` matching, round 3's ``package_source`` equal to this environment's, and the versions of
     :data:`REQUIRED_VERSIONS` recorded. Every store of ``pano_store`` (one path or a colon-separated search path,
     :func:`pano_stores`) must carry its marker, and the panoramas missing from all of them must not break G2 on their
-    own (a missing panorama loses its rows; G2 itself is read after the re-cut). For a type of ``complete_types``
+    own (a missing panorama loses its rows; G2 itself is read after the re-cut). Nor may the rows whose store file was
+    not the whole panorama (#144: ``recrop`` refuses them), alone or together with the missing ones; they are counted
+    per type in ``store.size_mismatch_rows`` from the sizes round 3 recorded, no file opened. rawLabels that can't be
+    joined to the splits are a G0 failure, and that count is then None. For a type of ``complete_types``
     (the types a shared store is meant to cover), any panorama in no store fails the check. ``store.missing_files``
     lists the missing panoramas, store-relative; ``store.read_from`` counts the panoramas each store will serve.
     With ``shared_store``, :func:`require_fresh_shared_store` runs again here (marker, at most 20 days old). A stat
@@ -465,12 +494,24 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
         # before it is written; the check fails, so the command still exits non-zero (review, 2026-11-29).
         files = None
         store_failures.append(f"a pano store is unavailable (not a missing panorama): {e}")
+    refused, mismatch_rows = np.zeros(len(frame), bool), None         # None: unknown, the sizes could not be read
+    try:
+        refused, mismatch_rows = mismatched_rows(frame, root, rawlabels_dir, types)
+    except (ValueError, OSError) as e:                        # rawLabels other than round 3's
+        failures.append(f"the labels' recorded sizes can't be joined, so mismatched files are not counted: {e}")
+    cut_failure = mismatch_failure(frame, refused, mismatch_rows)
+    if cut_failure:                                           # needs no store, so it is said whatever the store lacks
+        store_failures.append(cut_failure)
     missing_files, missing_rows, read_from = None, None, {}   # None: unknown, the store could not be read
     if files is not None:
         status = pd.Series(["ok" if files[(c, p)] else "no_pano" for c, p in zip(frame.city, frame.pano_id)])
         g2 = gate_g2(frame, frame[["label_uid"]].assign(status=status.to_numpy()))
         if not g2["passed"]:
             store_failures.append("the panoramas missing from the store already break G2")
+        elif not cut_failure and not gate_g2(frame, frame[["label_uid"]].assign(
+                status=np.where(refused, dg.SIZE_MISMATCH_STATUS, status)))["passed"]:
+            store_failures.append(f"the missing panoramas and {_mismatch_text(mismatch_rows)} together break G2: "
+                                  f"{NO_DROP}")
         missing_files = sorted(f"{c}/{p[:2]}/{p}.jpg" for (c, p), s in files.items() if s is None)
         missing_rows = g2["by_type"]
         read_from = {s: sum(v == s for v in files.values()) for s in stores}
@@ -495,7 +536,8 @@ def preflight(root, rawlabels_dir, types, pano_store, package=dg.package_source,
                       "complete_types": list(complete_types), "shared_stage_date": shared_date,
                       "panoramas": None if files is None else len(files),
                       "missing_panoramas": None if missing_files is None else len(missing_files),
-                      "missing_files": missing_files, "missing_rows": missing_rows},
+                      "missing_files": missing_files, "missing_rows": missing_rows,
+                      "size_mismatch_rows": mismatch_rows},
             "pins": pins, "package_source": {"now": now, "round3": r3}, "versions": vers}
 
 
@@ -555,7 +597,9 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     Per panorama, one ``pano_reader(store, city, pano_id)`` (``read_store_panorama``; ``store`` is the row's own
     recorded store root unless ``pano_store`` overrides it, and with a colon-separated ``pano_store`` the first store
     that holds the file, :func:`read_from_stores`; the store read is the row's ``read_store``); a native size other
-    than the row's ``pano_native_w/h`` is ``native_mismatch`` (lost). A ``no_pano`` for a type of ``complete_types``
+    than the row's ``pano_native_w/h`` is ``native_mismatch`` (lost), and one that is not the whole panorama the label
+    was placed on is ``size_mismatch`` (lost, #144), even when round 3 cut the row from the same file. A
+    ``no_pano`` for a type of ``complete_types``
     (preflight confirmed every one of its panoramas present) raises
     :class:`data_generation.PanoStoreUnavailable`: the store changed under the run, and a final ``no_pano`` row would
     never be retried. A chunk file with another header (an older version's columns) is refused. Per label, the pose of ``crop_pose.pose_for_row(row, gsv_beta)``, the centre row
@@ -582,7 +626,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
     todo = rows[~rows.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="stable")
     if limit:
         todo = todo.head(limit)
-    statuses = Counter()
+    statuses, refused, unverified = Counter(), Counter(), 0
     started = time.time()
     if not len(todo):
         return {"processed": 0, "seconds": 0.0, "statuses": {}}
@@ -620,6 +664,8 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
                         rec["status"] = pano
                     elif not _native_match(info, r):
                         rec.update(status="native_mismatch", native_match=0)
+                    elif dg.size_mismatch(info, r):
+                        rec.update(status=dg.SIZE_MISMATCH_STATUS, native_match=1)
                     else:
                         rec["native_match"] = 1
                         view, tilt = render(pano, r["pano_x"] / r["pano_width"], y_norm, pose.camera_pitch,
@@ -640,6 +686,7 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
                             os.path.join(stored_root, r["label_type"], r["crop_path"])) if stored_root else float(
                             "inf")
                         rec["status"] = "ok"
+                        unverified += dg.size_unverified(info, r)
             except Exception as e:
                 if dg.is_fatal(e):
                     raise
@@ -648,6 +695,8 @@ def recrop(frame, work, chunk, max_labels, pano_store=None, stored_root=None, de
             wr.writerow(rec)
             f.flush()
             statuses[rec["status"]] += 1
+            refused[r["city"]] += rec["status"] == dg.SIZE_MISMATCH_STATUS
+    print(dg.size_report(refused, unverified))
     return {"processed": int(sum(statuses.values())), "seconds": time.time() - started, "statuses": dict(statuses)}
 
 
@@ -1595,6 +1644,14 @@ def cmd_registered_seeds(args):
     print(",".join(str(x) for x in REGISTERED_SEEDS))
 
 
+def cmd_size_check(args):
+    types = split_types(args.types)
+    frame = read_splits(args.root, types)
+    failure = mismatch_failure(frame, *mismatched_rows(frame, args.root, args.rawlabels_dir, types))
+    if failure:
+        sys.exit(f"size-check: {failure}")
+
+
 def cmd_preflight(args):
     types = split_types(args.types)
     rec = preflight(args.root, args.rawlabels_dir, types, args.pano_store,
@@ -1790,6 +1847,12 @@ def main(argv=None):
 
     s = sub.add_parser("registered-seeds", help="print the registered seeds (the submit script trains these)")
     s.set_defaults(func=cmd_registered_seeds)
+
+    s = sub.add_parser("size-check", help="the launcher's check that recrop would not refuse too many rows (#144)")
+    s.add_argument("--root", required=True)
+    s.add_argument("--rawlabels-dir", required=True)
+    s.add_argument("--types", default=",".join(STAGE1_TYPES))
+    s.set_defaults(func=cmd_size_check)
 
     s = sub.add_parser("preflight", help="G0 and the store check")
     s.add_argument("--root", required=True)

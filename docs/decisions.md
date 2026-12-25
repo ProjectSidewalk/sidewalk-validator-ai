@@ -70,7 +70,7 @@ this is where each one lives (checked against master at 97aa718).
    stopped answering); any other exception prints its traceback
    (`traceback.print_exc`) and records the row as `error:<ExceptionType>`, and 50 in a row stop the run. The end-of-run
    summary prints `status counts:` by category for the rows this run attempted (`ok`, each `error:*` type, `no_pano`,
-   `bad_pano`, the `panoramax_*` skips, with `--job-window-crops` the `dims_mismatch`/`out_of_frame` skips, and
+   `bad_pano`, `size_mismatch` (#144), the `panoramax_*` skips, with `--job-window-crops` the `dims_mismatch`/`out_of_frame` skips, and
    `skipped (already ok)`), and the manifest's `status` column is the cumulative record over every run. Pinned by
    `tests/test_generation_run.py::test_non_fatal_errors_are_counted_by_category_with_their_traceback`.
 
