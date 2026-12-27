@@ -50,6 +50,9 @@ COVERAGE = 0.40
 TRUTH_COLUMNS = {"current": "verdict", "first-rated": "verdict_first_rated"}
 DECIDED = ("correct", "incorrect")
 RATINGS = DECIDED + ("cant_tell",)
+#: ``truth.csv`` columns that ``freeze`` lets someone edit, and the :func:`fixed_part` hash of everything else in it.
+EDITABLE = ("verdict", "verdict_first_rated", "note")
+FIXED_PART_SHA256 = "355005af355422a13aa81650ffeaff1240d1e52d762e23b0b549d08cddaab71b"
 #: ``split`` values a model is fitted or selected on, and every value the repo's scripts write.
 FIT_SPLITS = ("train", "val")
 KNOWN_SPLITS = FIT_SPLITS + ("test", "test_heldout", "train_dropped")
@@ -71,6 +74,13 @@ def read_truth(source):
     if not (df["label_uid"].is_unique and df["face_id"].is_unique):
         sys.exit("truth.csv has a label or a block face twice")
     return df
+
+
+def fixed_part(truth):
+    """SHA-256 of ``truth`` without the cells of ``EDITABLE`` and ``weight`` (a spreadsheet may round a weight, so
+    ``freeze`` checks that one against ``cells.csv``). Column names and row order count."""
+    blank = {c: "" for c in (*EDITABLE, "weight") if c in truth}
+    return hashlib.sha256(truth.assign(**blank).to_csv(index=False, lineterminator="\n").encode("utf-8")).hexdigest()
 
 
 def check_pins(data, required, edited=()):
@@ -394,17 +404,17 @@ def cmd_score(args):
 def cmd_freeze(args):
     """Rewrite everything derived from the ratings in ``truth.csv``. Nothing is written until everything is computed.
 
-    Only ratings and notes may have changed: the labels must still match ``exclusions.csv``, the weights ``cells.csv``,
-    and every other file its pin. The reference models' split files are not in the repo, so without ``--split`` their
-    leak check and training counts are carried over from the committed report; they do not depend on the ratings."""
+    Only ratings and notes may have changed: the rest of ``truth.csv`` must still match ``FIXED_PART_SHA256``, its
+    weights ``cells.csv``, and every other file its pin. The reference models' split files are not in the repo, so
+    without ``--split`` their leak check and training counts are carried over from the committed report; they do not
+    depend on the ratings."""
     def path(name):
         return os.path.join(args.data, name)
     pins = check_pins(args.data, ["cells.csv", "exclusions.csv"], edited=["truth.csv"])
     truth = read_truth(path("truth.csv"))
-    exclusions = pd.read_csv(path("exclusions.csv"), keep_default_na=False)
     weights = cell_weights(truth, pd.read_csv(path("cells.csv")))
-    if not (truth[list(exclusions)].equals(exclusions) and np.allclose(truth["weight"], weights)):
-        sys.exit("truth.csv: only ratings and notes may change, but its rows, ids, strata or weights did")
+    if fixed_part(truth) != FIXED_PART_SHA256 or not np.allclose(truth["weight"], weights):
+        sys.exit("truth.csv: only ratings and notes may change, but its rows, its columns or another value did")
     folds = [path(name) for name in pins if name.startswith("reference/")]
     if args.split:
         training = training_block(truth, [read_split(p) for p in args.split])

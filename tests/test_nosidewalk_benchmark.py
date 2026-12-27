@@ -35,7 +35,7 @@ def test_frozen_files_are_whole_and_consistent():
     changed = t[t["verdict"] != t["verdict_first_rated"]]
     assert len(changed) and changed["note"].ne("").all()
     e = pd.read_csv(os.path.join(nb.DEFAULT_DATA, "exclusions.csv"), dtype=str)
-    assert set(e["label_uid"]) == set(t["label_uid"]) and len(REFERENCE) == 5
+    assert e.equals(t[["label_uid", "face_id", "pano_id"]].astype(e.dtypes.iloc[0])) and len(REFERENCE) == 5
 
 
 def test_each_citys_weights_sum_to_its_eligible_labels():
@@ -360,6 +360,14 @@ BAD_INPUTS = {
     "panorama changed": ("truth.csv", set_cell("pano_id", "other"), "only ratings"),
     "stratum changed": ("truth.csv", set_cell("stratum", "agree_below"), "only ratings"),
     "stratum unknown": ("truth.csv", set_cell("stratum", "other"), "only ratings"),
+    "tags changed": ("truth.csv", set_cell("tags", '["street has a sidewalk"]'), "only ratings"),
+    "severity changed": ("truth.csv", set_cell("severity", "5"), "only ratings"),
+    "round changed": ("truth.csv", set_cell("round", "z"), "only ratings"),
+    "label_id changed": ("truth.csv", set_cell("label_id", "1"), "only ratings"),
+    "column added, with a new rating": (
+        "truth.csv", lambda d: set_cell("verdict", "incorrect")(d).assign(extra="x"), "only ratings"),
+    "column removed": ("truth.csv", lambda d: d.drop(columns="round"), "only ratings"),
+    "weight changed": ("truth.csv", set_cell("weight", "9999"), "only ratings"),
     "sampling count changed": ("cells.csv", set_cell("eligible", "9999"), "cells.csv is not the frozen file"),
     "score changed": ("reference/fold0.csv", set_cell("p_correct", "0.5"), "fold0.csv is not the frozen file"),
     "exclusion changed": ("exclusions.csv", set_cell("pano_id", "other"), "exclusions.csv is not the frozen file")}
@@ -381,6 +389,15 @@ def test_freeze_refuses_a_wrong_input_and_writes_nothing(tmp_path, name):
     file, change, message = BAD_INPUTS[name]
     edit(data / file, change)
     refused_untouched(tmp_path, command, message)
+
+
+@pytest.mark.parametrize("column, value", [
+    ("verdict", "incorrect"), ("verdict_first_rated", "correct"), ("note", "looked at again, café")])
+def test_freeze_accepts_each_column_that_may_change(tmp_path, column, value):
+    data, command = frozen_copy(tmp_path)
+    edit(data / "truth.csv", set_cell(column, value))
+    assert nb.main(command) == 0
+    assert nb.read_truth(data / "truth.csv").loc[0, column] == value
 
 
 def test_freeze_refuses_missing_files_and_documents_without_markers(tmp_path):
