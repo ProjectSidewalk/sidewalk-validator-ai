@@ -434,6 +434,75 @@ def test_preflight_tolerates_missing_panoramas_only_within_g2(r3_400, tmp_path):
     assert three["g0"]["passed"]                                         # the store fails, not G0
 
 
+def test_preflight_counts_the_rows_whose_file_is_not_the_whole_panorama(r3_400, tmp_path, monkeypatch):
+    """From the frame's size columns, before any re-cut: 1 of 400 is within G2, 3 are not, 1 mismatch + 2 missing aren't."""
+    root, panos = r3_400
+    path = os.path.join(root, "CurbRamp", "split.csv")
+    split = pd.read_csv(path, dtype=str, keep_default_na=False)
+    store = _store(tmp_path, panos)
+
+    def cut(n):
+        s = split.copy()
+        s.loc[s.index[:n], ["pano_native_w", "pano_native_h"]] = ["13312", "6656"]
+        s.to_csv(path, index=False)
+    assert _preflight(root, store)["store"]["size_mismatch_rows"] == {"CurbRamp": 0}
+    cut(1)
+    rec = _preflight(root, store)["store"]
+    assert rec["passed"] and rec["size_mismatch_rows"] == {"CurbRamp": 1}
+    two_gone = _preflight(root, _store(tmp_path / "b", panos, missing={p for _, p in panos[-2:]}))["store"]
+    assert not two_gone["passed"] and two_gone["missing_rows"]["CurbRamp"]["lost"] == 2
+    assert "together break G2" in two_gone["failures"][0] and len(two_gone["failures"]) == 1
+    cut(3)
+    three_gone = _store(tmp_path / "c", panos, missing={p for _, p in panos[-3:]})
+    unmarked = _store(tmp_path / "d", panos)
+    os.remove(os.path.join(unmarked, dg.PANO_STORE_MARKER))
+    for s, others in ((store, []), (three_gone, ["panoramas missing"]), (unmarked, ["marker"])):   # whatever the store
+        rec = _preflight(root, s)["store"]
+        assert not rec["passed"] and rec["size_mismatch_rows"] == {"CurbRamp": 3}
+        assert len(rec["failures"]) == 1 + len(others) and all(any(o in f for f in rec["failures"]) for o in others)
+        assert sum("CurbRamp 3" in f and "no way to drop" in f for f in rec["failures"]) == 1
+
+    def outage(*a):
+        raise dg.PanoStoreUnavailable("I/O error")
+    monkeypatch.setattr(cc, "locate_store", outage)
+    rec = _preflight(root, store)["store"]
+    assert rec["missing_panoramas"] is None and sum("CurbRamp 3" in f for f in rec["failures"]) == 1
+
+
+def cut_two_and_one(root):
+    """Give 2 CurbRamp rows and 1 SurfaceProblem row the native size of a cut-off file; either breaks G2 here."""
+    for t, n in (("CurbRamp", 2), ("SurfaceProblem", 1)):
+        path = os.path.join(root, t, "split.csv")
+        s = pd.read_csv(path, dtype=str, keep_default_na=False)
+        s.loc[s.index[:n], ["pano_native_w", "pano_native_h"]] = ["13312", "6656"]
+        s.to_csv(path, index=False)
+
+
+def test_preflight_counts_mismatched_rows_per_type(r3, tmp_path):
+    root, frame = r3
+    cut_two_and_one(root)
+    rec = cc.preflight(root, os.path.join(root, "rawlabels"), TYPES, mkstore(tmp_path / "s", files_of(frame)))["store"]
+    assert rec["size_mismatch_rows"] == {"CurbRamp": 2, "SurfaceProblem": 1}
+    assert "(CurbRamp 2, SurfaceProblem 1)" in rec["failures"][0]
+
+
+@pytest.mark.parametrize("break_it", ["a row dropped", "the file gone"])
+def test_preflight_records_rawlabels_it_cannot_join(r3_400, tmp_path, break_it):
+    """rawLabels other than round 3's is what G0 exists to record: a failure in preflight.json, not a traceback."""
+    root, panos = r3_400
+    pins, _ = cc.da.input_pins(root, os.path.join(root, "rawlabels"), ("CurbRamp",))
+    path = os.path.join(root, "rawlabels", "pub-a.csv")
+    raw = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if break_it == "a row dropped":
+        raw.iloc[1:].to_csv(path, index=False)
+    else:
+        os.rename(path, os.path.join(root, "rawlabels", "pub-b.csv"))
+    rec = _preflight(root, _store(tmp_path, panos), expected_pins=pins)
+    assert not rec["g0"]["passed"] and "input pins differ" in rec["g0"]["failures"][0]
+    assert "can't be joined" in rec["g0"]["failures"][1] and rec["store"]["size_mismatch_rows"] is None
+    assert rec["store"]["passed"] and rec["store"]["missing_panoramas"] == 0         # the rest is still checked
+
+
 def test_preflight_refuses_a_store_without_its_marker(r3_400, tmp_path):
     root, panos = r3_400
     store = _store(tmp_path, panos)
@@ -1172,6 +1241,20 @@ def test_submit_without_restage_reads_a_shared_store_and_needs_the_baseline_arm(
     assert "PANO_STORE=/gscratch/scrubbed/tester/shared/store" in pre and "--dependency" not in pre
     r = _dry_run(tmp_path, ARMS="4000 8000")
     assert r.returncode == 2 and "6100" in r.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")
+@pytest.mark.parametrize("restage", ["0", "1"])
+def test_submit_refuses_mismatched_rows_before_any_job(tmp_path, restage):
+    """The rows recrop will refuse are known without a store: say so before the stage job pulls 215 GB (#144)."""
+    root = str(tmp_path / "round3")
+    make_round3(root, write_stored=False)
+    cut_two_and_one(root)
+    r = _dry_run(tmp_path, RESTAGE=restage)
+    assert r.returncode == 2 and "sbatch" not in r.stdout and "stage-list" not in r.stdout
+    assert "(CurbRamp 2, SurfaceProblem 1) break G2" in r.stderr and "cannot be re-run as registered" in r.stderr
+    text = read_launcher("crop_constant_submit.sh")
+    assert text.index("size-check --root") < text.index('mkdir -p "$W/logs"')        # a real launch writes nothing either
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="no bash")

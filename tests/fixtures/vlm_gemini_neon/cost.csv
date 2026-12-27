@@ -1,0 +1,5 @@
+leg,n_calls,n_scored,n_unscored,n_failed,n_timeouts,input_tokens,output_tokens,thinking_tokens,est_cost_usd,usd_per_1000_labels,scoring_hours
+gemini-4-neon,40,40,0,0,1,2000,20,200,0.500000,12.500000,0.033333
+gemini-4-neon-fewshot4,48,48,0,0,1,2000,20,200,0.500000,10.416667,0.033333
+gemini-4-neon-rewrite,60,60,0,0,1,2000,20,200,0.500000,8.333333,0.033333
+gemini-4-neon-z2,32,32,0,0,1,2000,20,200,0.500000,15.625000,0.033333

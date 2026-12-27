@@ -1,0 +1,5 @@
+leg,key,n_expected,n_written,complete,complete_types
+gemini-4-neon,N,7572,7572,True,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem"
+gemini-4-neon-rewrite,NR,2690,2690,True,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem"
+gemini-4-neon-fewshot4,NF,1890,1890,True,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem"
+gemini-4-neon-z2,N2,1490,1490,True,"Crosswalk,CurbRamp,NoCurbRamp,Obstacle,SurfaceProblem"
