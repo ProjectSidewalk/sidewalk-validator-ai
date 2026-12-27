@@ -117,6 +117,8 @@ Three facts about this reference matter more than any metric below:
 the horizon; `placeholder_pose`: SfM pitch and roll both within 0.05° of 0; `tilt_gt2`: |pitch| or |roll| > 2°;
 `size_mismatch`: the store file's decoded size differs from the recorded `pano_width × pano_height` (the truncated
 13312×6656 files of [#144](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/144) are one case).
+This run predates #144's check, now on master: `crops` refuses a cut-off or padded file, so a rerun would leave such a
+label unscored and count it as `failure`. There is none here, so no result changes.
 Elevation is the rig-frame one, what the image shows; `per_label.csv` also carries the gravity-frame elevation.
 
 **Evidence classes, not a gate.** A Wilson lower-bound non-inferiority test cannot pass at this n: even a perfect

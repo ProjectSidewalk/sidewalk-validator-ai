@@ -3,6 +3,7 @@ reference status, the geometry flags, the rig-to-level inverse, the selection on
 served vote, the evidence classes and the report on a tiny synthetic run. No GPU, no network."""
 import doctest
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -251,9 +252,36 @@ def _packet_run(tmp_path):
     return run, maps
 
 
+def _shown_scores(text, scores):
+    """The printed forms of ``scores`` found in ``text``: 3 or more decimals and a percentage with a decimal anywhere, and
+    2 decimals and whole percents only as a number of their own, since two digits also turn up in hex ids, longer numbers
+    and issue references. Style sheets are skipped (``width: 95%``)."""
+    text = re.sub(r"<style.*?</style>", "", text, flags=re.S)
+    found = set()
+    for v in map(float, scores):
+        dec, whole = f"{v:.2f}".lstrip("0"), f"{100 * v:.0f}"
+        found |= {form for form, pattern in {
+            f"{v:.3f}": re.escape(f"{v:.3f}"), f"{100 * v:.1f}": re.escape(f"{100 * v:.1f}"),
+            f"{v:.2f}": rf"(?<![\w.])0?{re.escape(dec)}(?![\w]|\.\d)",
+            f"{whole}%": rf"(?<![\w.#&-]){whole}(?![\w-]|\.\d)"}.items() if re.search(pattern, text)}
+    return sorted(found)
+
+
+@pytest.mark.parametrize("text,found", [
+    ("p 0.98412", ["0.984"]), ("p 0.984", ["0.984"]), ("98.4%", ["98.4"]), ("p 0.98", ["0.98"]), ("p=.98.", ["0.98"]),
+    ("Card 1 (98%)", ["98%"]), ('data-p="98"', ["98%"]), ("[98,", ["98%"]), ("accuracy 0.95 or 95 %", ["0.95", "95%"]),
+    # not a score: a hex id, an issue number, longer numbers, another value, a length, the style sheet
+    ("card-m8b749981 m8c33cc95 #98 &#98;", []), ("x=0.17398&y=0.59598 1798 980 98.7 0.951 1.98 10.95", []),
+    ("font-size: .95rem; top: 98px", []), ("<style>a { width: 95%; opacity: 0.98 }</style>", []),
+])
+def test_shown_scores_finds_every_rounding_and_no_innocent_number(text, found):
+    assert _shown_scores(text, [0.98412, "0.95321"]) == found
+
+
 def test_packet_page_and_files_show_nothing_from_the_key_and_are_shuffled(tmp_path):
     """cmd_packet end to end: no vote, stratum, city, label id or score of the key in the page or the names of its files,
-    the card order says nothing about the stratum, and the page names its key by hash."""
+    cards of one type differ only in their number, id and panorama, the card order says nothing about the stratum, and
+    the page names its key by hash."""
     pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
     import hashlib
     run, maps = _packet_run(tmp_path)
@@ -267,14 +295,23 @@ def test_packet_page_and_files_show_nothing_from_the_key_and_are_shuffled(tmp_pa
     page = (out / "index.html").read_text(encoding="utf-8")
     names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
     assert len(names) == 2 + 2 * len(key) and not any("key" in n for n in names)  # index.html, items/, 2 images a card
-    # each score to 3 decimals and as a percentage, so a rounded one is caught too
-    scores = {f(float(v)) for c in ("p_correct", "served_accuracy") for v in key[c]
-              for f in ("{:.3f}".format, lambda v: f"{100 * v:.1f}")}
-    assert scores == {"0.984", "0.764", "0.953", "0.612", "98.4", "76.4", "95.3", "61.2"}
     hidden = (set(key.stratum) | set(key.ai_vote) | set(key.label_uid) | {u.split(":")[1] for u in key.label_uid}
-              | {u.split(":")[0] for u in key.label_uid} | scores | {"Disagree", "unvoted", "stratum", "ai_vote"})
+              | {u.split(":")[0] for u in key.label_uid} | {"Disagree", "unvoted", "stratum", "ai_vote"})
     text = page + "\n".join(names)
     assert [h for h in sorted(hidden) if h in text] == []
+    scores = set(key.p_correct) | set(key.served_accuracy)
+    assert {f"{float(v):.2f}" for v in scores} == {"0.98", "0.76", "0.95", "0.61"}
+    assert _shown_scores(text, scores) == []
+    # a score in any other form (one decimal, a word, a color) would make two cards of one type differ
+    cards = re.findall(r"<article.*?</article>", page, flags=re.S)
+    assert len(cards) == len(key)
+    shapes = {}
+    for i, (card, r) in enumerate(zip(cards, key.itertuples()), 1):
+        card = re.sub(r"pKey=\d{16}&", "pKey=PANO&", card.replace(f"{i:03d}_{r.item_id}", "FILE").replace(r.item_id, "ID"))
+        shapes.setdefault(r.label_type, set()).add(re.sub(rf"\bCard {i}\b", "Card N", card))
+    assert {t: len(v) for t, v in shapes.items()} == {"CurbRamp": 1, "Crosswalk": 1}
+    assert {n for n in names if n.startswith("items/")} == {
+        f"items/{i:03d}_{iid}{end}.jpg" for i, iid in enumerate(key.item_id, 1) for end in ("", "_noring")}
     assert hashlib.sha256((tmp_path / "pk_key.csv").read_bytes()).hexdigest() in page
 
     at = [page.index(f'data-id="{i}"') for i in key.item_id]
