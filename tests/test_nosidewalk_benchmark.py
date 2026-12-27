@@ -366,6 +366,10 @@ BAD_INPUTS = {
     "label_id changed": ("truth.csv", set_cell("label_id", "1"), "only ratings"),
     "column added, with a new rating": (
         "truth.csv", lambda d: set_cell("verdict", "incorrect")(d).assign(extra="x"), "only ratings"),
+    "label_uid changed": ("truth.csv", set_cell("label_uid", "cdmx:1"), "only ratings"),
+    "face_id changed": ("truth.csv", set_cell("face_id", "cdmx:1:left"), "only ratings"),
+    "column renamed": ("truth.csv", lambda d: d.rename(columns={"round": "batch"}), "only ratings"),
+    "two rows swapped": ("truth.csv", lambda d: d.iloc[[1, 0, *range(2, len(d))]], "only ratings"),
     "column removed": ("truth.csv", lambda d: d.drop(columns="round"), "only ratings"),
     "weight changed": ("truth.csv", set_cell("weight", "9999"), "only ratings"),
     "sampling count changed": ("cells.csv", set_cell("eligible", "9999"), "cells.csv is not the frozen file"),
