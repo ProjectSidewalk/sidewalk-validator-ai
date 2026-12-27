@@ -1,5 +1,7 @@
 # Split leak (issue #3): by severity and tag
 
+One seed per arm: label-level (L) seed 42, grouped (G) seed 42. These are single-seed slices, not a result over every seed.
+
 ## CurbRamp
 
 ### CurbRamp, label-level (L) seed 42, own test, by severity
@@ -52,7 +54,7 @@
 | parallel lines | 7 | 7 / 0 |  |  | 100% | 14 ⚠ thin |
 | not aligned with crosswalk | 3 | 2 / 1 |  |  | 100% | 35 ⚠ thin |
 
-### CurbRamp, test_heldout (identical rows), L - G, by severity
+### CurbRamp, test_heldout (identical rows), L seed 42 - G seed 42, by severity
 
 | Severity | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -61,7 +63,7 @@
 | 3 | 23 | 10 |  |  |  | 61% |
 | (none) | 24 | 20 |  |  |  | 83% |
 
-### CurbRamp, test_heldout (identical rows), L - G, by tag
+### CurbRamp, test_heldout (identical rows), L seed 42 - G seed 42, by tag
 
 | Tag | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -113,7 +115,7 @@
 | alternate route present | 478 | 231 / 247 | 0.879 [0.845, 0.911] | 0.816 | 37% | 2,300 |
 | unclear if needed | 181 | 61 / 120 | 0.845 [0.766, 0.916] | 0.807 | 30% | 860 |
 
-### NoCurbRamp, test_heldout (identical rows), L - G, by severity
+### NoCurbRamp, test_heldout (identical rows), L seed 42 - G seed 42, by severity
 
 | Severity | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -122,7 +124,7 @@
 | 3 | 418 | 122 | 0.903 | 0.873 | +0.030 [-0.000, +0.061] | 91% |
 | (none) | 18 | 15 |  |  |  | 50% |
 
-### NoCurbRamp, test_heldout (identical rows), L - G, by tag
+### NoCurbRamp, test_heldout (identical rows), L seed 42 - G seed 42, by tag
 
 | Tag | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -199,7 +201,7 @@
 | height difference | 10 | 7 / 3 |  |  | 40% | 74 ⚠ thin |
 | stairs | 10 | 4 / 6 |  |  | 30% | 35 ⚠ thin |
 
-### Obstacle, test_heldout (identical rows), L - G, by severity
+### Obstacle, test_heldout (identical rows), L seed 42 - G seed 42, by severity
 
 | Severity | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -208,7 +210,7 @@
 | 3 | 421 | 136 | 0.843 | 0.811 | +0.033 [+0.006, +0.061] | 54% |
 | (none) | 50 | 41 | 0.791 | 0.829 | -0.038 [-0.143, +0.082] | 78% |
 
-### Obstacle, test_heldout (identical rows), L - G, by tag
+### Obstacle, test_heldout (identical rows), L seed 42 - G seed 42, by tag
 
 | Tag | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -289,7 +291,7 @@
 | debris | 14 | 8 / 6 |  |  | 36% | 66 ⚠ thin |
 | rail/tram track | 5 | 2 / 3 |  |  | 40% | 25 ⚠ thin |
 
-### SurfaceProblem, test_heldout (identical rows), L - G, by severity
+### SurfaceProblem, test_heldout (identical rows), L seed 42 - G seed 42, by severity
 
 | Severity | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -298,7 +300,7 @@
 | 3 | 74 | 43 | 0.821 | 0.823 | -0.002 [-0.074, +0.070] | 45% |
 | (none) | 25 | 17 |  |  |  | 36% |
 
-### SurfaceProblem, test_heldout (identical rows), L - G, by tag
+### SurfaceProblem, test_heldout (identical rows), L seed 42 - G seed 42, by tag
 
 | Tag | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -367,7 +369,7 @@
 | too close to traffic | 4 | 4 / 0 |  |  | 100% | 20 ⚠ thin |
 | rail/tram track | 3 | 1 / 2 |  |  | 33% | 10 ⚠ thin |
 
-### Crosswalk, test_heldout (identical rows), L - G, by severity
+### Crosswalk, test_heldout (identical rows), L seed 42 - G seed 42, by severity
 
 | Severity | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
@@ -376,7 +378,7 @@
 | 3 | 17 | 13 |  |  |  | 65% |
 | (none) | 5 | 5 |  |  |  | 100% |
 
-### Crosswalk, test_heldout (identical rows), L - G, by tag
+### Crosswalk, test_heldout (identical rows), L seed 42 - G seed 42, by tag
 
 | Tag | n | incorrect | AUC, L | AUC, G | Δ [95% CI] | largest one-deployment share |
 |---|---:|---:|---:|---:|---:|---:|
