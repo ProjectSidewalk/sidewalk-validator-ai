@@ -1,0 +1,26 @@
+{
+ "label_type": "CurbRamp",
+ "seed": 42,
+ "epochs": 25,
+ "base_checkpoint": "facebook/dinov2-large",
+ "best_model_checkpoint": "checkpoint-4340",
+ "best_metric": "macro_f1",
+ "best_metric_value": 0.9162645878056452,
+ "id2label": {
+  "0": "correct",
+  "1": "incorrect"
+ },
+ "tilt_beta": 0.95,
+ "depth_encoder": "vitb",
+ "split_source": "split.csv",
+ "versions": {
+  "torch": "2.7.1+cu126",
+  "torchvision": "0.22.1+cu126",
+  "transformers": "4.55.0",
+  "datasets": "4.0.0",
+  "numpy": "2.2.6",
+  "pandas": "2.3.1",
+  "sklearn": "1.7.1",
+  "sidewalk-panorama-tools": "https://github.com/ProjectSidewalk/sidewalk-panorama-tools@7ce25ffbddae23d85f9976ec0a925707a0d64a89"
+ }
+}

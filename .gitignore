@@ -9,6 +9,8 @@ Signal
 # ...but not test fixtures laid out like a data directory (tests/fixtures/adjudicator/splits/<Type>/). Later rules
 # (__pycache__, *.pyc, ...) still apply under tests/fixtures.
 !/tests/fixtures/**
+# ...nor the published cards, whose folders are lower-case type names (macOS matches the rules above to them too).
+!/cards/**
 
 depth_anything_v2_metric_*.pth
 

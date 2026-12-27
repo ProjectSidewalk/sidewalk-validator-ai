@@ -1,0 +1,589 @@
+{
+ "_about": "Known failure modes for the model cards. Numbers are never typed here: each {name} is read from the file named under values when a card is rendered (hf_cards.failure_modes). $type is the label type.",
+ "first": [
+  {
+   "text": "New places: AUC falls from {t} on `test` to {h} on the deployments held out of training (drop {d}, 95% CI {lo} to {hi}). Averaged within each held-out deployment it is {w}, which is nearer to what one new deployment would see. This is one training run, not an average over seeds.",
+   "values": {
+    "t": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test"
+     },
+     "column": "auc",
+     "format": ".2f"
+    },
+    "h": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout"
+     },
+     "column": "auc",
+     "format": ".2f"
+    },
+    "d": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test"
+     },
+     "column": "diff_test_minus_heldout",
+     "format": ".3f"
+    },
+    "lo": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test"
+     },
+     "column": "diff_lo",
+     "format": ".3f"
+    },
+    "hi": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test"
+     },
+     "column": "diff_hi",
+     "format": ".3f"
+    },
+    "w": {
+     "file": "docs/retrain-2026-10/headline.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout"
+     },
+     "column": "within_city_auc",
+     "format": ".2f"
+    }
+   }
+  },
+  {
+   "text": "New countries: the only held-out deployment outside the US scored AUC {a} (n = {n}, {c} correct / {i} incorrect). One deployment cannot tell a country effect from that deployment's own streets and imagery. Check a sample of the model's votes before using it in a new country.",
+   "values": {
+    "a": {
+     "file": "docs/retrain-2026-10/per_city.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout",
+      "city": "private city A (outside the US)"
+     },
+     "column": "auc",
+     "format": ".2f"
+    },
+    "n": {
+     "file": "docs/retrain-2026-10/per_city.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout",
+      "city": "private city A (outside the US)"
+     },
+     "column": "n",
+     "format": ",d"
+    },
+    "c": {
+     "file": "docs/retrain-2026-10/per_city.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout",
+      "city": "private city A (outside the US)"
+     },
+     "column": "n_correct",
+     "format": ",d"
+    },
+    "i": {
+     "file": "docs/retrain-2026-10/per_city.csv",
+     "where": {
+      "label_type": "$type",
+      "split": "test_heldout",
+      "city": "private city A (outside the US)"
+     },
+     "column": "n_incorrect",
+     "format": ",d"
+    }
+   }
+  },
+  {
+   "text": "`incorrect` verdicts are less reliable than the `test` table suggests: reweighted to the deployment prior, {p} of them are right. The published map keeps every `incorrect` verdict below the gate.",
+   "values": {
+    "p": {
+     "file": "cards/sources/$type_lower/calibration_report.json",
+     "path": "eval.incorrect.precision",
+     "format": ".0%"
+    }
+   }
+  }
+ ],
+ "by_type": {
+  "CurbRamp": [
+   {
+    "text": "Labels an earlier model got wrong stay hard: accuracy {a} on the {n} labels of the `hard` slice ({c} of them correct labels), too few for more than a warning.",
+    "values": {
+     "a": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "accuracy",
+      "format": ".2f"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "n",
+      "format": ",d"
+     },
+     "c": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "n_correct",
+      "format": ",d"
+     }
+    }
+   }
+  ],
+  "NoCurbRamp": [
+   {
+    "text": "Labels an earlier model got wrong stay hard: AUC {a} (95% CI {lo} to {hi}) on the {n} labels of the `hard` slice.",
+    "values": {
+     "a": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "auc",
+      "format": ".2f"
+     },
+     "lo": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "auc_lo",
+      "format": ".2f"
+     },
+     "hi": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "auc_hi",
+      "format": ".2f"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/hard.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "n",
+      "format": ",d"
+     }
+    }
+   }
+  ],
+  "Obstacle": [
+   {
+    "text": "New places, by deployment: gated `correct` votes have an estimated precision of {p} over the three held-out deployments together, but {a} ({an} votes) and {b} ({bn} votes) in two of them, below the {g} gate.",
+    "values": {
+     "p": {
+      "file": "docs/retrain-2026-10/calibration.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "agree_heldout_precision",
+      "format": ".2f"
+     },
+     "a": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "precision_pooled",
+      "format": ".2f"
+     },
+     "an": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "gated",
+      "format": ",d"
+     },
+     "b": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "precision_pooled",
+      "format": ".2f"
+     },
+     "bn": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "gated",
+      "format": ",d"
+     },
+     "g": {
+      "file": "cards/sources/constants.json",
+      "path": "gate",
+      "format": ".2f"
+     }
+    }
+   },
+   {
+    "text": "Stairs: AUC {a} on {n} held-out crops tagged `stairs`, worse than chance, with {tr} such crops in training; {s} of the held-out ones come from one deployment, and their crowd labels may themselves be doubtful.",
+    "values": {
+     "a": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "stairs"
+      },
+      "column": "auc",
+      "format": ".2f"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "stairs"
+      },
+      "column": "n",
+      "format": ",d"
+     },
+     "tr": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "stairs"
+      },
+      "column": "train_n",
+      "format": ",d"
+     },
+     "s": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "stairs"
+      },
+      "column": "max_city_share",
+      "format": ".0%"
+     }
+    }
+   },
+   {
+    "text": "Its `correct` verdicts reach the gate only at a confidence of exactly {c}, where {s} of the `test` `correct` verdicts sit. A small numerical difference in serving can move verdicts across that line.",
+    "values": {
+     "c": {
+      "file": "docs/retrain-2026-10/saturation.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "agree_clears_at",
+      "format": ".1f"
+     },
+     "s": {
+      "file": "docs/retrain-2026-10/saturation.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "share_agree_at_1",
+      "format": ".0%"
+     }
+    }
+   }
+  ],
+  "SurfaceProblem": [
+   {
+    "text": "This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of {p} ({n} votes), below the {g} gate. By deployment it is {a} ({an} votes, {aw} of them wrong), {b} ({bn} votes) and {c} ({cn} votes). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.",
+    "values": {
+     "p": {
+      "file": "docs/retrain-2026-10/calibration.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "agree_heldout_precision",
+      "format": ".2f"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/calibration.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "agree_heldout_n",
+      "format": ",d"
+     },
+     "g": {
+      "file": "cards/sources/constants.json",
+      "path": "gate",
+      "format": ".2f"
+     },
+     "a": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "precision_pooled",
+      "format": ".2f"
+     },
+     "an": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "gated",
+      "format": ",d"
+     },
+     "b": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "precision_pooled",
+      "format": ".2f"
+     },
+     "bn": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "gated",
+      "format": ",d"
+     },
+     "c": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city B (US)"
+      },
+      "column": "precision_pooled",
+      "format": ".2f"
+     },
+     "cn": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city B (US)"
+      },
+      "column": "gated",
+      "format": ",d"
+     },
+     "aw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "n_wrong",
+      "format": ",d"
+     }
+    }
+   },
+   {
+    "text": "Paving and loose material, on the held-out deployments: AUC {b} for `brick/cobblestone` (n = {bn}, {bs} from one deployment), {s} for `sand/gravel` (n = {sn}) and {u} for `utility panel` (n = {un}). The model may read an unfamiliar but sound surface as a problem, or miss a real one.",
+    "values": {
+     "b": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "brick/cobblestone"
+      },
+      "column": "auc",
+      "format": ".2f"
+     },
+     "bn": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "brick/cobblestone"
+      },
+      "column": "n",
+      "format": ",d"
+     },
+     "bs": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "brick/cobblestone"
+      },
+      "column": "max_city_share",
+      "format": ".0%"
+     },
+     "s": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "sand/gravel"
+      },
+      "column": "auc",
+      "format": ".2f"
+     },
+     "sn": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "sand/gravel"
+      },
+      "column": "n",
+      "format": ",d"
+     },
+     "u": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "utility panel"
+      },
+      "column": "auc",
+      "format": ".2f"
+     },
+     "un": {
+      "file": "docs/retrain-2026-10/slices.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout",
+       "by": "tag",
+       "slice": "utility panel"
+      },
+      "column": "n",
+      "format": ",d"
+     }
+    }
+   }
+  ],
+  "Crosswalk": [
+   {
+    "text": "Small evaluation: the held-out deployments give only {n} crosswalk crops, so the interval on that AUC is wide ({lo} to {hi}).",
+    "values": {
+     "n": {
+      "file": "docs/retrain-2026-10/headline.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout"
+      },
+      "column": "n",
+      "format": ",d"
+     },
+     "lo": {
+      "file": "docs/retrain-2026-10/headline.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout"
+      },
+      "column": "auc_lo",
+      "format": ".2f"
+     },
+     "hi": {
+      "file": "docs/retrain-2026-10/headline.csv",
+      "where": {
+       "label_type": "$type",
+       "split": "test_heldout"
+      },
+      "column": "auc_hi",
+      "format": ".2f"
+     }
+    }
+   },
+   {
+    "text": "If the published cap on `incorrect` verdicts were lifted, those that reached the gate would be right {p} of the time on the held-out deployments ({k} votes), far below the gate.",
+    "values": {
+     "p": {
+      "file": "docs/retrain-2026-10/calibration.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "disagree_uncapped_heldout_precision",
+      "format": ".0%"
+     },
+     "k": {
+      "file": "docs/retrain-2026-10/calibration.csv",
+      "where": {
+       "label_type": "$type"
+      },
+      "column": "disagree_uncapped_heldout_n",
+      "format": ",d"
+     }
+    }
+   }
+  ]
+ },
+ "last": [
+  {
+   "text": "Faulty source photos: of the {rows} training and evaluation crops of all five types, {tr} were cut from truncated panorama files, so those crops are off target. Another {mm} came from files whose size disagrees with the label's record for a different reason; whether those are off target was not measured. The model can confidently confirm a wrong label on such a photo; check that the panorama file is whole before scoring.",
+   "values": {
+    "rows": {
+     "file": "docs/store-truncation-2026-12/summary.json",
+     "path": "rows",
+     "format": ",d"
+    },
+    "tr": {
+     "file": "docs/store-truncation-2026-12/summary.json",
+     "path": "status.truncated_13of16",
+     "format": ",d"
+    },
+    "mm": {
+     "file": "docs/store-truncation-2026-12/summary.json",
+     "path": "status.mismatch_other",
+     "format": ",d"
+    }
+   }
+  }
+ ]
+}

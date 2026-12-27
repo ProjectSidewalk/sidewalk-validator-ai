@@ -1,0 +1,97 @@
+{
+ "CurbRamp": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-curbramp",
+  "revision": "6791a64185caa5e99c8b65a9bd5f05a73961d919",
+  "published_from_commit": "e313251c2571cb2a585835f812eaac85b851b7b4",
+  "sha256_of_published_file": {
+   "metrics.json": "90890c86cb4d7afddcaa1f2d0049b1e5603c703c8967dcd04a91926b8604b27b",
+   "confidence_precision_map.json": "e097f568a71aae6be073629843031028c6d39b9342c396b4ab81827af0ca2ece",
+   "calibration_report.json": "1b8336687197e32e5c7144139c4705f048da15ff0d14e30c6480179ba821e26e",
+   "training_run.json": "9941ee652d0ce472f7c4f3ab69db64f3ce53401e32112931cf89bc76ea8e4219",
+   "trainer_state.json": "879d17d5f5534fc17e029cacd9a1d65220327653813db422d459c6d2a2f9c61c"
+  },
+  "sha256_of_committed_file": {
+   "metrics.json": "938392f79d7803e70cb2d71d17763340aa92b73af4cf2e3067171cdb40f2f899",
+   "confidence_precision_map.json": "a11c72b13bb1efcd64c85e1808e3f506716785c379bcf937a4565d2e34427b52",
+   "calibration_report.json": "b0ac32eacb944410a9997bdae100a33e3dd6381f5340723e48b1868980d98239",
+   "training_run.json": "cefb56956cedb53b6856ea452d2e7fb6bf0783080e3366b2e78d943204301566",
+   "trainer_state.json": "234986cb037788596b7ee4b2f30ae667cea279a90223fd49a4b3945fc94935fb"
+  }
+ },
+ "NoCurbRamp": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-nocurbramp",
+  "revision": "ca7167d9ae145e10db9eaef64b425f2abad40d8a",
+  "published_from_commit": "e313251c2571cb2a585835f812eaac85b851b7b4",
+  "sha256_of_published_file": {
+   "metrics.json": "9cac927f24c86503bcd55e330218392bae1b60a72cccff42d023baad6ae36fe0",
+   "confidence_precision_map.json": "8dc1f8309df13041bb6e027b720d41a2e0baa9491fb4e123c5e45c584dafbf26",
+   "calibration_report.json": "6c6ef9f82f319c2b05fc7fd081c9e2f99e0ed0999f25ceca238270faea651523",
+   "training_run.json": "76a5dcec53a5f9a530258127bff54147f64e76388e94a4a5c4ca204b40bdb9b4",
+   "trainer_state.json": "a1ec0b61393a5eb147f3b500cfd6532aed386188ab1a74fd4d39b8ecdba62ef1"
+  },
+  "sha256_of_committed_file": {
+   "metrics.json": "545a01d7ae0496160d2a6d850bc5723735f06861023af69fcb6a04e3cc545096",
+   "confidence_precision_map.json": "317d7f713cf1a5ca015e02c8ec6749db0c136a338355d0fd743beb2655eddcc3",
+   "calibration_report.json": "8fe00cfc995b45b2dd6a89191a4e1ed79e1bcd7558694a29e8637889755ad91e",
+   "training_run.json": "71412410a900d62e84bdcbc1ff62b5aac8c9c945f1d8c7e083b1f0390bc910c8",
+   "trainer_state.json": "ef81b4bc2e3f01bc47dd41624268e7d4c22e8946f273ceb6b05c72e0be10d3ef"
+  }
+ },
+ "Obstacle": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-obstacle",
+  "revision": "64b082c06cb7bef1943e35d707381e777793ad98",
+  "published_from_commit": "e313251c2571cb2a585835f812eaac85b851b7b4",
+  "sha256_of_published_file": {
+   "metrics.json": "55dda45675412444fef504b7de29066c87f0f1f5a64261ea6f4711ea206efed8",
+   "confidence_precision_map.json": "b76b567a9d83b8ba03478403e53c9f64556fa86f455d703288756a2fa9e1644f",
+   "calibration_report.json": "13b35049251ed0a7f0a42d8f3b3b535e703705d8cda858c647d91db91fabc2d5",
+   "training_run.json": "bca47e89d0bb2a59b235be41f857844389403abc0aa2528e53098a1db28c877e",
+   "trainer_state.json": "5cc1655dbc812e34bc372cc72581724eaed0777d301bfd6bcc13feed370c18e7"
+  },
+  "sha256_of_committed_file": {
+   "metrics.json": "675ebf7ce34228b89dccdb52775ae720dcb20a11b348060011762b089157f950",
+   "confidence_precision_map.json": "7f7a73b0de0135c886da60de5b13064bc054aabdd53499cebbf61cf0b79212c5",
+   "calibration_report.json": "81fc2366f0e980081eb07d2f45febf73e19c5be52f0048aaaea4422c78db5c09",
+   "training_run.json": "6cc62b103215820e6034cda56459ae1d97269d86fabce4b0741c704758e0c74e",
+   "trainer_state.json": "bbd181af7401d4eeb9a8dd61c9033fcefc7693c205044e9b0ce7937455b30701"
+  }
+ },
+ "SurfaceProblem": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-surfaceproblem",
+  "revision": "b5497b7111e5216b97697fda410d3f62d933a748",
+  "published_from_commit": "e313251c2571cb2a585835f812eaac85b851b7b4",
+  "sha256_of_published_file": {
+   "metrics.json": "3f2fc7a3c6c1036388b831750dfeafdc420d4767d658fdfdc8571e86a9365f0b",
+   "confidence_precision_map.json": "fa4eeec29dbcd164b1d08b43dcb877ef9b86ae19822f9b7bcf8971412742c49e",
+   "calibration_report.json": "39b07d6996ef66151d94b26c809e384a26f81d335ff338cebcc672099a62f04b",
+   "training_run.json": "9bc076029eef737fb4e2c20e80036141bc8c62babb0527c89a3bb93aa932c707",
+   "trainer_state.json": "ecc6c33177abdaa091b50b8864e7c639de085dd44fad037106e3ef1ae2164faf"
+  },
+  "sha256_of_committed_file": {
+   "metrics.json": "c3053bd87922e03979fe6bd40699bb1289616707e5782b42f1d843554f0e4145",
+   "confidence_precision_map.json": "d997131b9b177dbc6fa04e7be089f179586ee2829dd096126c50d8c5854ebd86",
+   "calibration_report.json": "58c3219ad8cd72a8ff37beff5045da3ed0db91615dcbec869f0e3d5967af52a9",
+   "training_run.json": "8957c9e36a54760f41183af89a7c2b2607d3e58984d6aee4b6d780017a566819",
+   "trainer_state.json": "910f0e24e4eb43b457c71be4de908dfe666cd315a01ce3b393fc65c7688284ec"
+  }
+ },
+ "Crosswalk": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-crosswalk",
+  "revision": "b8498b82ebeb6a4b69bfa1c2a1193a868fc97810",
+  "published_from_commit": "e313251c2571cb2a585835f812eaac85b851b7b4",
+  "sha256_of_published_file": {
+   "metrics.json": "2a7c2d66e7f7c3deef7c1ffd77bf081554950b645944ba099abdb3c5593b4496",
+   "confidence_precision_map.json": "8375e72eaffca87a2b7479c42b29e08df45fec020fa6688e1424447197e5febb",
+   "calibration_report.json": "4f3bd6565b6b798a5ccf9ab00d52909e05ba57d67c5083d541236ef839d933a5",
+   "training_run.json": "13bcc31236e26e2caab1518925a291c5ec098f3137dc8e4ca48cefe1540a606e",
+   "trainer_state.json": "64901ebce68af00b58812e726f778f2f27536d0379744774f4d5cadb22a2fa8f"
+  },
+  "sha256_of_committed_file": {
+   "metrics.json": "2c0f864c99bebfe55c742105422fda22b0785e5380844dbfa2ec32665effab8d",
+   "confidence_precision_map.json": "0c00b05cb92fe86505035ff966a56ba19cda0dad490fd32b3a0a3883f86ae5ef",
+   "calibration_report.json": "4ed97c26c853e58d7293cb26f35406f7b120a63c72286e5015d300aa65091fe4",
+   "training_run.json": "dc8930da91e7789f2b346209681f082a7a3606d80e302c67d1709be5785796fe",
+   "trainer_state.json": "6d3e701e0d5870c5c63c18200cdd73ed194f8c3c2abc370f9d3e1e218c7cfd58"
+  }
+ }
+}

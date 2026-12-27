@@ -1,0 +1,11 @@
+{
+ "best_global_step": 3438,
+ "best_metric": 0.8691801548975675,
+ "best_model_checkpoint": "checkpoint-3438",
+ "epoch": 25.0,
+ "global_step": 9550,
+ "max_steps": 9550,
+ "num_train_epochs": 25,
+ "train_batch_size": 8,
+ "logging_steps": 10
+}

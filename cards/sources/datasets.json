@@ -1,0 +1,209 @@
+{
+ "CurbRamp": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-dataset-curbramp",
+  "revision": "d396ee437b89f9bffeef3f3707461bdcfbdb6d40",
+  "n": 1585,
+  "n_distinct_images": 1585,
+  "bytes": 541600548,
+  "content_hash": "7fa86afc05a8a6e2bc8bf39c2069064ac77d4d914bc961585f361a416b6bdc6d",
+  "counts": {
+   "train": {
+    "correct": 597,
+    "incorrect": 511
+   },
+   "val": {
+    "correct": 128,
+    "incorrect": 109
+   },
+   "test": {
+    "correct": 129,
+    "incorrect": 111
+   }
+  },
+  "cities": {
+   "amsterdam": 76,
+   "blackhawk-hills-il": 2,
+   "cdmx": 25,
+   "chicago-il": 175,
+   "cliffside-park-nj": 1,
+   "columbus-oh": 13,
+   "knox-oh": 8,
+   "mendota-il": 255,
+   "newberg-or": 5,
+   "oradell-nj": 53,
+   "pittsburgh-pa": 39,
+   "seattle-wa": 257,
+   "spgg": 31,
+   "st-louis-mo": 10,
+   "teaneck-nj": 183
+  },
+  "n_other_crops": 452,
+  "holds_crops_of": "Crosswalk"
+ },
+ "NoCurbRamp": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-dataset-nocurbramp",
+  "revision": "e737c59a8ed7163588bd870016188704e6edb037",
+  "n": 9150,
+  "n_distinct_images": 9148,
+  "bytes": 3644912428,
+  "content_hash": "030c96387a028587053039a11df0607a6443f456e86a7ce7dd47abf9d161eeb0",
+  "counts": {
+   "train": {
+    "correct": 3714,
+    "incorrect": 2690
+   },
+   "val": {
+    "correct": 796,
+    "incorrect": 576
+   },
+   "test": {
+    "correct": 797,
+    "incorrect": 577
+   }
+  },
+  "cities": {
+   "amsterdam": 270,
+   "blackhawk-hills-il": 7,
+   "cdmx": 155,
+   "chicago-il": 1808,
+   "cliffside-park-nj": 12,
+   "columbus-oh": 336,
+   "knox-oh": 33,
+   "la-piedad": 4,
+   "mendota-il": 727,
+   "newberg-or": 287,
+   "oradell-nj": 135,
+   "pittsburgh-pa": 309,
+   "seattle-wa": 3595,
+   "spgg": 142,
+   "st-louis-mo": 113,
+   "teaneck-nj": 528
+  },
+  "n_other_crops": 689,
+  "holds_crops_of": "NoCurbRamp"
+ },
+ "Obstacle": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-dataset-obstacle",
+  "revision": "9fdc3c30c950455a4978fc991d2757b4f942d4d6",
+  "n": 5110,
+  "n_distinct_images": 5108,
+  "bytes": 2004495076,
+  "content_hash": "675f8290a29b6c0525449f4954be7a022acd5c5d4f68e125aed1fadfe69c2a10",
+  "counts": {
+   "train": {
+    "correct": 2062,
+    "incorrect": 1514
+   },
+   "val": {
+    "correct": 441,
+    "incorrect": 324
+   },
+   "test": {
+    "correct": 443,
+    "incorrect": 326
+   }
+  },
+  "cities": {
+   "amsterdam": 252,
+   "cdmx": 46,
+   "chicago-il": 1497,
+   "cliffside-park-nj": 18,
+   "columbus-oh": 85,
+   "knox-oh": 8,
+   "la-piedad": 4,
+   "mendota-il": 107,
+   "newberg-or": 83,
+   "oradell-nj": 69,
+   "pittsburgh-pa": 43,
+   "seattle-wa": 2122,
+   "spgg": 16,
+   "st-louis-mo": 12,
+   "teaneck-nj": 26
+  },
+  "n_other_crops": 722,
+  "holds_crops_of": "Obstacle"
+ },
+ "SurfaceProblem": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-dataset-surfaceproblem",
+  "revision": "23f32c0758861db075146e861ddd447bb674fc23",
+  "n": 6811,
+  "n_distinct_images": 6809,
+  "bytes": 2776376978,
+  "content_hash": "886c19b594a84deb06ce54c628960479c270a434a74114f36f6ead3ae3f71213",
+  "counts": {
+   "train": {
+    "correct": 2886,
+    "incorrect": 1880
+   },
+   "val": {
+    "correct": 618,
+    "incorrect": 403
+   },
+   "test": {
+    "correct": 620,
+    "incorrect": 404
+   }
+  },
+  "cities": {
+   "amsterdam": 338,
+   "blackhawk-hills-il": 4,
+   "cdmx": 88,
+   "chicago-il": 1019,
+   "cliffside-park-nj": 14,
+   "columbus-oh": 129,
+   "knox-oh": 50,
+   "la-piedad": 2,
+   "mendota-il": 319,
+   "newberg-or": 279,
+   "oradell-nj": 560,
+   "pittsburgh-pa": 207,
+   "seattle-wa": 1746,
+   "spgg": 105,
+   "st-louis-mo": 36,
+   "teaneck-nj": 311
+  },
+  "n_other_crops": 1604,
+  "holds_crops_of": "SurfaceProblem"
+ },
+ "Crosswalk": {
+  "repo": "projectsidewalk/sidewalk-validator-ai-dataset-crosswalk",
+  "revision": "1be513a0f8ae34b40f646566b808b6fc048fd635",
+  "n": 1585,
+  "n_distinct_images": 1585,
+  "bytes": 541600548,
+  "content_hash": "7fa86afc05a8a6e2bc8bf39c2069064ac77d4d914bc961585f361a416b6bdc6d",
+  "counts": {
+   "train": {
+    "correct": 597,
+    "incorrect": 511
+   },
+   "val": {
+    "correct": 128,
+    "incorrect": 109
+   },
+   "test": {
+    "correct": 129,
+    "incorrect": 111
+   }
+  },
+  "cities": {
+   "amsterdam": 76,
+   "blackhawk-hills-il": 2,
+   "cdmx": 25,
+   "chicago-il": 175,
+   "cliffside-park-nj": 1,
+   "columbus-oh": 13,
+   "knox-oh": 8,
+   "mendota-il": 255,
+   "newberg-or": 5,
+   "oradell-nj": 53,
+   "pittsburgh-pa": 39,
+   "seattle-wa": 257,
+   "spgg": 31,
+   "st-louis-mo": 10,
+   "teaneck-nj": 183
+  },
+  "n_other_crops": 452,
+  "holds_crops_of": "Crosswalk"
+ }
+}
