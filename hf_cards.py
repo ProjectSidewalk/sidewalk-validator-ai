@@ -573,6 +573,10 @@ def model_card(ctx):
     test = metrics.get("test") or {}
     name = ctx["model_repo"].split("/")[-1]
 
+    # Without a published training set, the linked dataset card describes other data: say the rule and the places here,
+    # and do not link it as training data in the front matter.
+    unpublished = bool(overrides.get("dataset_note")) and not ds.get("content_hash")
+
     results = []
     for metric_type, key, label in (("accuracy", "accuracy", "Accuracy"),
                                     ("balanced_accuracy", "balanced_accuracy", "Balanced accuracy"),
@@ -587,10 +591,13 @@ def model_card(ctx):
             "tags": ["project-sidewalk", "accessibility", "sidewalks", "street-view", "dinov2", "label-validation",
                      t.lower()],
             "metrics": ["accuracy", "roc_auc", "f1", "precision", "recall"]}
+    if unpublished:
+        del meta["datasets"]
     if results:
         meta["model-index"] = [{"name": name, "results": [{
             "task": {"type": "image-classification", "name": "Label validation"},
-            "dataset": {"type": ctx["dataset_repo"], "name": f"{name} dataset", "split": "test"},
+            "dataset": {"type": "unpublished" if unpublished else ctx["dataset_repo"],
+                        "name": f"{name} dataset" + (" (not published)" if unpublished else ""), "split": "test"},
             "metrics": results}]}]
 
     tilt = gen.get("tilt_beta", run.get("tilt_beta"))
@@ -600,8 +607,6 @@ def model_card(ctx):
     best_value = trainer.get("best_metric", run.get("best_metric_value"))
     split_rows = ds.get("split_counts") or {}
     heldout = ds.get("heldout_cities") or []
-    # Without a published training set, the linked dataset card describes other data: say the rule and the places here.
-    unpublished = bool(overrides.get("dataset_note")) and not ds.get("content_hash")
     rules = ("a label is correct when its Agree votes exceed its Disagree votes by more than 2, incorrect when its "
              "Disagree votes exceed its Agree votes by more than 1, and otherwise takes a project expert's verdict if "
              "there is one" if unpublished else "see the dataset card for the exact thresholds")
@@ -677,7 +682,10 @@ def model_card(ctx):
              "## Calibration\n",
              _calibration_section(ctx),
              "## Known failure modes and limitations\n",
-             _imagery_failure_mode(ds.get("pano_sources") or {}, places),
+             _imagery_failure_mode(ds.get("pano_sources") or {}, places,
+                                   "The training data came from every deployment with Google Street View labels except "
+                                   "the ones held out, so no other deployment is an unseen-city test."
+                                   if unpublished else ""),
              "- Test metrics are on the training class mix (about 55:45 correct:incorrect). Production traffic is "
              "mostly correct labels, so precision on `incorrect` verdicts is lower in deployment than the test "
              "table suggests; the calibrated map accounts for this, the raw metrics do not.\n"
@@ -765,7 +773,7 @@ def _provider_counts(pano_sources):
     return ", ".join(f"{pano_sources[s]:,} {s.capitalize()}" for s in sorted(pano_sources) if s not in ("gsv", ""))
 
 
-def _imagery_failure_mode(pano_sources, places="from the cities listed in the dataset card"):
+def _imagery_failure_mode(pano_sources, places="from the cities listed in the dataset card", note=""):
     """The model card's imagery bullet, keyed on ``split.csv``'s ``pano_source`` counts like :func:`imagery_sentence`.
 
     >>> _imagery_failure_mode({"gsv": 10})[:62]
@@ -776,9 +784,8 @@ def _imagery_failure_mode(pano_sources, places="from the cities listed in the da
     n = non_gsv_count(pano_sources)
     if not n:
         return ("- Trained and evaluated only on Google Street View panoramas "
-                f"{places}; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above. "
-                "The training data came from every deployment with Google Street View labels except the ones held "
-                "out, so no other deployment is an unseen-city test.\n")
+                f"{places}; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above."
+                f"{' ' + note if note else ''}\n")
     return (f"- Trained and evaluated on panoramas {places}: Google Street View "
             f"plus {_provider_counts(pano_sources)} label{'s' if n != 1 else ''} on non-GSV imagery. Performance is "
             "not reported per provider, and performance elsewhere is unmeasured beyond the held-out cities above.\n")

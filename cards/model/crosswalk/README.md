@@ -3,8 +3,6 @@ license: mit
 library_name: transformers
 pipeline_tag: image-classification
 base_model: facebook/dinov2-large
-datasets:
-  - projectsidewalk/sidewalk-validator-ai-dataset-crosswalk
 tags:
   - project-sidewalk
   - accessibility
@@ -26,8 +24,8 @@ model-index:
           type: image-classification
           name: "Label validation"
         dataset:
-          type: projectsidewalk/sidewalk-validator-ai-dataset-crosswalk
-          name: "sidewalk-validator-ai-crosswalk dataset"
+          type: unpublished
+          name: "sidewalk-validator-ai-crosswalk dataset (not published)"
           split: test
         metrics:
           - type: accuracy

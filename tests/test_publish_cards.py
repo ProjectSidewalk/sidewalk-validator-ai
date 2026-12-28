@@ -12,6 +12,7 @@ import shutil
 import pytest
 
 import hf_cards
+import hf_cards
 import publish_cards as pc
 import publish_to_hf as pub
 from conftest import require_mlcroissant
@@ -470,3 +471,15 @@ def test_no_card_file_is_gitignored():
     r = subprocess.run(["git", "-c", "core.ignorecase=true", "check-ignore", "--no-index", *files], cwd=REPO,
                        capture_output=True, text=True)
     assert r.returncode == 1 and not r.stdout, r.stdout or r.stderr
+
+
+@pytest.mark.parametrize("t", pub.LABEL_TYPES)
+def test_model_card_front_matter_does_not_claim_the_linked_dataset(t):
+    """The body says the public dataset is not this model's training data, so the metadata may not say it is."""
+    front, body = pc.model_readme(t).split("---\n", 2)[1:]
+    assert "training data" in body and f"dataset-{t.lower()}" not in front
+
+
+def test_the_every_deployment_claim_is_only_for_the_published_retrain():
+    assert "every deployment" not in hf_cards._imagery_failure_mode({"gsv": 10})
+
