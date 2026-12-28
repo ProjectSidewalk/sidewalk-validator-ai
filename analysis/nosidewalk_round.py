@@ -1148,11 +1148,12 @@ def boot_ci(df, stat, n_boot, seed):
 
 
 def weighted_auc(d, score_col):
-    """AUC of ``score_col`` for separating incorrect from correct on decided rows, weighted to the population."""
+    """AUC of ``score_col`` for separating incorrect from correct on decided rows, weighted to the population.
+    Ranks on ``-score``: ``1 - score`` ties every score below about 1e-16."""
     y = (d["verdict"] == "incorrect").astype(int)
     if y.nunique() < 2:
         return float("nan")
-    return float(roc_auc_score(y, 1 - d[score_col], sample_weight=d["weight"]))
+    return float(roc_auc_score(y, -d[score_col], sample_weight=d["weight"]))
 
 
 def within_city_weighted_auc(d, score_col, min_n=10):

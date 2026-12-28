@@ -1,0 +1,13 @@
+city_id,stratum,eligible,scored_city,scored_cell
+cdmx,agree_below,4576,249,175
+cdmx,model_incorrect,4576,249,36
+cdmx,pass,4576,249,38
+chicago-il,agree_below,14071,400,166
+chicago-il,model_incorrect,14071,400,55
+chicago-il,pass,14071,400,179
+oradell-nj,agree_below,1431,249,36
+oradell-nj,model_incorrect,1431,249,9
+oradell-nj,pass,1431,249,204
+tucson-az,agree_below,860,299,155
+tucson-az,model_incorrect,860,299,56
+tucson-az,pass,860,299,88
