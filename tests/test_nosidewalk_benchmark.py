@@ -458,3 +458,9 @@ def test_only_fitted_rows_need_usable_ids(tmp_path):
     rows = pd.read_csv(split_file(tmp_path / "s.csv"), dtype=str)
     pd.concat([rows, rows.assign(pano_id="", split="test")]).to_csv(tmp_path / "s.csv", index=False)
     assert run("--predictions", REFERENCE[0], "--split", str(tmp_path / "s.csv")) == 0
+
+
+def test_auc_ranks_scores_too_small_for_one_minus_score():
+    d = pd.DataFrame({"verdict": ["incorrect", "incorrect", "correct", "correct"], "p": [1e-24, 1e-20, 1e-18, 1e-17],
+                      "weight": 1.0})
+    assert nb.nr.weighted_auc(d, "p") == 1.0
