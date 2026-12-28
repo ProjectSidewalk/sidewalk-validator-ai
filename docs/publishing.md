@@ -77,9 +77,10 @@ What the pipeline does not record goes in `<out>/<label_type>/card_overrides.jso
 
 ```json
 {"failure_modes": ["..."], "split_seed": 42, "dataset_license": "<hub license id>", "doi": "...", "model_doi": "...",
- "rai": {"rai:dataBiases": "..."}}
+ "dataset_note": "...", "rai": {"rai:dataBiases": "..."}}
 ```
 
+`dataset_note` replaces the dataset-hash `TODO:` of a model whose training data is not published.
 Anything still unknown is written as `TODO:` (the DOI lines just say none has been minted yet). The dataset
 license is the exception: with no `dataset_license` (or `--dataset-license`), the card has no license metadata and
 no license line.
@@ -127,6 +128,44 @@ with the [RAI 1.0](https://docs.mlcommons.org/croissant/docs/croissant-rai-spec.
 - **No licence id, no `license` field.** Croissant 1.1 lists `license` (and `datePublished`, taken from the
   generation run's start) as required, and `mlcroissant` only warns when they are missing, so a file staged without
   `--dataset-license` validates with a warning but is not strictly conforming.
+
+## Cards for the repos already published
+
+[`publish_cards.py`](../publish_cards.py) is for the repos as they are on the Hub today
+([#2](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/2),
+[#7](https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/7)). It needs no weights and no crops, and can send
+only `README.md` and `croissant.json`.
+
+```bash
+python publish_cards.py fetch       # public listings and small JSON files -> cards/sources/
+python publish_cards.py render      # offline -> cards/{model,dataset,onnx}/<type>/
+python publish_cards.py push        # dry run over all 15 repos; --label_type and --what narrow it, --yes uploads
+```
+
+| folder | what it holds |
+|---|---|
+| `cards/model/` | the round-3 model cards, with known failure modes in place of the `TODO:` |
+| `cards/dataset/` | cards and Croissant files for the 2025-08 datasets. CurbRamp holds the Crosswalk crops, so it gets a warning notice and no Croissant file |
+| `cards/onnx/` | short cards for the five small ONNX models of 2025-04 |
+| `cards/failure_modes.json` | the failure modes. Each number is a pointer to a file and cell, read when a card is rendered |
+| `cards/sources/` | the published files the cards read, with the revision and sha256 of each original |
+
+`push` refuses a card that differs from a fresh render, has a `TODO:`, holds a name from the keep-out list, or describes
+another revision than the live one. It also refuses when that list is empty, as with a plain `--public-cities` file: the check
+would pass without checking anything. It compares the crops of all five datasets by sha256 and refuses a dataset card or Croissant
+file for crops that belong to another label type (`content_problems`). `holds_crops_of` in `cards/sources/datasets.json`
+records which of two equal sets is the misplaced one: a person decides that, and `fetch` keeps it. After a dataset is
+republished with `publish_to_hf.py`, set it back to the label type; that upload brings its own card, so the
+`cards/dataset/` entry is then out of date and `push` refuses it.
+
+An upload adds a revision that differs only in those card files, and the revisions sidewalk-ai-api pins are untouched.
+Afterwards, run `fetch` and `render` again so the recorded revisions are the new ones. If the Hub fails part-way, the error
+lists what was committed, what failed, what was not tried, and the commands for the rest.
+
+The Croissant files validate, but `mlcroissant` 1.1.1 cannot load records from these repos: it has no reader for WebP images.
+
+The calibration of the served maps, per label type, is in
+[`model-calibration-2026-12.md`](model-calibration-2026-12.md).
 
 ## Pushing
 

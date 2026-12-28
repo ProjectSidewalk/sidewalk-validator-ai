@@ -1,0 +1,395 @@
+{
+ "prior_deploy": {
+  "correct": 0.6263218611805422,
+  "incorrect": 0.3736781388194578
+ },
+ "fit_split": "val",
+ "eval_split": "test",
+ "prior_fit": {
+  "correct": 0.5531261986958189,
+  "incorrect": 0.44687380130418103
+ },
+ "n_fit": 2607,
+ "fit_range": {
+  "correct": {
+   "n": 1449,
+   "min_confidence": 0.50551826,
+   "max_confidence": 1.0
+  },
+  "incorrect": {
+   "n": 1158,
+   "min_confidence": 0.5001303,
+   "max_confidence": 1.0
+  }
+ },
+ "hold_back": {
+  "verdicts": [
+   "incorrect"
+  ],
+  "cap": 0.9199,
+  "reason": "first ship of a retrained revision: the deployment prior is under review (issue #56) and the revision has no production outcomes to fit on yet",
+  "uncapped_reaches_gate": {
+   "correct": true,
+   "incorrect": true
+  },
+  "uncapped_eval": {
+   "incorrect": {
+    "gate_coverage": 0.20630235922328694,
+    "gate_precision": 0.9782938577975596,
+    "gate_n": 249
+   }
+  }
+ },
+ "prior_eval": {
+  "correct": 0.5522388059701493,
+  "incorrect": 0.44776119402985076
+ },
+ "n_eval": 2613,
+ "eval": {
+  "correct": {
+   "n": 1454,
+   "weighted_share": 0.6122923301927339,
+   "precision": 0.9144545612335809,
+   "ece": 0.055316898058187625,
+   "gate_coverage": 0.4401604470871302,
+   "gate_precision": 0.972743516034083,
+   "gate_n": 627,
+   "reliability": [
+    {
+     "bin_lo": 0.5,
+     "bin_hi": 0.6,
+     "n": 16,
+     "weight": 15.749585925090635,
+     "mean_confidence": 0.5511091198447692,
+     "predicted": 0.31601046676825767,
+     "observed": 0.5760915379831344,
+     "se": 0.12496647230504107
+    },
+    {
+     "bin_lo": 0.6,
+     "bin_hi": 0.7,
+     "n": 25,
+     "weight": 24.15932417708999,
+     "mean_confidence": 0.6500049627216065,
+     "predicted": 0.4661,
+     "observed": 0.5163908674991882,
+     "se": 0.10112285621070467
+    },
+    {
+     "bin_lo": 0.7,
+     "bin_hi": 0.8,
+     "n": 36,
+     "weight": 37.53378620881985,
+     "mean_confidence": 0.7623176923298773,
+     "predicted": 0.46610000000000024,
+     "observed": 0.755419657747162,
+     "se": 0.07226458753603757
+    },
+    {
+     "bin_lo": 0.8,
+     "bin_hi": 0.85,
+     "n": 13,
+     "weight": 13.24594239500027,
+     "mean_confidence": 0.8232897359744336,
+     "predicted": 0.4882277597313701,
+     "observed": 0.6849798155250701,
+     "se": 0.13014730914683278
+    },
+    {
+     "bin_lo": 0.85,
+     "bin_hi": 0.9,
+     "n": 20,
+     "weight": 20.286187514182128,
+     "mean_confidence": 0.8766270684597158,
+     "predicted": 0.49280000000000007,
+     "observed": 0.6708902181723321,
+     "se": 0.10616493063471605
+    },
+    {
+     "bin_lo": 0.9,
+     "bin_hi": 0.95,
+     "n": 24,
+     "weight": 24.523186549364205,
+     "mean_confidence": 0.9284731477142516,
+     "predicted": 0.6309465376878703,
+     "observed": 0.6937212635416733,
+     "se": 0.09503362217434617
+    },
+    {
+     "bin_lo": 0.95,
+     "bin_hi": 0.97,
+     "n": 28,
+     "weight": 28.760185584546285,
+     "mean_confidence": 0.9606271848598447,
+     "predicted": 0.6598000000000002,
+     "observed": 0.7098252927088609,
+     "se": 0.08660186565090239
+    },
+    {
+     "bin_lo": 0.97,
+     "bin_hi": 0.98,
+     "n": 19,
+     "weight": 19.751242224728088,
+     "mean_confidence": 0.9768805783569399,
+     "predicted": 0.6598000000000002,
+     "observed": 0.7464824235757829,
+     "se": 0.1006930873197616
+    },
+    {
+     "bin_lo": 0.98,
+     "bin_hi": 0.99,
+     "n": 40,
+     "weight": 42.36999035182077,
+     "mean_confidence": 0.9853493003073112,
+     "predicted": 0.6820952886386575,
+     "observed": 0.803033270379871,
+     "se": 0.06335286556705694
+    },
+    {
+     "bin_lo": 0.99,
+     "bin_hi": 0.995,
+     "n": 45,
+     "weight": 48.040742338185154,
+     "mean_confidence": 0.992849039272497,
+     "predicted": 0.6888999999999997,
+     "observed": 0.8262833164632185,
+     "se": 0.05686106510440719
+    },
+    {
+     "bin_lo": 0.995,
+     "bin_hi": 0.999,
+     "n": 161,
+     "weight": 174.80854755928783,
+     "mean_confidence": 0.9977126741899501,
+     "predicted": 0.8036999999999996,
+     "observed": 0.875874239387003,
+     "se": 0.02611958654262487
+    },
+    {
+     "bin_lo": 0.999,
+     "bin_hi": 0.9999,
+     "n": 400,
+     "weight": 446.4696976153236,
+     "mean_confidence": 0.9996471878847197,
+     "predicted": 0.8900836367079146,
+     "observed": 0.9551388406700335,
+     "se": 0.010370963491584204
+    },
+    {
+     "bin_lo": 0.9999,
+     "bin_hi": 1.0,
+     "n": 627,
+     "weight": 704.2214403501754,
+     "mean_confidence": 0.9999694108139572,
+     "predicted": 0.9613309216481914,
+     "observed": 0.972743516034083,
+     "se": 0.00651096905583889
+    }
+   ],
+   "held_back": false
+  },
+  "incorrect": {
+   "n": 1159,
+   "weighted_share": 0.38770766980726595,
+   "precision": 0.8287154157655144,
+   "ece": 0.07820580099703899,
+   "gate_coverage": 0.0,
+   "gate_precision": null,
+   "gate_n": 0,
+   "reliability": [
+    {
+     "bin_lo": 0.5,
+     "bin_hi": 0.6,
+     "n": 16,
+     "weight": 16.04918847900005,
+     "mean_confidence": 0.547442367753703,
+     "predicted": 0.21774543281233563,
+     "observed": 0.3639956569260857,
+     "se": 0.12160010514419453
+    },
+    {
+     "bin_lo": 0.6,
+     "bin_hi": 0.7,
+     "n": 13,
+     "weight": 12.047532179362598,
+     "mean_confidence": 0.6537231198939006,
+     "predicted": 0.4732,
+     "observed": 0.623441421732603,
+     "se": 0.13587009939806005
+    },
+    {
+     "bin_lo": 0.7,
+     "bin_hi": 0.8,
+     "n": 30,
+     "weight": 27.73285828608843,
+     "mean_confidence": 0.7463678337454086,
+     "predicted": 0.47320000000000007,
+     "observed": 0.6319400809625112,
+     "se": 0.08901728201518694
+    },
+    {
+     "bin_lo": 0.8,
+     "bin_hi": 0.85,
+     "n": 17,
+     "weight": 15.385723552816419,
+     "mean_confidence": 0.830556654128391,
+     "predicted": 0.47319999999999995,
+     "observed": 0.7051421355961479,
+     "se": 0.1116760980139053
+    },
+    {
+     "bin_lo": 0.85,
+     "bin_hi": 0.9,
+     "n": 25,
+     "weight": 22.361708853633484,
+     "mean_confidence": 0.8750705810683718,
+     "predicted": 0.4732,
+     "observed": 0.7464079322612706,
+     "se": 0.08779086351664657
+    },
+    {
+     "bin_lo": 0.9,
+     "bin_hi": 0.95,
+     "n": 51,
+     "weight": 48.25438853581518,
+     "mean_confidence": 0.9281640244220323,
+     "predicted": 0.5400543545398988,
+     "observed": 0.5534321705850507,
+     "se": 0.07042414822394553
+    },
+    {
+     "bin_lo": 0.95,
+     "bin_hi": 0.97,
+     "n": 34,
+     "weight": 31.37065221345167,
+     "mean_confidence": 0.960418732836485,
+     "predicted": 0.5676,
+     "observed": 0.6384677023748483,
+     "se": 0.08329246862365743
+    },
+    {
+     "bin_lo": 0.97,
+     "bin_hi": 0.98,
+     "n": 19,
+     "weight": 17.354421793452747,
+     "mean_confidence": 0.9753917451715107,
+     "predicted": 0.5675999999999999,
+     "observed": 0.6732387829536473,
+     "se": 0.1087193044437956
+    },
+    {
+     "bin_lo": 0.98,
+     "bin_hi": 0.99,
+     "n": 51,
+     "weight": 46.15717065844926,
+     "mean_confidence": 0.9853480486830686,
+     "predicted": 0.6613010194810608,
+     "observed": 0.7051421355961479,
+     "se": 0.06447622525037526
+    },
+    {
+     "bin_lo": 0.99,
+     "bin_hi": 0.995,
+     "n": 59,
+     "weight": 51.0359380819004,
+     "mean_confidence": 0.9925158821595836,
+     "predicted": 0.7206000000000001,
+     "observed": 0.8666644987946137,
+     "se": 0.04449786160034038
+    },
+    {
+     "bin_lo": 0.995,
+     "bin_hi": 0.999,
+     "n": 136,
+     "weight": 121.28817309907487,
+     "mean_confidence": 0.9975836141074451,
+     "predicted": 0.7205999999999999,
+     "observed": 0.7568772818021805,
+     "se": 0.03710332256980196
+    },
+    {
+     "bin_lo": 0.999,
+     "bin_hi": 0.9999,
+     "n": 207,
+     "weight": 178.1442495466049,
+     "mean_confidence": 0.9996002315689878,
+     "predicted": 0.756794513430031,
+     "observed": 0.8854035019212283,
+     "se": 0.022245931664438324
+    },
+    {
+     "bin_lo": 0.9999,
+     "bin_hi": 1.0,
+     "n": 501,
+     "weight": 425.8981359267363,
+     "mean_confidence": 0.9999815422688971,
+     "predicted": 0.8849771285452932,
+     "observed": 0.9307629974361585,
+     "se": 0.011376086178668207
+    }
+   ],
+   "held_back": true
+  },
+  "overall_ece": 0.06419110128105426
+ },
+ "label_type": "NoCurbRamp",
+ "prior_source": {
+  "correct": 13030,
+  "incorrect": 7774,
+  "measured_on": "2026-10-20",
+  "source": "rawLabels of amsterdam, auckland, bayonne-fr, blackhawk-hills-il, burnaby, cdmx, chandigarh-india, chicago-il, cliffside-park-nj, clifton-nj, columbus-oh, cuenca, danville-il, detroit-mi, fort-wayne-in, gainesville-fl, hackensack-nj, houston-tx, knox-oh, la-ca, la-piedad, laurens-ia, madison-wi, maywood-nj, mendota-il, newberg-or, newport-ky, niagara-falls-ny, oradell-nj, paterson-nj, pittsburgh-pa, rancagua-chile, richmond-va, santiago-chile, sao-paulo-brazil, seattle-wa, spgg, st-louis-mo, teaneck-nj, tucson-az, vancouver-wa, virden-il, walla-walla-wa, waltham-ma, washington-dc, west-chester-pa, human votes only (and 8 non-public deployments)",
+  "cities": [
+   "amsterdam",
+   "auckland",
+   "bayonne-fr",
+   "blackhawk-hills-il",
+   "burnaby",
+   "cdmx",
+   "chandigarh-india",
+   "chicago-il",
+   "cliffside-park-nj",
+   "clifton-nj",
+   "columbus-oh",
+   "cuenca",
+   "danville-il",
+   "detroit-mi",
+   "fort-wayne-in",
+   "gainesville-fl",
+   "hackensack-nj",
+   "houston-tx",
+   "knox-oh",
+   "la-ca",
+   "la-piedad",
+   "laurens-ia",
+   "madison-wi",
+   "maywood-nj",
+   "mendota-il",
+   "newberg-or",
+   "newport-ky",
+   "niagara-falls-ny",
+   "oradell-nj",
+   "paterson-nj",
+   "pittsburgh-pa",
+   "rancagua-chile",
+   "richmond-va",
+   "santiago-chile",
+   "sao-paulo-brazil",
+   "seattle-wa",
+   "spgg",
+   "st-louis-mo",
+   "teaneck-nj",
+   "tucson-az",
+   "vancouver-wa",
+   "virden-il",
+   "walla-walla-wa",
+   "waltham-ma",
+   "washington-dc",
+   "west-chester-pa"
+  ],
+  "n_rows": 129889,
+  "city_source": {
+   "from": "--cities"
+  },
+  "n_non_public_cities": 8
+ }
+}

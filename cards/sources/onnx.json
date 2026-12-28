@@ -1,0 +1,22 @@
+{
+ "CurbRamp": {
+  "repo": "projectsidewalk/quantized_curb_ramp_dinov2_tiny_onnx",
+  "revision": "a9da393f2b41d72f5252ba9e50291168bdcfd668"
+ },
+ "NoCurbRamp": {
+  "repo": "projectsidewalk/quantized_no_curb_ramp_dinov2_tiny_onnx",
+  "revision": "9ce785c1d075ccff4cf97540976b4680dc701fcd"
+ },
+ "Obstacle": {
+  "repo": "projectsidewalk/quantized_obstacle_dinov2_tiny_onnx",
+  "revision": "0e1ed25c883a2aa1e82b015d797d7e9f7786f742"
+ },
+ "SurfaceProblem": {
+  "repo": "projectsidewalk/quantized_surface_problem_dinov2_tiny_onnx",
+  "revision": "abb3eacd9009245fd3301d01d14bdca37fb2ded1"
+ },
+ "Crosswalk": {
+  "repo": "projectsidewalk/quantized_crosswalk_dinov2_tiny_onnx",
+  "revision": "22fc5c6824703571c2d7012d46170b9c8e892bba"
+ }
+}

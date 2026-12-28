@@ -16,8 +16,10 @@ Example::
     from hf_cards import model_card, dataset_card
     text = model_card(ctx)        # ctx: the dict publish_to_hf.stage() builds from the staged files
 """
+import csv
 import json
 import math
+import os
 import re
 
 import data_generation as dg
@@ -35,6 +37,7 @@ OVERRIDE_KEYS = {
     "dataset_license": "Hub license id for the dataset (same as --dataset-license)",
     "doi": "the dataset's DOI, once minted",
     "model_doi": "the model's DOI, once minted",
+    "dataset_note": "string: what the linked dataset repo holds, when the model's own training data is not published",
     "rai": "object: Croissant RAI text that replaces generated values, keyed 'rai:<property>' (hf_croissant); "
            "applied at the next staging",
 }
@@ -441,8 +444,55 @@ def _calibration_section(ctx):
     return "\n".join(lines) + "\n"
 
 
+REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+FAILURE_MODES_FILE = os.path.join(REPO_DIR, "cards", "failure_modes.json")
+
+
+def sourced_value(spec, label_type, base=REPO_DIR):
+    """The formatted number one ``values`` entry of ``cards/failure_modes.json`` points at.
+
+    ``spec``: ``file`` (repo path), ``format`` (a format spec) and either ``where`` + ``column`` (a CSV, in which
+    exactly one row must match) or ``path`` (a dotted path into a JSON file). ``$type`` / ``$type_lower`` stand for
+    the label type. Raises ``ValueError`` when the source does not hold exactly one number there.
+
+    >>> sourced_value({"file": "docs/retrain-2026-10/headline.csv", "column": "n", "format": ",d",
+    ...                "where": {"label_type": "$type", "split": "test"}}, "CurbRamp")
+    '1,479'
+    """
+    def fill(s):
+        return str(s).replace("$type_lower", label_type.lower()).replace("$type", label_type)
+    path = os.path.join(base, fill(spec["file"]))
+    if "column" in spec:
+        with open(path, newline="", encoding="utf-8") as f:
+            rows = [r for r in csv.DictReader(f) if all(r[k] == fill(x) for k, x in spec["where"].items())]
+        if len(rows) != 1:
+            raise ValueError(f"{spec['file']}: {len(rows)} rows match {spec['where']} for {label_type}, expected 1")
+        value = rows[0][spec["column"]]
+    else:
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f)
+        for key in spec["path"].split("."):
+            value = value[key]
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number):
+        raise ValueError(f"{spec['file']}: no number for {label_type} at {spec.get('column') or spec['path']}")
+    return format(int(number) if spec["format"].endswith("d") else number, spec["format"])
+
+
+def failure_modes(label_type, path=FAILURE_MODES_FILE):
+    """The known failure modes of one round-3 model, with every number read from its source file."""
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    items = doc["first"] + doc["by_type"][label_type] + doc["last"]
+    return [i["text"].format(**{k: sourced_value(v, label_type) for k, v in i["values"].items()}) for i in items]
+
+
 def _failure_modes(overrides):
-    """Bullets from ``card_overrides.json``'s ``failure_modes``, or one TODO bullet."""
+    """Bullets from ``card_overrides.json``'s ``failure_modes``, or one TODO bullet. ``failure_modes()`` above is not
+    a fallback: it describes the round-3 models only, and a later model needs its own."""
     modes = overrides.get("failure_modes")
     if isinstance(modes, str):
         modes = [modes]
@@ -457,6 +507,40 @@ def _doi_sentence(doi, what):
     if doi:
         return f"DOI: [{doi}](https://doi.org/{doi})."
     return f"No DOI has been minted for this {what} yet."
+
+
+def _dataset_status(ds, overrides):
+    """What the linked dataset repo holds: the staged content hash, else ``dataset_note`` from the overrides, else a
+    TODO."""
+    if ds.get("content_hash"):
+        return f"(content hash `{ds['content_hash']}`)."
+    if overrides.get("dataset_note"):
+        return overrides["dataset_note"]
+    return (f"(content hash `{TODO} dataset not staged with this model; copy the hash from the dataset card`). {TODO} the "
+            "linked dataset repo holds an earlier selection; whether this model's training data is published, which "
+            "includes deployments that are not public, is a policy decision (issues #2 and #7).")
+
+
+def scored_on_text(ds, metrics):
+    """The model card's paragraph on what its scores were measured on (empty without a scored ``test`` split).
+
+    >>> scored_on_text({}, {})
+    ''
+    >>> "no labels in training" in scored_on_text({"heldout_cities": ["a"]}, {"test": {"n": 3}, "test_heldout": {"n": 2}})
+    True
+    """
+    if not (metrics.get("test") or {}).get("n"):
+        return ""
+    text = ("**What the scores were measured on.** Crops made by the same pipeline as the training crops, scored "
+            "against human votes from Project Sidewalk (the crowd's, plus project-team accounts' where the dataset "
+            "used them), not against a field audit. `test` holds "
+            "other panoramas from the deployments the model was trained on, so it says how the model does where it "
+            "has already seen data.")
+    if (metrics.get("test_heldout") or {}).get("n"):
+        n = len(ds.get("heldout_cities") or []) + (ds.get("n_non_public_heldout") or 0)
+        text += (f" `test_heldout` holds {n} deployment{'s' if n != 1 else ''} with no labels in training; it is the "
+                 "number to read before using the model in a new place.")
+    return text + " Neither split has the class mix of new labels.\n"
 
 
 def model_card(ctx):
@@ -489,6 +573,10 @@ def model_card(ctx):
     test = metrics.get("test") or {}
     name = ctx["model_repo"].split("/")[-1]
 
+    # Without a published training set, the linked dataset card describes other data: say the rule and the places here,
+    # and do not link it as training data in the front matter.
+    unpublished = bool(overrides.get("dataset_note")) and not ds.get("content_hash")
+
     results = []
     for metric_type, key, label in (("accuracy", "accuracy", "Accuracy"),
                                     ("balanced_accuracy", "balanced_accuracy", "Balanced accuracy"),
@@ -503,10 +591,13 @@ def model_card(ctx):
             "tags": ["project-sidewalk", "accessibility", "sidewalks", "street-view", "dinov2", "label-validation",
                      t.lower()],
             "metrics": ["accuracy", "roc_auc", "f1", "precision", "recall"]}
+    if unpublished:
+        del meta["datasets"]
     if results:
         meta["model-index"] = [{"name": name, "results": [{
             "task": {"type": "image-classification", "name": "Label validation"},
-            "dataset": {"type": ctx["dataset_repo"], "name": f"{name} dataset", "split": "test"},
+            "dataset": {"type": "unpublished" if unpublished else ctx["dataset_repo"],
+                        "name": f"{name} dataset" + (" (not published)" if unpublished else ""), "split": "test"},
             "metrics": results}]}]
 
     tilt = gen.get("tilt_beta", run.get("tilt_beta"))
@@ -516,6 +607,14 @@ def model_card(ctx):
     best_value = trainer.get("best_metric", run.get("best_metric_value"))
     split_rows = ds.get("split_counts") or {}
     heldout = ds.get("heldout_cities") or []
+    rules = ("a label is correct when its Agree votes exceed its Disagree votes by more than 2, incorrect when its "
+             "Disagree votes exceed its Agree votes by more than 1, and otherwise takes a project expert's verdict if "
+             "there is one" if unpublished else "see the dataset card for the exact thresholds")
+    places = "from the cities listed in the dataset card"
+    if unpublished:
+        places = ("from Project Sidewalk deployments (the list under Calibration is where the class mix was counted, not "
+                  "the list of training deployments" + (f": it includes the held-out {', '.join(heldout)}" if heldout else "")
+                  + ")")
 
     parts = [yaml_front_matter(meta), f"# {name}\n",
              f"A binary image classifier that checks one crowdsourced [Project Sidewalk](https://projectsidewalk.org) "
@@ -534,13 +633,10 @@ def model_card(ctx):
              "imagery that is not a label-centred crop made the same way as the training crops.\n",
              "## Training data\n",
              f"[`{ctx['dataset_repo']}`](https://huggingface.co/datasets/{ctx['dataset_repo']}) "
-             f"(content hash `{ds.get('content_hash') or TODO + ' dataset not staged with this model; copy the hash from the dataset card'}`)."
-             + ("" if ds.get("content_hash") else f" {TODO} the linked dataset repo holds an earlier selection; whether "
-                "this model's training data is published, which includes deployments that are not public, is a "
-                "policy decision (issues #2 and #7).")
+             + _dataset_status(ds, overrides)
              + " Labels are taken as correct "
-             f"or incorrect from **human** validation votes only (AI votes excluded); see the dataset card for the "
-             f"exact thresholds. Split sizes: train {fmt(split_rows.get('train'))}, val {fmt(split_rows.get('val'))}, "
+             f"or incorrect from **human** validation votes only (AI votes excluded); {rules}. "
+             f"Split sizes: train {fmt(split_rows.get('train'))}, val {fmt(split_rows.get('val'))}, "
              f"test {fmt(split_rows.get('test'))}"
              + (f", test_heldout {fmt(split_rows.get('test_heldout'))} ({_city_list_text(heldout, ds.get('n_non_public_heldout'))})"
                 if heldout or ds.get("n_non_public_heldout") else "")
@@ -581,11 +677,15 @@ def model_card(ctx):
              "## Evaluation\n",
              "From `metrics.json` (`evaluate.py`), on the best checkpoint. The verdict is the argmax with ties going "
              "to `correct`, as in the API.\n",
+             scored_on_text(ds, metrics),
              _metrics_section(metrics),
              "## Calibration\n",
              _calibration_section(ctx),
              "## Known failure modes and limitations\n",
-             _imagery_failure_mode(ds.get("pano_sources") or {}),
+             _imagery_failure_mode(ds.get("pano_sources") or {}, places,
+                                   "The training data came from every deployment with Google Street View labels except "
+                                   "the ones held out, so no other deployment is an unseen-city test."
+                                   if unpublished else ""),
              "- Test metrics are on the training class mix (about 55:45 correct:incorrect). Production traffic is "
              "mostly correct labels, so precision on `incorrect` verdicts is lower in deployment than the test "
              "table suggests; the calibrated map accounts for this, the raw metrics do not.\n"
@@ -673,7 +773,7 @@ def _provider_counts(pano_sources):
     return ", ".join(f"{pano_sources[s]:,} {s.capitalize()}" for s in sorted(pano_sources) if s not in ("gsv", ""))
 
 
-def _imagery_failure_mode(pano_sources):
+def _imagery_failure_mode(pano_sources, places="from the cities listed in the dataset card", note=""):
     """The model card's imagery bullet, keyed on ``split.csv``'s ``pano_source`` counts like :func:`imagery_sentence`.
 
     >>> _imagery_failure_mode({"gsv": 10})[:62]
@@ -683,9 +783,10 @@ def _imagery_failure_mode(pano_sources):
     """
     n = non_gsv_count(pano_sources)
     if not n:
-        return ("- Trained and evaluated only on Google Street View panoramas from the cities listed in the dataset "
-                "card; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above.\n")
-    return (f"- Trained and evaluated on panoramas from the cities listed in the dataset card: Google Street View "
+        return ("- Trained and evaluated only on Google Street View panoramas "
+                f"{places}; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above."
+                f"{' ' + note if note else ''}\n")
+    return (f"- Trained and evaluated on panoramas {places}: Google Street View "
             f"plus {_provider_counts(pano_sources)} label{'s' if n != 1 else ''} on non-GSV imagery. Performance is "
             "not reported per provider, and performance elsewhere is unmeasured beyond the held-out cities above.\n")
 

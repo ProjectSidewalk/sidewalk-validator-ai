@@ -1,0 +1,195 @@
+{
+ "@context": {
+  "@language": "en",
+  "@vocab": "https://schema.org/",
+  "arrayShape": "cr:arrayShape",
+  "citeAs": "cr:citeAs",
+  "column": "cr:column",
+  "conformsTo": "dct:conformsTo",
+  "containedIn": "cr:containedIn",
+  "cr": "http://mlcommons.org/croissant/",
+  "rai": "http://mlcommons.org/croissant/RAI/",
+  "data": {
+   "@id": "cr:data",
+   "@type": "@json"
+  },
+  "dataType": {
+   "@id": "cr:dataType",
+   "@type": "@vocab"
+  },
+  "dct": "http://purl.org/dc/terms/",
+  "description": {
+   "@container": "@language"
+  },
+  "equivalentProperty": "cr:equivalentProperty",
+  "examples": {
+   "@id": "cr:examples",
+   "@type": "@json"
+  },
+  "extract": "cr:extract",
+  "field": "cr:field",
+  "fileProperty": "cr:fileProperty",
+  "fileObject": "cr:fileObject",
+  "fileSet": "cr:fileSet",
+  "format": "cr:format",
+  "includes": "cr:includes",
+  "isArray": "cr:isArray",
+  "isLiveDataset": "cr:isLiveDataset",
+  "jsonPath": "cr:jsonPath",
+  "key": "cr:key",
+  "md5": "cr:md5",
+  "name": {
+   "@container": "@language"
+  },
+  "parentField": "cr:parentField",
+  "path": "cr:path",
+  "recordSet": "cr:recordSet",
+  "references": "cr:references",
+  "regex": "cr:regex",
+  "repeated": "cr:repeated",
+  "replace": "cr:replace",
+  "samplingRate": "cr:samplingRate",
+  "sc": "https://schema.org/",
+  "separator": "cr:separator",
+  "source": "cr:source",
+  "subField": "cr:subField",
+  "transform": "cr:transform"
+ },
+ "@type": "sc:Dataset",
+ "name": "sidewalk-validator-ai-dataset-crosswalk",
+ "description": "Street-level crops of Project Sidewalk Crosswalk labels, marked correct or incorrect from validation votes. First upload, 2025-08-16. 1585 crops; content hash 7fa86afc05a8a6e2bc8bf39c2069064ac77d4d914bc961585f361a416b6bdc6d. Records cannot be loaded with mlcroissant 1.1.1, which has no reader for the WebP images in this repo; download the files instead.",
+ "conformsTo": [
+  "http://mlcommons.org/croissant/1.1",
+  "http://mlcommons.org/croissant/RAI/1.0"
+ ],
+ "url": "https://huggingface.co/datasets/projectsidewalk/sidewalk-validator-ai-dataset-crosswalk",
+ "version": "1.0.0+7fa86afc05a8",
+ "citeAs": "@inproceedings{saha2019projectsidewalk,\n  author    = {Saha, Manaswi and Saugstad, Michael and Maddali, Hanuma Teja and Zeng, Aileen and Holland, Ryan and Bower, Steven and Dash, Aditya and Chen, Sage and Li, Anthony and Hara, Kotaro and Froehlich, Jon},\n  title     = {Project Sidewalk: A Web-based Crowdsourcing Tool for Collecting Sidewalk Accessibility Data at Scale},\n  booktitle = {Proceedings of the 2019 CHI Conference on Human Factors in Computing Systems},\n  year      = {2019},\n  doi       = {10.1145/3290605.3300292}\n}",
+ "creator": {
+  "@type": "sc:Organization",
+  "name": "Project Sidewalk, Makeability Lab, University of Washington",
+  "url": "https://projectsidewalk.org"
+ },
+ "keywords": [
+  "accessibility",
+  "sidewalks",
+  "street view",
+  "crowdsourcing",
+  "Crosswalk"
+ ],
+ "distribution": [
+  {
+   "@type": "cr:FileObject",
+   "@id": "repo",
+   "name": "repo",
+   "description": "The Hugging Face repository.",
+   "contentUrl": "https://huggingface.co/datasets/projectsidewalk/sidewalk-validator-ai-dataset-crosswalk",
+   "encodingFormat": "git+https",
+   "sha256": "main"
+  },
+  {
+   "@type": "cr:FileSet",
+   "@id": "crop-files",
+   "name": "crop-files",
+   "description": "The WebP crops.",
+   "containedIn": {
+    "@id": "repo"
+   },
+   "encodingFormat": "image/webp",
+   "includes": "*/*/*.webp"
+  }
+ ],
+ "recordSet": [
+  {
+   "@type": "cr:RecordSet",
+   "@id": "crops",
+   "name": "crops",
+   "description": "The crops, by path.",
+   "field": [
+    {
+     "@type": "cr:Field",
+     "@id": "crops/image",
+     "name": "image",
+     "description": "The crop.",
+     "dataType": "sc:ImageObject",
+     "source": {
+      "fileSet": {
+       "@id": "crop-files"
+      },
+      "extract": {
+       "fileProperty": "content"
+      }
+     }
+    },
+    {
+     "@type": "cr:Field",
+     "@id": "crops/path",
+     "name": "path",
+     "description": "Path within the repository.",
+     "dataType": "sc:Text",
+     "source": {
+      "fileSet": {
+       "@id": "crop-files"
+      },
+      "extract": {
+       "fileProperty": "fullpath"
+      }
+     }
+    },
+    {
+     "@type": "cr:Field",
+     "@id": "crops/split",
+     "name": "split",
+     "description": "Split, from the first path component.",
+     "dataType": "sc:Text",
+     "source": {
+      "fileSet": {
+       "@id": "crop-files"
+      },
+      "extract": {
+       "fileProperty": "fullpath"
+      },
+      "transform": {
+       "regex": "^(?:.*/)?([^/]+)/[^/]+/[^/]+\\.webp$"
+      }
+     }
+    },
+    {
+     "@type": "cr:Field",
+     "@id": "crops/label_class",
+     "name": "label_class",
+     "description": "Class, from the second path component.",
+     "dataType": "sc:Text",
+     "source": {
+      "fileSet": {
+       "@id": "crop-files"
+      },
+      "extract": {
+       "fileProperty": "fullpath"
+      },
+      "transform": {
+       "regex": "^(?:.*/)?([^/]+)/[^/]+\\.webp$"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "datePublished": "2025-08-16",
+ "rai:dataCollection": "Crosswalk labels and their validation vote counts were read from Project Sidewalk's rawLabels exports. Panoramas are Google Street View. Capture dates were not recorded.",
+ "rai:dataCollectionType": [
+  "User-generated content data",
+  "Web API"
+ ],
+ "rai:dataCollectionMissingData": "Labels without a decisive vote margin were left out. The number left out was not recorded.",
+ "rai:dataPreprocessingProtocol": "Each Google Street View panorama was resized to 8192×4096 and a 2048² perspective view with a 90° field of view was rendered in the label's compass direction, looking level (pitch 0). Depth Anything V2 (metric, VKITTI, ViT-L) gave the depth at the label, the crop reaches 6100 / depth pixels each way from the label (cut at the view's edge), and its long side was resized to 640 px. split_data.py shuffled the files of each class and cut them 70/15/15, one file at a time.",
+ "rai:dataAnnotationProtocol": "A label is incorrect when its Disagree count exceeds its Agree count by more than 1, and correct when its Agree count exceeds its Disagree count by more than 2. Everything else is left out. The code then drew correct labels at random, up to 55% of the selection, and labels whose crop could not be made were lost afterwards. In the published files 53.9% are correct, not 55%: why was not recorded. Either way the class balance is not how often labels are right.",
+ "rai:dataAnnotationPlatform": "Project Sidewalk's validation interfaces (https://projectsidewalk.org), in which users vote Agree, Disagree or Unsure on labels.",
+ "rai:annotatorDemographics": "No annotator demographics or user identifiers are included in this dataset's files.",
+ "rai:machineAnnotationTools": "Depth Anything V2 (metric, VKITTI, ViT-L) sized each crop. Votes by the AI validator account were not excluded from the vote counts.",
+ "rai:dataUseCases": "Training and evaluating validators for Project Sidewalk Crosswalk labels, and research on crowd label quality. Not suitable for estimating how common a feature is in a city: labels exist where volunteers chose to label, and the classes are rebalanced.",
+ "rai:dataLimitations": "Related images can sit in different splits. The split ignored panoramas, so two labels from one panorama can be in train and test. Scores measured on this test split are likely too high. Votes by the AI validator are not excluded. The rule used the platform's total vote counts, which include votes of the SidewalkAI account if it had voted on the label by then. The current models were not trained on this. They use other crops: corrected for camera tilt, centred on the label vertically too, sized with another depth model, from more deployments. Little is recorded. There is no file of votes, panorama ids, capture dates or random seed, so none is given here, and the selection cannot be reproduced exactly. Coverage is uneven. Labels exist where volunteers chose to label, and a few deployments supply most crops.",
+ "rai:dataBiases": "Labels exist where volunteers chose to label, a few deployments supply most crops, only labels with a decisive vote margin are included, and the classes are rebalanced.",
+ "rai:personalSensitiveInformation": "Crops are street-level imagery that can show pedestrians, vehicles (number plates included) and building fronts.",
+ "rai:dataSocialImpact": "The data is for training and evaluating validators of crowdsourced sidewalk accessibility labels. A validator's errors can hide correct labels or keep wrong ones in the accessibility data built from them, so it is one input to label quality, not a replacement for human validation."
+}
