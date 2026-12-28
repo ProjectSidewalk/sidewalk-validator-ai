@@ -135,7 +135,7 @@ The map is fitted on the validation split, which also selected the checkpoint, s
 
 ## Known failure modes and limitations
 
-- Trained and evaluated only on Google Street View panoramas from Project Sidewalk deployments (the list under Calibration is where the class mix was counted, not the list of training deployments: it includes the held-out tucson-az); performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above.
+- Trained and evaluated only on Google Street View panoramas from Project Sidewalk deployments (the list under Calibration is where the class mix was counted, not the list of training deployments: it includes the held-out tucson-az); performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above. The training data came from every deployment with Google Street View labels except the ones held out, so no other deployment is an unseen-city test.
 
 - Test metrics are on the training class mix (about 55:45 correct:incorrect). Production traffic is mostly correct labels, so precision on `incorrect` verdicts is lower in deployment than the test table suggests; the calibrated map accounts for this, the raw metrics do not.
 - The `hard` slice is small; read its numbers with wide error bars.

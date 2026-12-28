@@ -776,7 +776,9 @@ def _imagery_failure_mode(pano_sources, places="from the cities listed in the da
     n = non_gsv_count(pano_sources)
     if not n:
         return ("- Trained and evaluated only on Google Street View panoramas "
-                f"{places}; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above.\n")
+                f"{places}; performance elsewhere, and on other imagery, is unmeasured beyond the held-out cities above. "
+                "The training data came from every deployment with Google Street View labels except the ones held "
+                "out, so no other deployment is an unseen-city test.\n")
     return (f"- Trained and evaluated on panoramas {places}: Google Street View "
             f"plus {_provider_counts(pano_sources)} label{'s' if n != 1 else ''} on non-GSV imagery. Performance is "
             "not reported per provider, and performance elsewhere is unmeasured beyond the held-out cities above.\n")
