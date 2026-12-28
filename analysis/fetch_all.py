@@ -151,6 +151,10 @@ def main(argv=None, get=None):
         if missing:
             sys.exit(f"not public (or unknown) in {CITIES_API}: {', '.join(missing)}")
         pub = [c for c in pub if c["city_id"] in want]
+        others = sorted(n[:-4] for n in os.listdir(cache) if n.endswith(".csv") and n[:-4] not in want)
+        if others:
+            sys.exit(f"{cache} already holds CSVs of {len(others)} other cities (e.g. {others[0]}). cities.json would "
+                     f"list only {', '.join(want)}, and training reads that list. Use an empty directory.")
     # The shape data_generation.py reads and writes as <rawlabels-cache>/cities.json.
     listing = {"fetched_on": date.today().isoformat(), "url": CITIES_API, "cities": pub}
     if types:
