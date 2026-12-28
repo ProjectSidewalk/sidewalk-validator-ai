@@ -127,3 +127,16 @@ def test_request_errors_fall_back_to_tiles(tmp_path, capsys):
 def test_doctests():
     result = doctest.testmod(fa)
     assert result.attempted > 0 and result.failed == 0
+
+
+def test_cities_does_not_shrink_the_listing_of_a_fuller_cache(tmp_path):
+    fa.main([str(tmp_path)], get=stub([]))
+    before = (tmp_path / "cities.json").read_text()
+    with pytest.raises(SystemExit, match="holds CSVs of 1 other cities"):
+        fa.main([str(tmp_path), "--cities", "alpha"], get=stub([]))
+    assert (tmp_path / "cities.json").read_text() == before
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    for _ in range(2):  # a repeat tops up its own cache
+        fa.main([str(fresh), "--cities", "alpha"], get=stub([]))
+    assert [c["city_id"] for c in json.loads((fresh / "cities.json").read_text())["cities"]] == ["alpha"]
