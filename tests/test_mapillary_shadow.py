@@ -323,6 +323,8 @@ def test_a_retry_of_some_labels_keeps_the_rows_of_the_others(tmp_path, monkeypat
     bad.clear()
     assert crops(out, "--limit", "2").status.to_dict() == {"m:1": "ok", "m:2": "ok", "m:3": "error:ValueError"}
     assert json.load(open(out / "crops_run.json"))["status_counts"] == {"ok": 2, "error:ValueError": 1}
+    (out / "crops" / "m_2.webp").unlink()                       # an ok row without its crop is not kept, tried or not
+    assert crops(out, "--limit", "1").status.to_dict() == {"m:1": "ok", "m:3": "error:ValueError"}
 
 
 def test_a_retry_that_only_finds_other_statuses_still_finishes(tmp_path, monkeypatch):
