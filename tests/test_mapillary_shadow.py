@@ -316,6 +316,15 @@ def test_a_retry_with_a_new_crop_writes_every_row_and_a_new_record(tmp_path, mon
     assert json.load(open(out / "crops_run.json"))["status_counts"] == {"ok": 2, "error:ValueError": 1}
 
 
+def test_a_retry_of_some_labels_keeps_the_rows_of_the_others(tmp_path, monkeypatch):
+    crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
+    before = crops(out, "--limit", "1").status.to_dict()        # m:1 is ok already: nothing to retry
+    assert before == {"m:1": "ok", "m:2": "error:ValueError", "m:3": "error:ValueError"}
+    bad.clear()
+    assert crops(out, "--limit", "2").status.to_dict() == {"m:1": "ok", "m:2": "ok", "m:3": "error:ValueError"}
+    assert json.load(open(out / "crops_run.json"))["status_counts"] == {"ok": 2, "error:ValueError": 1}
+
+
 def test_a_retry_that_only_finds_other_statuses_still_finishes(tmp_path, monkeypatch):
     crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
     monkeypatch.setattr(ae.dg, "read_store_panorama", lambda *a: ("no_pano", {"pano_path": None}))

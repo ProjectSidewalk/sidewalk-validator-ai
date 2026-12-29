@@ -540,23 +540,26 @@ def cmd_crops(args):
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
     # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
     os.makedirs(crops_dir, exist_ok=True)
+    # rows that are retried are dropped; a failed row of a label this run does not try (--limit, --cities) stays
+    kept = (pd.DataFrame(columns=MANIFEST_COLUMNS) if old is None else
+            old[old.label_uid.isin(done) | ((old.status != "ok") & ~old.label_uid.isin(todo.label_uid))])
 
     def start():
         """Make --out the folder of this run: its settings, no crops_run.json (which means a finished run) and a
-        manifest of the crops it keeps."""
+        manifest of the rows it keeps."""
         with open(settings_path, "w") as f:
             json.dump(settings, f)
         if os.path.exists(crops_run_path):
             os.remove(crops_run_path)
-        kept = pd.DataFrame(columns=MANIFEST_COLUMNS) if old is None else old[old.label_uid.isin(done)]
-        kept.to_csv(manifest_path, index=False)  # failed rows are dropped: they are retried
+        kept.to_csv(manifest_path, index=False)
+
     # a finished folder stays as it was until this run has a crop to add or has finished too
     finished = old is not None and os.path.exists(crops_run_path) and len(done) == (old.status == "ok").sum()
     waiting = []  # the rows of this run until then
     if not finished:
         start()
     if old is not None:
-        print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
+        print(f"resuming: {len(done)} crops already ok, {len(old) - len(kept)} rows retried")
     last = (None, None, None)
     # a stage that stopped early must not become a run of no_pano rows: stop after MAX_CONSECUTIVE_MISSING_PANOS
     # panoramas in a row with a status in MISSING_STATUSES, ignoring panoramas known to be missing before this run
