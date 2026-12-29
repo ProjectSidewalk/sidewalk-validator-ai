@@ -485,7 +485,10 @@ def sourced_value(spec, label_type, base=REPO_DIR):
             raise ValueError(f"{spec['file']}: {len(rows)} rows match {spec['where']} for {label_type}, expected 1")
         value = sum(int(r[spec["column"]]) for r in rows) if spec.get("sum") else rows[0][spec["column"]]
         if spec.get("right_of"):
-            value = 1 - value / sum(int(r[spec["right_of"]]) for r in rows)
+            total = sum(int(r[spec["right_of"]]) for r in rows)
+            if not (spec.get("sum") and total):
+                raise ValueError(f"{spec['file']}: right_of needs \"sum\": true and a total above 0 for {label_type}")
+            value = 1 - value / total
     else:
         with open(path, encoding="utf-8") as f:
             value = json.load(f)

@@ -447,6 +447,35 @@ def _num_or_none(v):
     return None if np.isnan(f) else f
 
 
+def _recorded_crop_settings(out, settings_path, crops_run_path):
+    """The settings the crops in ``out`` were cut with: ``crops_settings.json``, or for a folder finished before that file
+    existed its ``crops_run.json``. Exits when there is neither, or when the first (which may be hand-written) is not exact."""
+    if os.path.exists(settings_path):
+        try:
+            with open(settings_path) as f:
+                s = json.load(f)
+        except ValueError:
+            s = None
+        if not (isinstance(s, dict) and set(s) == {"fixed_crop_half_px", "level_with_pose", "tilt_beta"}
+                and (s["fixed_crop_half_px"] is None or type(s["fixed_crop_half_px"]) is int)
+                and type(s["level_with_pose"]) is bool and type(s["tilt_beta"]) in (int, float)):
+            sys.exit(f"{settings_path} must hold exactly fixed_crop_half_px (a whole number or null), level_with_pose (true "
+                     f"or false) and tilt_beta (a number)")
+        return s
+    if os.path.exists(crops_run_path):
+        with open(crops_run_path) as f:
+            run = json.load(f)
+        levelled = bool(run.get("level_with_pose"))
+        # an older levelled run recorded the --tilt-beta it did not use
+        return {"fixed_crop_half_px": run.get("fixed_crop_half_px"), "level_with_pose": levelled,
+                "tilt_beta": 1.0 if levelled else run["tilt_beta"]}
+    sys.exit(f"{out} holds crops but no record of how they were cut. Use another --out, or write crops_settings.json there "
+             f"by hand, from the ok rows of its manifest.csv and not from this run's flags: "
+             '{"fixed_crop_half_px": N, "level_with_pose": true or false, "tilt_beta": B}. '
+             "N is crop_half_px if it is the same in every row, else null; level_with_pose is true if human Mapillary rows "
+             "have tilt_applied 1; B is the rows' tilt_beta")
+
+
 def cmd_crops(args):
     """Cut one crop per label from the staged store copy, exactly as data_generation.py cuts a training crop
     (``read_store_panorama`` -> ``create_perspective_crop`` -> ``save_webp``), resumable on ``manifest.csv``."""
@@ -493,26 +522,27 @@ def cmd_crops(args):
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
     # what a resume must share with the crops it keeps; written before the first crop, so a stopped run has it too
-    settings = {"fixed_crop_half_px": fixed, "level_with_pose": bool(args.level_with_pose)}
+    settings = {"fixed_crop_half_px": fixed, "level_with_pose": bool(args.level_with_pose),
+                "tilt_beta": 1.0 if args.level_with_pose else args.tilt_beta}  # as in the rows
     settings_path = os.path.join(args.out, "crops_settings.json")
     if done:
-        record = next((p for p in (settings_path, crops_run_path) if os.path.exists(p)), None)
-        if record is None:
-            sys.exit(f"{args.out} holds crops but no record of how they were cut (crops_settings.json); use another --out, "
-                     f"or write that file by hand if you know: {json.dumps(settings)} is what this run asks for")
-        with open(record) as f:
-            before = json.load(f)
-        if before.get("fixed_crop_half_px") != fixed:
-            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before.get('fixed_crop_half_px')}; this "
+        before = _recorded_crop_settings(args.out, settings_path, crops_run_path)
+        if before["fixed_crop_half_px"] != fixed:
+            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before['fixed_crop_half_px']}; this "
                      f"run asks for {fixed}")
-        if bool(before.get("level_with_pose")) != settings["level_with_pose"]:
+        if before["level_with_pose"] != settings["level_with_pose"]:
             sys.exit(f"{args.out} holds crops cut {'without' if args.level_with_pose else 'with'} --level-with-pose; use "
                      f"another --out for this run")
+        if before["tilt_beta"] != settings["tilt_beta"]:
+            sys.exit(f"{args.out} holds crops cut with --tilt-beta {before['tilt_beta']}; this run asks for "
+                     f"{settings['tilt_beta']}")
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
     # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
     os.makedirs(crops_dir, exist_ok=True)
     with open(settings_path, "w") as f:
         json.dump(settings, f)
+    if os.path.exists(crops_run_path):  # it means a finished run; this one is not yet. The settings above now stand for it
+        os.remove(crops_run_path)
     if old is None:
         pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
     else:
@@ -614,8 +644,7 @@ def cmd_crops(args):
                  f"No crops_run.json written; the manifest is resumable once the cause is fixed")
     run = {"labels": args.labels, "labels_sha256": sha256_file(args.labels), "pano_store": os.path.abspath(args.pano_store),
            "pano_store_marker": open(os.path.join(args.pano_store, dg.PANO_STORE_MARKER)).readline().strip(),
-           "tilt_beta": 1.0 if args.level_with_pose else args.tilt_beta,  # as in the rows
-           "level_with_pose": bool(args.level_with_pose), "depth_encoder": None if fixed is not None else "vitb",
+           "tilt_beta": settings["tilt_beta"], "level_with_pose": settings["level_with_pose"], "depth_encoder": None if fixed is not None else "vitb",
            "fixed_crop_half_px": fixed, "renderer": "torch" if device else "numpy",
            "package_source": dg.package_source(), "status_counts_this_run": dict(status_counts),
            "size_unverified_this_run": unverified,

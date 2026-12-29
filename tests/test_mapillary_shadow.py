@@ -196,7 +196,8 @@ def _stop_after_one_label(monkeypatch, crops, out, *flags):
 @pytest.mark.parametrize("first,second,match", [
     ((), ("--level-with-pose",), "cut without --level-with-pose"),
     (("--level-with-pose",), (), "cut with --level-with-pose"),
-    ((), ("--fixed-crop-half-px", "300"), "cut with --fixed-crop-half-px 512; this run asks for 300")])
+    ((), ("--fixed-crop-half-px", "300"), "cut with --fixed-crop-half-px 512; this run asks for 300"),
+    ((), ("--tilt-beta", "1.0"), "cut with --tilt-beta 0.95; this run asks for 1.0")])
 def test_crops_refuses_to_resume_under_other_settings(tmp_path, monkeypatch, first, second, match, finished, pose):
     """A resume keeps the crops it finds, so a folder of one setting must not be finished, and recorded, as another. A
     run that was stopped has no crops_run.json. The refused folder stays as it was, failed rows included."""
@@ -210,35 +211,87 @@ def test_crops_refuses_to_resume_under_other_settings(tmp_path, monkeypatch, fir
     with pytest.raises(SystemExit, match=match):
         crops(out, *second)
     assert _files(out) == kept
-    assert crops(out, *first).status["m:1"] == "ok"             # the same settings still resume
+    resumed = crops(out, *first).status                         # the same settings still resume
+    assert resumed["m:1"] == "ok" and resumed["m:2"] == ("no_pose" if finished and first else "ok")
     assert json.load(open(out / "crops_run.json"))["level_with_pose"] is bool(first)
 
 
 def test_a_folder_from_before_the_settings_file_still_resumes_by_its_run_record(tmp_path):
+    """The record of an older levelled run may hold the --tilt-beta default, which its crops did not use."""
+    crops = _crops_inputs(tmp_path)
+    for name, flags, other in (("a", (), ("--level-with-pose",)), ("b", ("--level-with-pose",), ())):
+        out = tmp_path / name
+        crops(out, *flags)
+        (out / "crops_settings.json").unlink()
+        record = json.load(open(out / "crops_run.json"))
+        json.dump(dict(record, tilt_beta=0.95), open(out / "crops_run.json", "w"))
+        with pytest.raises(SystemExit, match="--level-with-pose; use another"):
+            crops(out, *other)
+        assert crops(out, *flags).status["m:1"] == "ok"
+        assert json.load(open(out / "crops_settings.json"))["tilt_beta"] == (1.0 if flags else 0.95)
+    out = tmp_path / "c"
+    crops(out)
+    (out / "crops_settings.json").unlink()
+    with pytest.raises(SystemExit, match="cut with --tilt-beta 0.95"):
+        crops(out, "--tilt-beta", "0.5")
+
+
+@pytest.mark.parametrize("first,second", [((), ("--level-with-pose",)), (("--level-with-pose",), ())])
+def test_a_folder_without_a_record_is_refused_with_advice_from_its_rows(tmp_path, monkeypatch, first, second):
+    """The message must not offer this run's own settings: pasted, they would open the folder to any run."""
+    crops = _crops_inputs(tmp_path, second_pose=(3.0, -2.5))
+    out = tmp_path / "out"
+    _stop_after_one_label(monkeypatch, crops, out, *first)
+    (out / "crops_settings.json").unlink()
+    kept = _files(out)
+    for flags in (first, second):
+        with pytest.raises(SystemExit) as e:
+            crops(out, *flags)
+        text = str(e.value)
+        assert "no record of how they were cut" in text and "not from this run's flags" in text
+        assert all(c in text for c in ("manifest.csv", "crop_half_px", "tilt_applied", "tilt_beta"))
+        assert "512" not in text and _files(out) == kept
+    row = pd.read_csv(out / "manifest.csv").iloc[0]             # the advice, followed
+    (out / "crops_settings.json").write_text(json.dumps({"fixed_crop_half_px": int(row.crop_half_px), "tilt_beta": row.tilt_beta,
+                                                         "level_with_pose": bool(row.tilt_applied == 1)}))
+    with pytest.raises(SystemExit, match="--level-with-pose; use another"):
+        crops(out, *second)
+    assert (crops(out, *first).status == "ok").all()
+
+
+@pytest.mark.parametrize("text", [
+    '{"level-with-pose": true, "fixed_crop_half_px": 512, "tilt_beta": 0.95}', '{"level_with_pose": false, "tilt_beta": 0.95}',
+    '{"level_with_pose": false, "fixed_crop_half_px": 512, "tilt_beta": 0.95, "note": 1}',
+    '{"level_with_pose": "false", "fixed_crop_half_px": 512, "tilt_beta": 0.95}',
+    '{"level_with_pose": false, "fixed_crop_half_px": "512", "tilt_beta": 0.95}',
+    '{"level_with_pose": false, "fixed_crop_half_px": 512, "tilt_beta": "0.95"}',
+    '{"level_with_pose": false, "fixed_crop_half_px": 512, "tilt_beta": true}', '[]', '{"level_with'])
+def test_a_settings_file_that_is_not_exactly_right_is_refused(tmp_path, text):
     crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
     crops(out)
-    (out / "crops_settings.json").unlink()
-    with pytest.raises(SystemExit, match="cut without --level-with-pose"):
-        crops(out, "--level-with-pose")
-    crops(out)
-    (out / "crops_settings.json").unlink()
-    (out / "crops_run.json").unlink()
+    (out / "crops_settings.json").write_text(text)
     kept = _files(out)
-    with pytest.raises(SystemExit, match="no record of how they were cut"):
+    with pytest.raises(SystemExit, match="crops_settings.json must hold exactly"):
         crops(out)
     assert _files(out) == kept
 
 
-def test_the_newer_settings_win_over_an_older_run_record(tmp_path):
-    """A folder with no ok crop may be started again under other settings; its old crops_run.json is then out of date."""
-    crops = _crops_inputs(tmp_path, (None, None))
+@pytest.mark.parametrize("crash", [False, True])
+def test_a_restarted_run_removes_the_old_run_record(tmp_path, monkeypatch, crash):
+    """crops_run.json means a finished run, so it may not outlive a restart that stops. After a crash between writing the
+    settings and removing it, the settings win."""
+    crops = _crops_inputs(tmp_path, (None, None))               # no pose: a levelled run cuts nothing
     out = tmp_path / "out"
     assert (crops(out, "--level-with-pose").status == "no_pose").all()
     stale = (out / "crops_run.json").read_bytes()
+    _stop_after_one_label(monkeypatch, crops, out)
+    if crash:
+        (out / "crops_run.json").write_bytes(stale)
+    with pytest.raises(SystemExit, match="cut without --level-with-pose"):
+        crops(out, "--level-with-pose")
     assert (crops(out).status == "ok").all()
-    (out / "crops_run.json").write_bytes(stale)                 # as if the second run had been stopped
-    assert (crops(out).status == "ok").all()
+    assert json.load(open(out / "crops_run.json"))["level_with_pose"] is False
 
 
 def test_a_crop_size_out_of_range_leaves_the_folder_as_it_was(tmp_path):

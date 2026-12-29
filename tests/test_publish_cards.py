@@ -185,13 +185,18 @@ def test_counted_votes_agree_with_the_two_retrain_tables(t):
         assert float(r["precision_raw"]) == pytest.approx(1 - int(r["n_wrong"]) / int(r["gated"]))
 
 
-def test_a_sum_adds_every_matching_row_and_needs_one():
+def test_a_sum_adds_every_matching_row_and_needs_one(tmp_path):
     spec = {"file": "docs/retrain-2026-10/gate_per_city.csv", "column": "n_wrong", "format": ",d", "sum": True,
             "where": {"label_type": "$type", "prior": "file", "split": "test_heldout"}}
     assert hf_cards.sourced_value(spec, "Obstacle") == "34"
     assert hf_cards.sourced_value(dict(spec, right_of="gated", format=".4f"), "Obstacle") == f"{291 / 325:.4f}"
     with pytest.raises(ValueError, match="0 rows match"):
         hf_cards.sourced_value(dict(spec, where={"label_type": "nope"}), "Obstacle")
+    with pytest.raises(ValueError, match="right_of needs"):
+        hf_cards.sourced_value(dict(spec, right_of="gated", sum=False, where=dict(spec["where"], city="tucson-az")), "Obstacle")
+    (tmp_path / "t.csv").write_text("n_wrong,gated\n0,0\n")
+    with pytest.raises(ValueError, match="total above 0"):
+        hf_cards.sourced_value(dict(spec, file="t.csv", where={}, right_of="gated"), "Obstacle", base=str(tmp_path))
 
 
 # --- wording and thresholds of the model cards ------------------------------------------------------------------------
