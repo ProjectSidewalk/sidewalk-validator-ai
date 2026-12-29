@@ -3,6 +3,7 @@ reference status, the geometry flags, the rig-to-level inverse, the selection on
 served vote, the evidence classes and the report on a tiny synthetic run. No GPU, no network."""
 import doctest
 import json
+import os
 import re
 
 import numpy as np
@@ -156,6 +157,11 @@ def _crops_inputs(tmp_path):
     return crops
 
 
+def _files(folder):
+    """Every file under ``folder`` with its bytes."""
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
 def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
     crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
@@ -180,12 +186,68 @@ def test_crops_refuses_to_resume_the_other_arm(tmp_path, first, second, finished
     record = out / "crops_run.json"
     if not finished:
         record.unlink()
+    kept = _files(out)
     with pytest.raises(SystemExit, match="level-with-pose"):
         crops(out, *second)
-    assert record.exists() == finished
-    if finished:
-        assert json.load(open(record))["level_with_pose"] is bool(first)
+    assert _files(out) == kept                                  # the refused folder is as it was, failed rows included
     pd.testing.assert_frame_equal(crops(out, *first), before)   # the same arm still resumes
+
+
+@pytest.mark.parametrize("flags,match", [
+    (("--fixed-crop-half-px", "300"), "holds crops cut with --fixed-crop-half-px 512; this run asks for 300"),
+    (("--fixed-crop-half-px", "0"), "must be 1 to")])
+def test_a_refused_resume_leaves_the_folder_as_it_was(tmp_path, flags, match):
+    """The failed rows are dropped, to be retried, only once nothing can refuse the run any more."""
+    crops = _crops_inputs(tmp_path)
+    out = tmp_path / "out"
+    crops(out, "--level-with-pose")
+    kept = _files(out)
+    with pytest.raises(SystemExit, match=match):
+        crops(out, "--level-with-pose", *flags)
+    assert _files(out) == kept
+
+
+def test_the_record_of_a_crops_run_decides_over_its_rows(tmp_path):
+    """The rows only stand in for a missing crops_run.json."""
+    crops = _crops_inputs(tmp_path)
+    out = tmp_path / "out"
+    crops(out)
+    record = json.load(open(out / "crops_run.json"))
+    json.dump(dict(record, level_with_pose=True), open(out / "crops_run.json", "w"))
+    with pytest.raises(SystemExit, match="cut with --level-with-pose"):
+        crops(out)
+
+
+def test_the_record_of_a_levelled_run_has_the_beta_of_its_rows(tmp_path):
+    crops = _crops_inputs(tmp_path)
+    for out, flags, beta in ((tmp_path / "a", ("--level-with-pose",), 1.0), (tmp_path / "b", (), 0.95)):
+        rows = crops(out, *flags)
+        assert json.load(open(out / "crops_run.json"))["tilt_beta"] == beta == float(rows.loc["m:1", "tilt_beta"])
+
+
+def test_a_bar_in_a_table_cell_is_escaped():
+    """An unescaped | starts a new cell, and GitHub does not render a table whose header and rule differ in cells."""
+    assert ms.md_table(["type", "median |Δ|"], [["a|b", 1]]) == "| type | median \\|Δ\\| |\n|---|---:|\n| a\\|b | 1 |"
+    lines = open(os.path.join(ms.REPO_ROOT, "docs", "mapillary-shadow-2026-12", "tables.md"), encoding="utf-8").read().split("\n")
+    rules = [i for i, line in enumerate(lines) if line.startswith("|---")]
+    assert len(rules) > 5
+    for i in rules:
+        assert len(re.findall(r"(?<!\\)\|", lines[i - 1])) == lines[i].count("|"), lines[i - 1]
+
+
+def test_review_sheet_guard_fails_in_ci_and_skips_elsewhere(monkeypatch):
+    import sys
+
+    from conftest import require_review_sheet
+    monkeypatch.setitem(sys.modules, "sidewalk_panorama_tools", None)          # import now raises ImportError
+    outcomes = []
+    for value in ("1", None):
+        monkeypatch.setenv("REQUIRE_REVIEW_SHEET", value) if value else monkeypatch.delenv("REQUIRE_REVIEW_SHEET")
+        try:
+            require_review_sheet()
+        except BaseException as e:      # noqa: B036 (pytest's outcomes are BaseException subclasses)
+            outcomes.append(type(e))
+    assert outcomes == [pytest.fail.Exception, pytest.skip.Exception]
 
 
 @pytest.mark.parametrize("source", ["gsv", "panoramax"])

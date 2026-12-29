@@ -121,8 +121,9 @@ This run predates #144's check, now on master: `crops` refuses a cut-off or padd
 label unscored and count it as `failure`. There is none here, so no result changes.
 Elevation is the rig-frame one, what the image shows; `per_label.csv` also carries the gravity-frame elevation.
 
-**Evidence classes, not a gate.** A Wilson lower-bound non-inferiority test cannot pass at this n: even a perfect
-classifier needs 35 correct Agrees in a row to put the lower bound at 0.90 (45 for 0.92). Each type is therefore
+**Evidence classes, not a gate.** A Wilson lower-bound non-inferiority test needs 35 correct Agrees with none wrong to
+put the lower bound at 0.90 (45 for 0.92). Only CurbRamp has that many referenced Agrees (52), and one false one leaves
+its bound at 0.899; the other four types have too few for any result to pass. Each type is therefore
 classed `failure` (Wilson **upper** bound on Agree precision < 0.90, or ≥ 2 false Agrees inside one flag with Agree
 precision there < 0.80), `supported` (Wilson lower bound ≥ 0.90), or `underpowered` (no evidence of failure).
 
@@ -156,7 +157,7 @@ summaries here quote it.
 |---|---:|---:|---:|---:|---|
 | CurbRamp | 931 | 616 | 315 | 66% | Richmond 88%, Laurens 59%, Juneau 86% |
 | NoCurbRamp | 201 | 2 | 199 | 1% | Laurens 0%, Richmond 15% |
-| Obstacle | 68 | 8 | 60 | 12% | Laurens 13%, Richmond 5% |
+| Obstacle | 68 | 8 | 60 | 12% | Laurens 13%, Richmond 5%, Juneau 1 of 2 |
 | SurfaceProblem | 1,176 | 751 | 425 | 64% | Laurens 68%, Richmond 29% |
 | Crosswalk | 170 | 129 | 41 | 76% | Richmond 91%, Laurens 10%, Juneau 75% |
 

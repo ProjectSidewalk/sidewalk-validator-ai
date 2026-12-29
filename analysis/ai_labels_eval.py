@@ -470,8 +470,7 @@ def cmd_crops(args):
               f"the consecutive-missing stop)")
     manifest_path = os.path.join(args.out, "manifest.csv")
     crops_dir = os.path.join(args.out, "crops")
-    os.makedirs(crops_dir, exist_ok=True)
-    done = set()
+    done, old = set(), None
     if os.path.exists(manifest_path):
         old = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
         ok = old[(old.status == "ok") & old.crop_path.map(lambda p: os.path.exists(os.path.join(args.out, p)))]
@@ -485,11 +484,8 @@ def cmd_crops(args):
         # puts all the failed rows back to back), as data_generation.py does
         gone = pd.concat([old[old.status.isin(dg.MISSING_STATUSES)], cut_rows])
         known_missing = set(zip(gone.city, gone.pano_id))
-        old[old.label_uid.isin(done)].to_csv(manifest_path, index=False)  # drop failed rows: they are retried
-        print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
     else:
         known_missing = set()
-        pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
     todo = labels[~labels.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="mergesort")
     device = dg.resolve_device(args.allow_cpu)
     fixed = args.fixed_crop_half_px
@@ -497,7 +493,8 @@ def cmd_crops(args):
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
     if done:
-        # only a levelled run tilts a human Mapillary crop. The rows say so also when a stopped run left no crops_run.json
+        # only a levelled run tilts a human Mapillary crop. The rows say so also when a stopped run left no
+        # crops_run.json, unless every pose so far is exactly 0: then the levelled run is refused too, not mixed
         levelled = bool(((ok.author == "human") & (ok.pano_source.str.lower() == "mapillary")
                          & (ok.tilt_applied == "1")).any())
         if os.path.exists(crops_run_path):
@@ -511,6 +508,13 @@ def cmd_crops(args):
             sys.exit(f"{args.out} holds crops cut {'with' if levelled else 'without'} --level-with-pose; use another "
                      f"--out for this run")
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
+    # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
+    os.makedirs(crops_dir, exist_ok=True)
+    if old is None:
+        pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
+    else:
+        old[old.label_uid.isin(done)].to_csv(manifest_path, index=False)  # drop failed rows: they are retried
+        print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
     last = (None, None, None)
     # a stage that stopped early must not become a run of no_pano rows: stop after MAX_CONSECUTIVE_MISSING_PANOS
     # panoramas in a row with a status in MISSING_STATUSES, ignoring panoramas known to be missing before this run
@@ -607,7 +611,8 @@ def cmd_crops(args):
                  f"No crops_run.json written; the manifest is resumable once the cause is fixed")
     run = {"labels": args.labels, "labels_sha256": sha256_file(args.labels), "pano_store": os.path.abspath(args.pano_store),
            "pano_store_marker": open(os.path.join(args.pano_store, dg.PANO_STORE_MARKER)).readline().strip(),
-           "tilt_beta": args.tilt_beta, "level_with_pose": bool(args.level_with_pose), "depth_encoder": None if fixed is not None else "vitb",
+           "tilt_beta": 1.0 if args.level_with_pose else args.tilt_beta,  # as in the rows
+           "level_with_pose": bool(args.level_with_pose), "depth_encoder": None if fixed is not None else "vitb",
            "fixed_crop_half_px": fixed, "renderer": "torch" if device else "numpy",
            "package_source": dg.package_source(), "status_counts_this_run": dict(status_counts),
            "size_unverified_this_run": unverified,

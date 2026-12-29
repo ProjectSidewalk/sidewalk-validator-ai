@@ -27,7 +27,7 @@ No human-placed label of the five types in: evansdale-ia.
 
 ### Store coverage and panorama facts (per city)
 
-| city | panos | missing from store | undecodable / not 2:1 | size ≠ recorded | labels with no pano (permanent AI failure) | recorded pano sizes | placeholder-level poses | |pitch| or |roll| > 2° | |pitch| median / p95 | |roll| median / p95 |
+| city | panos | missing from store | undecodable / not 2:1 | size ≠ recorded | labels with no pano (permanent AI failure) | recorded pano sizes | placeholder-level poses | \|pitch\| or \|roll\| > 2° | \|pitch\| median / p95 | \|roll\| median / p95 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | juneau-ak | 16 | 0 | 0 | 0 | 0 | 8000×4000: 16 | 0 | 7 | 0.68 / 3.64 | 1.04 / 3.34 |
 | laurens-ia | 737 | 0 | 0 | 0 | 0 | 5760×2880: 737 | 4 | 585 | 1.34 / 3.52 | 2.91 / 5.56 |
@@ -168,7 +168,7 @@ By the number of human votes:
 
 Each label scored twice: as served (rig frame, untilted) and levelled with the SfM pose around the same rig pixel. Δ = levelled − served p(correct).
 
-| type | labels | mean Δ p(correct) | median |Δ| | Agree → not | not → Agree | Agree rate served | Agree rate levelled | referenced | Agree hits served | Agree hits levelled | AUC served | AUC levelled |
+| type | labels | mean Δ p(correct) | median \|Δ\| | Agree → not | not → Agree | Agree rate served | Agree rate levelled | referenced | Agree hits served | Agree hits levelled | AUC served | AUC levelled |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | CurbRamp | 635 | +0.0034 | 0.0000 | 19 | 21 | 64% | 65% | 57 | 39/39 | 35/36 | — | — |
 | NoCurbRamp | 141 | -0.0132 | 0.0012 | 1 | 0 | 1% | 0% | 31 | 0/0 | 0/0 | — | — |

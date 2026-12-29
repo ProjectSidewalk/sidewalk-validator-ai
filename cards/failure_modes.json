@@ -189,7 +189,7 @@
   ],
   "Obstacle": [
    {
-    "text": "New places, by deployment: over the three held-out deployments together, gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior; as counted, {w} of the {n} votes were wrong. In two of them it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong) and {b} against {br} ({bw} of {bn} wrong), below the {g} gate either way.",
+    "text": "New places, by deployment: over the three held-out deployments together, gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior, but only {r} as counted ({w} of {n} votes wrong), which is below the {g} gate. In two of them it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong) and {b} against {br} ({bw} of {bn} wrong), below the {g} gate either way.",
     "values": {
      "p": {
       "file": "docs/retrain-2026-10/calibration.csv",
@@ -198,6 +198,18 @@
       },
       "column": "agree_heldout_precision",
       "format": ".2f"
+     },
+     "r": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "n_wrong",
+      "sum": true,
+      "format": ".2f",
+      "right_of": "gated"
      },
      "w": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -389,7 +401,7 @@
   ],
   "SurfaceProblem": [
    {
-    "text": "This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior, below the {g} gate; as counted, {w} of the {n} votes were wrong. By deployment it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong), {b} against {br} ({bw} of {bn} wrong) and {c} against {cr} ({cw} of {cn} wrong). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.",
+    "text": "This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior and {r} as counted ({w} of {n} votes wrong), both below the {g} gate. By deployment it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong), {b} against {br} ({bw} of {bn} wrong) and {c} against {cr} ({cw} of {cn} wrong). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.",
     "values": {
      "p": {
       "file": "docs/retrain-2026-10/calibration.csv",
@@ -398,6 +410,18 @@
       },
       "column": "agree_heldout_precision",
       "format": ".2f"
+     },
+     "r": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "n_wrong",
+      "sum": true,
+      "format": ".2f",
+      "right_of": "gated"
      },
      "g": {
       "file": "cards/sources/constants.json",

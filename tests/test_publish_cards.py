@@ -100,14 +100,17 @@ def test_failure_modes_cover_the_known_weak_spots():
     surface = " ".join(hf_cards.failure_modes("SurfaceProblem"))
     assert "0.90 on `test` to 0.71" in surface and "0.54 for `brick/cobblestone`" in surface
     assert "outside the US scored AUC 0.61" in surface
-    assert ("precision of 0.89 when reweighted to the deployment prior, below the 0.92 gate; as counted, 45 of the 178 votes "
-            "were wrong") in surface
+    assert ("precision of 0.89 when reweighted to the deployment prior and 0.75 as counted (45 of 178 votes wrong), both "
+            "below the 0.92 gate") in surface
     assert ("0.62 reweighted against 0.37 as counted (34 of 54 votes wrong), 0.80 against 0.60 (2 of 5 wrong) and 0.97 "
             "against 0.92 (9 of 119 wrong)") in surface
     assert "does let its gated `correct` verdicts vote" in surface
     obstacle = " ".join(hf_cards.failure_modes("Obstacle"))
-    assert "precision of 0.97 when reweighted to the deployment prior; as counted, 34 of the 325 votes were wrong" in obstacle
+    assert ("precision of 0.97 when reweighted to the deployment prior, but only 0.90 as counted (34 of 325 votes wrong), "
+            "which is below the 0.92 gate") in obstacle
     assert ("0.74 reweighted against 0.43 as counted (12 of 21 votes wrong) and 0.89 against 0.69 (11 of 35 wrong)") in obstacle
+    assert ("right 64% of the time on the held-out deployments (32 votes, reweighted to the deployment prior)"
+            in " ".join(hf_cards.failure_modes("Crosswalk")))
     for t in TYPES:
         text = _text("model", t)
         assert "New countries:" in text and "Google Street View" in text and "What the scores were measured on" in text
@@ -135,9 +138,9 @@ def test_the_model_card_still_flags_what_nobody_filled_in():
 FAILURE_NUMBERS = {
     "CurbRamp": "0.97 0.91 0.060 0.034 0.091 0.84 0.82 284 116 168 61% 0.48 23 22 64,465 452 166",
     "NoCurbRamp": "0.93 0.88 0.052 0.023 0.082 0.86 0.80 125 4 121 83% 0.64 0.53 0.75 90 64,465 452 166",
-    "Obstacle": "0.88 0.87 0.015 0.010 0.040 0.79 0.67 993 83 910 75% 0.97 34 325 0.74 0.43 12 21 0.89 0.69 11 35 0.92 0.40 47 35 83% 1.0 46% "
+    "Obstacle": "0.88 0.87 0.015 0.010 0.040 0.79 0.67 993 83 910 75% 0.97 0.90 34 325 0.92 0.74 0.43 12 21 0.89 0.69 11 35 0.92 0.40 47 35 83% 1.0 46% "
                 "64,465 452 166",
-    "SurfaceProblem": "0.90 0.71 0.185 0.147 0.225 0.68 0.61 356 142 214 72% 0.89 0.92 45 178 0.62 0.37 34 54 0.80 0.60 2 5 "
+    "SurfaceProblem": "0.90 0.71 0.185 0.147 0.225 0.68 0.61 356 142 214 72% 0.89 0.75 45 178 0.92 0.62 0.37 34 54 0.80 0.60 2 5 "
                       "0.97 0.92 9 119 "
                       "0.54 288 93% 0.61 80 0.46 68 64,465 452 166",
     "Crosswalk": "0.98 0.94 0.039 0.004 0.085 0.95 0.89 45 29 16 79% 138 0.90 0.98 64% 32 64,465 452 166"}
@@ -186,6 +189,7 @@ def test_a_sum_adds_every_matching_row_and_needs_one():
     spec = {"file": "docs/retrain-2026-10/gate_per_city.csv", "column": "n_wrong", "format": ",d", "sum": True,
             "where": {"label_type": "$type", "prior": "file", "split": "test_heldout"}}
     assert hf_cards.sourced_value(spec, "Obstacle") == "34"
+    assert hf_cards.sourced_value(dict(spec, right_of="gated", format=".4f"), "Obstacle") == f"{291 / 325:.4f}"
     with pytest.raises(ValueError, match="0 rows match"):
         hf_cards.sourced_value(dict(spec, where={"label_type": "nope"}), "Obstacle")
 

@@ -468,7 +468,8 @@ def sourced_value(spec, label_type, base=REPO_DIR):
     ``spec``: ``file`` (repo path), ``format`` (a format spec) and either ``where`` + ``column`` (a CSV, in which
     exactly one row must match) or ``path`` (a dotted path into a JSON file). ``$type`` / ``$type_lower`` stand for
     the label type. ``"sum": true`` with a CSV adds the column over every matching row (counts only: a rate does not
-    add). Raises ``ValueError`` when the source does not hold exactly one number there, or none to add.
+    add); with ``"right_of": "<column>"`` too, ``column`` counts the wrong ones among that other column's, and the value
+    is the share that is right. Raises ``ValueError`` when the source does not hold exactly one number there, or none to add.
 
     >>> sourced_value({"file": "docs/retrain-2026-10/headline.csv", "column": "n", "format": ",d",
     ...                "where": {"label_type": "$type", "split": "test"}}, "CurbRamp")
@@ -483,6 +484,8 @@ def sourced_value(spec, label_type, base=REPO_DIR):
         if len(rows) != 1 and not (spec.get("sum") and rows):
             raise ValueError(f"{spec['file']}: {len(rows)} rows match {spec['where']} for {label_type}, expected 1")
         value = sum(int(r[spec["column"]]) for r in rows) if spec.get("sum") else rows[0][spec["column"]]
+        if spec.get("right_of"):
+            value = 1 - value / sum(int(r[spec["right_of"]]) for r in rows)
     else:
         with open(path, encoding="utf-8") as f:
             value = json.load(f)

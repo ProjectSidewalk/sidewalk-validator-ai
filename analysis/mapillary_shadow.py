@@ -450,8 +450,9 @@ def _ci(x, lo, hi, nd=3):
 
 
 def md_table(header, rows):
+    header, *rows = [[str(c).replace("|", "\\|") for c in r] for r in [header, *rows]]  # a bare | would start a new cell
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" if i == 0 else "---:" for i in range(len(header))) + "|"]
-    out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    out += ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join(out)
 
 
