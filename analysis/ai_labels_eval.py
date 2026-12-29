@@ -472,8 +472,9 @@ def _recorded_crop_settings(out, settings_path, crops_run_path):
     sys.exit(f"{out} holds crops but no record of how they were cut. Use another --out, or write crops_settings.json there "
              f"by hand, from the ok rows of its manifest.csv and not from this run's flags: "
              '{"fixed_crop_half_px": N, "level_with_pose": true or false, "tilt_beta": B}. '
-             "N is crop_half_px if it is the same in every row, else null; level_with_pose is true if human Mapillary rows "
-             "have tilt_applied 1; B is the rows' tilt_beta")
+             "N is null if the ok rows have a depth_m, else their crop_half_px; level_with_pose is true if human Mapillary "
+             "rows have tilt_beta 1.0 and the run was not given --tilt-beta 1.0; B is the rows' tilt_beta; if unsure, use "
+             "another --out")
 
 
 def cmd_crops(args):
@@ -541,7 +542,10 @@ def cmd_crops(args):
     os.makedirs(crops_dir, exist_ok=True)
     with open(settings_path, "w") as f:
         json.dump(settings, f)
+    earlier_run = None
     if os.path.exists(crops_run_path):  # it means a finished run; this one is not yet. The settings above now stand for it
+        with open(crops_run_path) as f:
+            earlier_run = f.read()
         os.remove(crops_run_path)
     if old is None:
         pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
@@ -640,8 +644,12 @@ def cmd_crops(args):
                       f"~{el / i * (len(todo) - i) / 60:.0f} min left", flush=True)
     # a run shorter than MAX_CONSECUTIVE_ERRORS (--limit 20, a small resume) never trips the stop above
     if status_counts and all(s.startswith("error:") for s in status_counts):
+        kept = bool(done and earlier_run)  # the same crops as before, and every other label tried: still a finished folder
+        if kept:
+            with open(crops_run_path, "w") as f:
+                f.write(earlier_run)
         sys.exit(f"STOP: every label this run failed ({dict(status_counts)}); the traceback above says why. "
-                 f"No crops_run.json written; the manifest is resumable once the cause is fixed")
+                 f"{'The earlier crops_run.json is kept' if kept else 'No crops_run.json written'}; the manifest is resumable once the cause is fixed")
     run = {"labels": args.labels, "labels_sha256": sha256_file(args.labels), "pano_store": os.path.abspath(args.pano_store),
            "pano_store_marker": open(os.path.join(args.pano_store, dg.PANO_STORE_MARKER)).readline().strip(),
            "tilt_beta": settings["tilt_beta"], "level_with_pose": settings["level_with_pose"], "depth_encoder": None if fixed is not None else "vitb",
@@ -745,6 +753,8 @@ def cmd_report(args):
     import matplotlib.pyplot as plt
     from sklearn.metrics import roc_curve
 
+    if not os.path.exists(os.path.join(args.run, "crops_run.json")):
+        sys.exit(f"{args.run} has no crops_run.json: its crops run did not finish; run crops again with the same --out")
     df = load_run(args.run)
     n_unreferenced = int((df.true == "").sum())
     df = df[df.true != ""]  # an --all-ai run's unvoted labels have no human reference to score against

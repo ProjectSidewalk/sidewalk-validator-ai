@@ -150,9 +150,9 @@ def _crops_inputs(tmp_path, pose=(3.0, -2.5), second_pose=(None, None)):
                            "camera_pitch": [pose[0], second_pose[0]], "camera_roll": [pose[1], second_pose[1]]})
     labels.to_csv(tmp_path / "labels.csv", index=False)
 
-    def crops(out, *flags):
+    def crops(out, *flags, size=("--fixed-crop-half-px", "512")):
         ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(store), "--out", str(out),
-                 "--allow-cpu", "--fixed-crop-half-px", "512", *flags])
+                 "--allow-cpu", *size, *flags])
         return pd.read_csv(out / "manifest.csv", dtype=str, keep_default_na=False).set_index("label_uid")
     return crops
 
@@ -175,7 +175,7 @@ def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
     assert (m2.status == "ok").all() and (m2.tilt_applied == "0").all()
 
 
-def _stop_after_one_label(monkeypatch, crops, out, *flags):
+def _stop_after_one_label(monkeypatch, crops, out, *flags, **size):
     """Run ``crops`` and kill it at its second label, as a job that runs out of time is."""
     real, calls = ae.dg.save_webp, []
 
@@ -187,7 +187,7 @@ def _stop_after_one_label(monkeypatch, crops, out, *flags):
     with monkeypatch.context() as m:
         m.setattr(ae.dg, "save_webp", save)
         with pytest.raises(KeyboardInterrupt):
-            crops(out, *flags)
+            crops(out, *flags, **size)
     assert not (out / "crops_run.json").exists()
 
 
@@ -236,27 +236,59 @@ def test_a_folder_from_before_the_settings_file_still_resumes_by_its_run_record(
         crops(out, "--tilt-beta", "0.5")
 
 
-@pytest.mark.parametrize("first,second", [((), ("--level-with-pose",)), (("--level-with-pose",), ())])
-def test_a_folder_without_a_record_is_refused_with_advice_from_its_rows(tmp_path, monkeypatch, first, second):
-    """The message must not offer this run's own settings: pasted, they would open the folder to any run."""
-    crops = _crops_inputs(tmp_path, second_pose=(3.0, -2.5))
+@pytest.mark.parametrize("pose", [(3.0, -2.5), (0.0, 0.0)])     # a pose of 0 tilts nothing, but its row has beta 1.0
+@pytest.mark.parametrize("first,second,sized", [
+    ((), ("--level-with-pose",), "fixed"), (("--level-with-pose",), (), "fixed"), ((), (), "depth")])
+def test_a_folder_without_a_record_is_refused_with_advice_from_its_rows(tmp_path, monkeypatch, first, second, sized, pose):
+    """The message must not offer this run's own settings: pasted, they would open the folder to any run. Its advice,
+    followed, lets the original command resume and no other, also for one depth-sized crop."""
+    class Depth:
+        def infer_image(self, view):
+            return np.full(view.shape[:2], 5.0)
+    monkeypatch.setattr(ae.dg, "load_depth_model", lambda *a: Depth())
+    crops = _crops_inputs(tmp_path, pose, second_pose=pose)
     out = tmp_path / "out"
-    _stop_after_one_label(monkeypatch, crops, out, *first)
+    fixed = {"size": ("--fixed-crop-half-px", "409")}
+    right, wrong = ({"size": ()}, fixed) if sized == "depth" else ({}, {})
+    _stop_after_one_label(monkeypatch, crops, out, *first, **right)
     (out / "crops_settings.json").unlink()
     kept = _files(out)
-    for flags in (first, second):
+    for flags, size in ((first, right), (second, wrong)):
         with pytest.raises(SystemExit) as e:
-            crops(out, *flags)
-        text = str(e.value)
+            crops(out, *flags, **size)
+        text = str(e.value).replace(str(out), "OUT")            # the path has numbers of its own
         assert "no record of how they were cut" in text and "not from this run's flags" in text
-        assert all(c in text for c in ("manifest.csv", "crop_half_px", "tilt_applied", "tilt_beta"))
-        assert "512" not in text and _files(out) == kept
+        assert "N is null if the ok rows have a depth_m, else their crop_half_px" in text
+        assert "level_with_pose is true if human Mapillary rows have tilt_beta 1.0 and the run was not given --tilt-beta 1.0" in text
+        assert "if unsure, use another --out" in text
+        assert "512" not in text and "409" not in text and _files(out) == kept
     row = pd.read_csv(out / "manifest.csv").iloc[0]             # the advice, followed
-    (out / "crops_settings.json").write_text(json.dumps({"fixed_crop_half_px": int(row.crop_half_px), "tilt_beta": row.tilt_beta,
-                                                         "level_with_pose": bool(row.tilt_applied == 1)}))
-    with pytest.raises(SystemExit, match="--level-with-pose; use another"):
-        crops(out, *second)
-    assert (crops(out, *first).status == "ok").all()
+    (out / "crops_settings.json").write_text(json.dumps({
+        "fixed_crop_half_px": int(row.crop_half_px) if pd.isna(row.depth_m) else None,
+        "level_with_pose": bool(row.tilt_beta == 1), "tilt_beta": row.tilt_beta}))
+    with pytest.raises(SystemExit, match="holds crops cut with"):
+        crops(out, *second, **wrong)
+    assert (crops(out, *first, **right).status == "ok").all()
+
+
+def test_a_retry_that_fails_everywhere_keeps_the_finished_record(tmp_path, monkeypatch):
+    """A finished folder whose failed rows fail again has the same crops as before, so it is still finished."""
+    crops = _crops_inputs(tmp_path, second_pose=(3.0, -2.5))
+    out = tmp_path / "out"
+    real = ae.dg.save_webp
+
+    def save(crop, path):
+        if path.endswith("_2.webp"):
+            raise ValueError("cannot be written")
+        real(crop, path)
+    with monkeypatch.context() as m:
+        m.setattr(ae.dg, "save_webp", save)
+        assert list(crops(out).status) == ["ok", "error:ValueError"]
+        kept = _files(out)
+        with pytest.raises(SystemExit, match="every label this run failed.*The earlier crops_run.json is kept"):
+            crops(out)
+    assert _files(out)["crops_run.json"] == kept["crops_run.json"]
+    assert list(pd.read_csv(out / "manifest.csv").status) == ["ok", "error:ValueError"]
 
 
 @pytest.mark.parametrize("text", [
