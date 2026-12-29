@@ -133,8 +133,8 @@ def test_select_refuses_a_label_source_that_contradicts_the_account(tmp_path):
         ms.select_labels(str(d), ["laurens-ia"])
 
 
-def _crops_inputs(tmp_path):
-    """A two-panorama store and its labels.csv; the second label has no pose. Returns ``crops(out, *flags)``."""
+def _crops_inputs(tmp_path, pose=(3.0, -2.5), second_pose=(None, None)):
+    """A two-panorama store and its labels.csv; by default the second label has no pose. Returns ``crops(out, *flags)``."""
     import cv2
     store = tmp_path / "store"
     (store / ms.dg.PANO_STORE_MARKER).parent.mkdir(parents=True)
@@ -147,7 +147,7 @@ def _crops_inputs(tmp_path):
     labels = pd.DataFrame({"label_uid": ["m:1", "m:2"], "city": "m", "label_id": ["1", "2"],
                            "pano_id": [MLY, str(int(MLY) + 1)], "author": "human", "pano_source": "mapillary",
                            "label_class": "", "pano_x": 300, "pano_y": 320, "pano_width": 1024, "pano_height": 512,
-                           "camera_pitch": [3.0, None], "camera_roll": [-2.5, None]})
+                           "camera_pitch": [pose[0], second_pose[0]], "camera_roll": [pose[1], second_pose[1]]})
     labels.to_csv(tmp_path / "labels.csv", index=False)
 
     def crops(out, *flags):
@@ -175,47 +175,80 @@ def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
     assert (m2.status == "ok").all() and (m2.tilt_applied == "0").all()
 
 
+def _stop_after_one_label(monkeypatch, crops, out, *flags):
+    """Run ``crops`` and kill it at its second label, as a job that runs out of time is."""
+    real, calls = ae.dg.save_webp, []
+
+    def save(crop, path):
+        calls.append(path)
+        if len(calls) > 1:
+            raise KeyboardInterrupt
+        real(crop, path)
+    with monkeypatch.context() as m:
+        m.setattr(ae.dg, "save_webp", save)
+        with pytest.raises(KeyboardInterrupt):
+            crops(out, *flags)
+    assert not (out / "crops_run.json").exists()
+
+
+@pytest.mark.parametrize("pose", [(3.0, -2.5), (0.0, 0.0)])     # a pose of 0 tilts nothing, so its row shows no arm
 @pytest.mark.parametrize("finished", [True, False])
-@pytest.mark.parametrize("first,second", [((), ("--level-with-pose",)), (("--level-with-pose",), ())])
-def test_crops_refuses_to_resume_the_other_arm(tmp_path, first, second, finished):
-    """A resume keeps the crops it finds, so a folder of one arm must not be finished, and recorded, as the other. A run
-    that was stopped has no crops_run.json, only its manifest."""
+@pytest.mark.parametrize("first,second,match", [
+    ((), ("--level-with-pose",), "cut without --level-with-pose"),
+    (("--level-with-pose",), (), "cut with --level-with-pose"),
+    ((), ("--fixed-crop-half-px", "300"), "cut with --fixed-crop-half-px 512; this run asks for 300")])
+def test_crops_refuses_to_resume_under_other_settings(tmp_path, monkeypatch, first, second, match, finished, pose):
+    """A resume keeps the crops it finds, so a folder of one setting must not be finished, and recorded, as another. A
+    run that was stopped has no crops_run.json. The refused folder stays as it was, failed rows included."""
+    crops = _crops_inputs(tmp_path, pose, second_pose=(None, None) if finished else pose)
+    out = tmp_path / "out"
+    if finished:
+        crops(out, *first)
+    else:
+        _stop_after_one_label(monkeypatch, crops, out, *first)
+    kept = _files(out)
+    with pytest.raises(SystemExit, match=match):
+        crops(out, *second)
+    assert _files(out) == kept
+    assert crops(out, *first).status["m:1"] == "ok"             # the same settings still resume
+    assert json.load(open(out / "crops_run.json"))["level_with_pose"] is bool(first)
+
+
+def test_a_folder_from_before_the_settings_file_still_resumes_by_its_run_record(tmp_path):
     crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
-    before = crops(out, *first)
-    record = out / "crops_run.json"
-    if not finished:
-        record.unlink()
+    crops(out)
+    (out / "crops_settings.json").unlink()
+    with pytest.raises(SystemExit, match="cut without --level-with-pose"):
+        crops(out, "--level-with-pose")
+    crops(out)
+    (out / "crops_settings.json").unlink()
+    (out / "crops_run.json").unlink()
     kept = _files(out)
-    with pytest.raises(SystemExit, match="level-with-pose"):
-        crops(out, *second)
-    assert _files(out) == kept                                  # the refused folder is as it was, failed rows included
-    pd.testing.assert_frame_equal(crops(out, *first), before)   # the same arm still resumes
+    with pytest.raises(SystemExit, match="no record of how they were cut"):
+        crops(out)
+    assert _files(out) == kept
 
 
-@pytest.mark.parametrize("flags,match", [
-    (("--fixed-crop-half-px", "300"), "holds crops cut with --fixed-crop-half-px 512; this run asks for 300"),
-    (("--fixed-crop-half-px", "0"), "must be 1 to")])
-def test_a_refused_resume_leaves_the_folder_as_it_was(tmp_path, flags, match):
-    """The failed rows are dropped, to be retried, only once nothing can refuse the run any more."""
+def test_the_newer_settings_win_over_an_older_run_record(tmp_path):
+    """A folder with no ok crop may be started again under other settings; its old crops_run.json is then out of date."""
+    crops = _crops_inputs(tmp_path, (None, None))
+    out = tmp_path / "out"
+    assert (crops(out, "--level-with-pose").status == "no_pose").all()
+    stale = (out / "crops_run.json").read_bytes()
+    assert (crops(out).status == "ok").all()
+    (out / "crops_run.json").write_bytes(stale)                 # as if the second run had been stopped
+    assert (crops(out).status == "ok").all()
+
+
+def test_a_crop_size_out_of_range_leaves_the_folder_as_it_was(tmp_path):
     crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
     crops(out, "--level-with-pose")
     kept = _files(out)
-    with pytest.raises(SystemExit, match=match):
-        crops(out, "--level-with-pose", *flags)
+    with pytest.raises(SystemExit, match="must be 1 to"):
+        crops(out, "--level-with-pose", "--fixed-crop-half-px", "0")
     assert _files(out) == kept
-
-
-def test_the_record_of_a_crops_run_decides_over_its_rows(tmp_path):
-    """The rows only stand in for a missing crops_run.json."""
-    crops = _crops_inputs(tmp_path)
-    out = tmp_path / "out"
-    crops(out)
-    record = json.load(open(out / "crops_run.json"))
-    json.dump(dict(record, level_with_pose=True), open(out / "crops_run.json", "w"))
-    with pytest.raises(SystemExit, match="cut with --level-with-pose"):
-        crops(out)
 
 
 def test_the_record_of_a_levelled_run_has_the_beta_of_its_rows(tmp_path):

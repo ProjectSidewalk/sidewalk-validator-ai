@@ -492,24 +492,27 @@ def cmd_crops(args):
     if fixed is not None and not 0 < fixed <= dg.MAX_FIXED_CROP_HALF_PX:
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
+    # what a resume must share with the crops it keeps; written before the first crop, so a stopped run has it too
+    settings = {"fixed_crop_half_px": fixed, "level_with_pose": bool(args.level_with_pose)}
+    settings_path = os.path.join(args.out, "crops_settings.json")
     if done:
-        # only a levelled run tilts a human Mapillary crop. The rows say so also when a stopped run left no
-        # crops_run.json, unless every pose so far is exactly 0: then the levelled run is refused too, not mixed
-        levelled = bool(((ok.author == "human") & (ok.pano_source.str.lower() == "mapillary")
-                         & (ok.tilt_applied == "1")).any())
-        if os.path.exists(crops_run_path):
-            with open(crops_run_path) as f:
-                before = json.load(f)
-            if before.get("fixed_crop_half_px") != fixed:
-                sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before.get('fixed_crop_half_px')}; this "
-                         f"run asks for {fixed}")
-            levelled = bool(before.get("level_with_pose"))
-        if levelled != bool(args.level_with_pose):
-            sys.exit(f"{args.out} holds crops cut {'with' if levelled else 'without'} --level-with-pose; use another "
-                     f"--out for this run")
+        record = next((p for p in (settings_path, crops_run_path) if os.path.exists(p)), None)
+        if record is None:
+            sys.exit(f"{args.out} holds crops but no record of how they were cut (crops_settings.json); use another --out, "
+                     f"or write that file by hand if you know: {json.dumps(settings)} is what this run asks for")
+        with open(record) as f:
+            before = json.load(f)
+        if before.get("fixed_crop_half_px") != fixed:
+            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before.get('fixed_crop_half_px')}; this "
+                     f"run asks for {fixed}")
+        if bool(before.get("level_with_pose")) != settings["level_with_pose"]:
+            sys.exit(f"{args.out} holds crops cut {'without' if args.level_with_pose else 'with'} --level-with-pose; use "
+                     f"another --out for this run")
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
     # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
     os.makedirs(crops_dir, exist_ok=True)
+    with open(settings_path, "w") as f:
+        json.dump(settings, f)
     if old is None:
         pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
     else:

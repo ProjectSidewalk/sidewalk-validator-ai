@@ -494,7 +494,7 @@ def push(kinds, types, yes=False, lists=None, api=None, lister=None):
         for t in pub.LABEL_TYPES:
             listing = lister("dataset", pub.dataset_repo_id(t))
             hashes[t] = {f["sha256"] for f in crops_in(listing["files"])} if listing else set()
-            if listing is None:
+            if not listing:
                 unlisted.append(f"{pub.dataset_repo_id(t)} cannot be listed, so the crops cannot be compared with its crops")
     plans, found = [], []
     for kind in kinds:

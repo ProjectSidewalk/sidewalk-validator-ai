@@ -217,7 +217,7 @@ def test_recall_table_thresholds_can_be_told_apart(t):
         pairs = {(c["threshold"], s) for c, (_, s) in zip(cells, shown)}
         assert len({a for a, _ in pairs}) == len({b for _, b in pairs}) == len(pairs)
         for exact, s in pairs:
-            assert (s == "n/a") if exact is None else (float(s) < 1 and abs(float(s) - exact) <= 5e-5)
+            assert (s == "n/a") if exact is None else ((float(s) < 1) == (exact < 1) and abs(float(s) - exact) <= 5e-5)
 
 
 @pytest.mark.parametrize("t", TYPES)
