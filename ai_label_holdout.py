@@ -175,7 +175,8 @@ def carve(eligible, seed, frac=DEFAULT_FRAC):
         if col not in holdout:
             holdout[col] = ""
     times = holdout["time_created"] if "time_created" in holdout else pd.Series("", index=holdout.index)
-    holdout["tier"] = [tier_of(c, t) for c, t in zip(holdout["city"], times)]
+    # dtype=str: with no row to hold out, an empty list would be a float column, which pandas 3 cannot add to text
+    holdout["tier"] = pd.Series([tier_of(c, t) for c, t in zip(holdout["city"], times)], index=holdout.index, dtype=str)
     holdout["stratum"] = holdout["city"] + "/" + holdout["label_class"] + "/" + holdout["tier"]
     holdout["holdout_rank"] = draw[held]
     holdout = holdout[HOLDOUT_COLUMNS].sort_values("label_uid", kind="mergesort").reset_index(drop=True)

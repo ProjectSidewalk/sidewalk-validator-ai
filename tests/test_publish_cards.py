@@ -12,7 +12,6 @@ import shutil
 import pytest
 
 import hf_cards
-import hf_cards
 import publish_cards as pc
 import publish_to_hf as pub
 from conftest import require_mlcroissant
@@ -100,10 +99,15 @@ def test_failure_modes_type_no_result_by_hand():
 def test_failure_modes_cover_the_known_weak_spots():
     surface = " ".join(hf_cards.failure_modes("SurfaceProblem"))
     assert "0.90 on `test` to 0.71" in surface and "0.54 for `brick/cobblestone`" in surface
-    assert "outside the US scored AUC 0.61" in surface and "0.89 (178 votes), below the 0.92 gate" in surface
-    assert "0.62 (54 votes, 34 of them wrong), 0.80 (5 votes) and 0.97 (119 votes)" in surface
+    assert "outside the US scored AUC 0.61" in surface
+    assert ("precision of 0.89 when reweighted to the deployment prior, below the 0.92 gate; as counted, 45 of the 178 votes "
+            "were wrong") in surface
+    assert ("0.62 reweighted against 0.37 as counted (34 of 54 votes wrong), 0.80 against 0.60 (2 of 5 wrong) and 0.97 "
+            "against 0.92 (9 of 119 wrong)") in surface
     assert "does let its gated `correct` verdicts vote" in surface
-    assert "0.74 (21 votes) and 0.89 (35 votes)" in " ".join(hf_cards.failure_modes("Obstacle"))
+    obstacle = " ".join(hf_cards.failure_modes("Obstacle"))
+    assert "precision of 0.97 when reweighted to the deployment prior; as counted, 34 of the 325 votes were wrong" in obstacle
+    assert ("0.74 reweighted against 0.43 as counted (12 of 21 votes wrong) and 0.89 against 0.69 (11 of 35 wrong)") in obstacle
     for t in TYPES:
         text = _text("model", t)
         assert "New countries:" in text and "Google Street View" in text and "What the scores were measured on" in text
@@ -131,9 +135,10 @@ def test_the_model_card_still_flags_what_nobody_filled_in():
 FAILURE_NUMBERS = {
     "CurbRamp": "0.97 0.91 0.060 0.034 0.091 0.84 0.82 284 116 168 61% 0.48 23 22 64,465 452 166",
     "NoCurbRamp": "0.93 0.88 0.052 0.023 0.082 0.86 0.80 125 4 121 83% 0.64 0.53 0.75 90 64,465 452 166",
-    "Obstacle": "0.88 0.87 0.015 0.010 0.040 0.79 0.67 993 83 910 75% 0.97 0.74 21 0.89 35 0.92 0.40 47 35 83% 1.0 46% "
+    "Obstacle": "0.88 0.87 0.015 0.010 0.040 0.79 0.67 993 83 910 75% 0.97 34 325 0.74 0.43 12 21 0.89 0.69 11 35 0.92 0.40 47 35 83% 1.0 46% "
                 "64,465 452 166",
-    "SurfaceProblem": "0.90 0.71 0.185 0.147 0.225 0.68 0.61 356 142 214 72% 0.89 178 0.92 0.62 54 34 0.80 5 0.97 119 "
+    "SurfaceProblem": "0.90 0.71 0.185 0.147 0.225 0.68 0.61 356 142 214 72% 0.89 0.92 45 178 0.62 0.37 34 54 0.80 0.60 2 5 "
+                      "0.97 0.92 9 119 "
                       "0.54 288 93% 0.61 80 0.46 68 64,465 452 166",
     "Crosswalk": "0.98 0.94 0.039 0.004 0.085 0.95 0.89 45 29 16 79% 138 0.90 0.98 64% 32 64,465 452 166"}
 """Every number of each card's failure modes, in order, typed by hand from the result tables."""
@@ -161,6 +166,69 @@ def test_held_out_deployments_are_the_ones_the_retrain_scored():
         cities = {r["city"] for r in csv.DictReader(f) if r["split"] == "test_heldout"}
     named = set(pc.HELD_OUT["heldout_cities"])
     assert named < cities and len(cities - named) == pc.HELD_OUT["n_non_public_heldout"]
+
+
+@pytest.mark.parametrize("t", ("Obstacle", "SurfaceProblem"))
+def test_counted_votes_agree_with_the_two_retrain_tables(t):
+    """The pooled counts on the card are sums over the held-out deployments: the retrain report's own total must match,
+    and the counted precision beside each reweighted one must be the one its counts give."""
+    folder = os.path.join(REPO, "docs", "retrain-2026-10")
+    with open(os.path.join(folder, "gate_per_city.csv"), newline="") as f:
+        rows = [r for r in csv.DictReader(f) if (r["label_type"], r["prior"], r["split"]) == (t, "file", "test_heldout")]
+    with open(os.path.join(folder, "calibration.csv"), newline="") as f:
+        total = next(int(r["agree_heldout_n"]) for r in csv.DictReader(f) if r["label_type"] == t)
+    assert len(rows) == 3 and sum(int(r["gated"]) for r in rows) == total
+    for r in rows:
+        assert float(r["precision_raw"]) == pytest.approx(1 - int(r["n_wrong"]) / int(r["gated"]))
+
+
+def test_a_sum_adds_every_matching_row_and_needs_one():
+    spec = {"file": "docs/retrain-2026-10/gate_per_city.csv", "column": "n_wrong", "format": ",d", "sum": True,
+            "where": {"label_type": "$type", "prior": "file", "split": "test_heldout"}}
+    assert hf_cards.sourced_value(spec, "Obstacle") == "34"
+    with pytest.raises(ValueError, match="0 rows match"):
+        hf_cards.sourced_value(dict(spec, where={"label_type": "nope"}), "Obstacle")
+
+
+# --- wording and thresholds of the model cards ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("th,text", [(None, "n/a"), (0.9995809197425842, "0.9996"), (0.0003757569065783173, "0.0004"),
+                                     (0.9999861717224121, "0.999986"), (0.9999983310699463, "0.9999983"),
+                                     (0.9999998807907104, "0.99999988"), (0.999864, "0.9999"), (1.0, "1")])
+def test_a_threshold_below_one_never_prints_as_one(th, text):
+    assert hf_cards.fmt_threshold(th) == text
+
+
+@pytest.mark.parametrize("t", TYPES)
+def test_recall_table_thresholds_can_be_told_apart(t):
+    """Two different thresholds of one row print differently, and none under 1 prints as 1."""
+    metrics = pc._read(SOURCES, t.lower(), "metrics.json")
+    section = _text("model", t).split("Recall at precision on the test split")[1].split("## Calibration")[0]
+    assert "1.0000" not in section
+    for cls, table in metrics["test"]["recall_at_precision"].items():
+        row = next(line for line in section.splitlines() if line.startswith(f"| {cls} |"))
+        shown = re.findall(r"([\d.]+) \(≥ ([\d.]+|n/a)\)", row)
+        cells = [table[level] for level in ("0.90", "0.92", "0.95", "0.99")]
+        assert [r for r, _ in shown] == [f"{c['recall']:.3f}" for c in cells]
+        pairs = {(c["threshold"], s) for c, (_, s) in zip(cells, shown)}
+        assert len({a for a, _ in pairs}) == len({b for _, b in pairs}) == len(pairs)
+        for exact, s in pairs:
+            assert (s == "n/a") if exact is None else (float(s) < 1 and abs(float(s) - exact) <= 5e-5)
+
+
+@pytest.mark.parametrize("t", TYPES)
+def test_hard_slice_is_an_earlier_models_errors(t):
+    """The list was made from production votes before round 3 (docs/retrain-2026-10.md), not from this model's errors."""
+    text = _text("model", t)
+    assert "rows an earlier deployed model got wrong" in text and "rows the deployed model got wrong" not in text
+
+
+def test_the_warning_notice_names_both_revisions():
+    text = _text("dataset", "CurbRamp")
+    own, other = DATASETS["CurbRamp"]["revision"][:7], DATASETS["Crosswalk"]["revision"][:7]
+    assert own != other
+    assert f"this repo's revision `{own}` with that repo's `{other}`" in text
+    assert "Every crop matches" in text and "Every file matches" not in text
 
 
 # --- calibration report -----------------------------------------------------------------------------------------------
@@ -425,6 +493,21 @@ def test_push_refuses_a_dataset_that_holds_another_types_crops(hub):
         with pytest.raises(pub.PublishError, match="neither is recorded as the copy"):
             hub.push(("dataset",), (t,))
     assert hub.commits == []
+
+
+@pytest.mark.parametrize("yes", [False, True])
+def test_push_refuses_when_another_dataset_cannot_be_listed(hub, yes):
+    """Without that listing nobody can say whether the crops are a copy of its crops, so the check may not pass."""
+    lister = hub.lister
+    gone = pub.dataset_repo_id("SurfaceProblem")
+    hub.lister = lambda repo_type, repo: None if repo == gone else lister(repo_type, repo)
+    with pytest.raises(pub.PublishError, match=f"{gone} cannot be listed"):
+        hub.push(("dataset",), ("Obstacle",), yes=yes)
+    with pytest.raises(pub.PublishError, match="cannot be listed"):
+        hub.push(yes=yes)
+    assert hub.commits == []
+    hub.push(("model",), ("Obstacle",), yes=yes)                # a model card needs no dataset listing
+    assert len(hub.commits) == int(yes)
 
 
 def test_content_check_on_the_recorded_copy():

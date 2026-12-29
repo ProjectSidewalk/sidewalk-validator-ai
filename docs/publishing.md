@@ -153,14 +153,24 @@ python publish_cards.py push        # dry run over all 15 repos; --label_type an
 `push` refuses a card that differs from a fresh render, has a `TODO:`, holds a name from the keep-out list, or describes
 another revision than the live one. It also refuses when that list is empty, as with a plain `--public-cities` file: the check
 would pass without checking anything. It compares the crops of all five datasets by sha256 and refuses a dataset card or Croissant
-file for crops that belong to another label type (`content_problems`). `holds_crops_of` in `cards/sources/datasets.json`
+file for crops that belong to another label type (`content_problems`), or when any of the five cannot be listed, even if
+only one label type is pushed. `holds_crops_of` in `cards/sources/datasets.json`
 records which of two equal sets is the misplaced one: a person decides that, and `fetch` keeps it. After a dataset is
 republished with `publish_to_hf.py`, set it back to the label type; that upload brings its own card, so the
 `cards/dataset/` entry is then out of date and `push` refuses it.
 
 An upload adds a revision that differs only in those card files, and the revisions sidewalk-ai-api pins are untouched.
-Afterwards, run `fetch` and `render` again so the recorded revisions are the new ones. If the Hub fails part-way, the error
-lists what was committed, what failed, what was not tried, and the commands for the rest.
+If the Hub fails part-way, the error lists what was committed, what failed, what was not tried, and the commands for the
+rest. Afterwards, record the new revisions and commit the result:
+
+```bash
+python publish_cards.py fetch
+python publish_cards.py render
+python analysis/model_calibration_report.py   # its Models line prints the revisions; a test compares it with a fresh render
+```
+
+The card on the Hub names the revision it was written from, which is the one before the upload. The re-rendered card in
+`cards/` names the new one. That difference alone is no reason to push again: a second push would only move it on by one.
 
 The Croissant files validate, but `mlcroissant` 1.1.1 cannot load records from these repos: it has no reader for WebP images.
 

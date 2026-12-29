@@ -232,6 +232,20 @@ def fmt(x, nd=3):
     return f"{x:.{nd}f}"
 
 
+def fmt_threshold(x):
+    """A confidence threshold to 4 decimals, or to two digits of its distance from 1 when that needs more. A softmax
+    score can sit within a millionth of 1, where 4 decimals print every threshold as "1.0000". Only 1 itself prints
+    as ``1``; None is ``n/a``.
+
+    >>> [fmt_threshold(x) for x in (0.72029, 0.99998617, 0.99999833, 1.0)]
+    ['0.7203', '0.999986', '0.9999983', '1']
+    """
+    if x is None or x == 1:
+        return "n/a" if x is None else "1"
+    text = f"{x:.4f}"
+    return text if text != "1.0000" else f"{x:.{1 - math.floor(math.log10(1 - x))}f}"
+
+
 def training_provenance(run):
     """The card sentence for when and from what code a model was trained, from ``training_run.json``'s
     ``finished_at``, ``git_commit``, ``git_dirty`` and ``slurm_job_id`` (fine_tune_classifier.py, issue 65).
@@ -340,7 +354,7 @@ def gate_thresholds(api_map, gate=GATE):
 # ---------------------------------------------------------------------------------------------------------------------
 
 SLICE_NAMES = {"test": "test (cities seen in training)", "test_heldout": "test_heldout (held-out cities)",
-               "hard": "hard (test + test_heldout rows the deployed model got wrong)",
+               "hard": "hard (test + test_heldout rows an earlier deployed model got wrong)",
                "gold": "gold (test + test_heldout labels with >= {gold_min_votes} human votes, every voter's "
                        "reliability >= {gold_min_reliability})"}
 
@@ -370,7 +384,8 @@ def _metrics_section(metrics):
                          f"{fmt(int(r['support']))} |")
     rap = (metrics.get("test") or {}).get("recall_at_precision") or {}
     if rap:
-        lines += ["", "Recall at precision on the test split (the score threshold that achieves it in brackets):", "",
+        lines += ["", "Recall at precision on the test split (in brackets, the score threshold that achieves it, "
+                  "rounded; `metrics.json` has it in full):", "",
                   "| class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |", "|---|---|---|---|---|"]
         for cls, table in rap.items():
             cells = []
@@ -379,8 +394,7 @@ def _metrics_section(metrics):
                 if r is None:
                     cells.append("n/a")
                 else:
-                    th = "n/a" if r["threshold"] is None else f"{r['threshold']:.4f}"
-                    cells.append(f"{r['recall']:.3f} (≥ {th})")
+                    cells.append(f"{r['recall']:.3f} (≥ {fmt_threshold(r['threshold'])})")
             lines.append(f"| {cls} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -453,7 +467,8 @@ def sourced_value(spec, label_type, base=REPO_DIR):
 
     ``spec``: ``file`` (repo path), ``format`` (a format spec) and either ``where`` + ``column`` (a CSV, in which
     exactly one row must match) or ``path`` (a dotted path into a JSON file). ``$type`` / ``$type_lower`` stand for
-    the label type. Raises ``ValueError`` when the source does not hold exactly one number there.
+    the label type. ``"sum": true`` with a CSV adds the column over every matching row (counts only: a rate does not
+    add). Raises ``ValueError`` when the source does not hold exactly one number there, or none to add.
 
     >>> sourced_value({"file": "docs/retrain-2026-10/headline.csv", "column": "n", "format": ",d",
     ...                "where": {"label_type": "$type", "split": "test"}}, "CurbRamp")
@@ -465,9 +480,9 @@ def sourced_value(spec, label_type, base=REPO_DIR):
     if "column" in spec:
         with open(path, newline="", encoding="utf-8") as f:
             rows = [r for r in csv.DictReader(f) if all(r[k] == fill(x) for k, x in spec["where"].items())]
-        if len(rows) != 1:
+        if len(rows) != 1 and not (spec.get("sum") and rows):
             raise ValueError(f"{spec['file']}: {len(rows)} rows match {spec['where']} for {label_type}, expected 1")
-        value = rows[0][spec["column"]]
+        value = sum(int(r[spec["column"]]) for r in rows) if spec.get("sum") else rows[0][spec["column"]]
     else:
         with open(path, encoding="utf-8") as f:
             value = json.load(f)

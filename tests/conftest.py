@@ -7,6 +7,7 @@ import tempfile
 import pytest
 
 REQUIRE_MLCROISSANT_ENV = "REQUIRE_MLCROISSANT"
+REQUIRE_REVIEW_SHEET_ENV = "REQUIRE_REVIEW_SHEET"
 
 # mlcroissant creates its cache (default ~/.cache/croissant) when it is first imported, which staging does when the
 # package is installed; point it at a temporary directory before any test can import it.
@@ -41,3 +42,22 @@ def require_mlcroissant():
             pytest.fail(f"{REQUIRE_MLCROISSANT_ENV}=1 but mlcroissant is not installed")
         pytest.skip("mlcroissant not installed")
     return mlcroissant
+
+
+def require_review_sheet():
+    """Import and return ``sidewalk_panorama_tools.review_sheet`` (v1.5.0 on; this repo pins v1.0.0 for its geometry).
+    Without it the test is skipped, or fails when ``REQUIRE_REVIEW_SHEET=1`` (CI's second pytest step sets it).
+
+    Example::
+
+        def test_something():
+            rs = require_review_sheet()
+            rs.bind_sha("rater=r")
+    """
+    try:
+        from sidewalk_panorama_tools import review_sheet
+    except ImportError:
+        if os.environ.get(REQUIRE_REVIEW_SHEET_ENV) == "1":
+            pytest.fail(f"{REQUIRE_REVIEW_SHEET_ENV}=1 but sidewalk-panorama-tools has no review_sheet (needs >= 1.5.0)")
+        pytest.skip("needs sidewalk-panorama-tools >= 1.5.0")
+    return review_sheet

@@ -41,3 +41,11 @@ jobs:
       - run: pytest -q
         env:
           REQUIRE_MLCROISSANT: "1"
+      # The rating packet of analysis/mapillary_shadow.py needs review_sheet, which came in v1.5.0; training and its
+      # tests stay on v1.0.0's geometry. So the packet tests skip above and run here, last, on the newer package.
+      - run: >-
+          pip install --force-reinstall --no-deps
+          "sidewalk-panorama-tools @ git+https://github.com/ProjectSidewalk/sidewalk-panorama-tools@v1.5.0"
+      - run: pytest -q tests/test_mapillary_shadow.py
+        env:
+          REQUIRE_REVIEW_SHEET: "1"

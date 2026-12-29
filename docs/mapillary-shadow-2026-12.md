@@ -126,6 +126,9 @@ classifier needs 35 correct Agrees in a row to put the lower bound at 0.90 (45 f
 classed `failure` (Wilson **upper** bound on Agree precision < 0.90, or ≥ 2 false Agrees inside one flag with Agree
 precision there < 0.80), `supported` (Wilson lower bound ≥ 0.90), or `underpowered` (no evidence of failure).
 
+**The Wilson intervals are somewhat narrow**, here and in the packet: they count every label as independent, but labels
+share panoramas (2,546 on 965) and the people who placed them. The AUC interval does resample whole panoramas.
+
 ## Results
 
 Every table below is generated in [`mapillary-shadow-2026-12/tables.md`](mapillary-shadow-2026-12/tables.md); the
@@ -212,7 +215,8 @@ numbers, but at a 95–97% base rate that comparison means little.
 
 ## Masked packet, rated 2026-12-22
 
-One project lead rated all 137 items without the AI's votes (11 active minutes, median 1.3 s per item, no Can't tell).
+One project lead rated all 137 items without the AI's votes (11 active minutes by the page's own timer; the per-item
+times add up to 10.4, median 1.3 s; no Can't tell).
 Every table, with severity, tag and city slices, is in [`packet.md`](mapillary-shadow-2026-12/packet.md); per item in
 [`packet_ratings.csv`](mapillary-shadow-2026-12/packet_ratings.csv).
 

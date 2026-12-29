@@ -12,6 +12,7 @@ import pytest
 import crop_pose
 from analysis import ai_labels_eval as ae
 from analysis import mapillary_shadow as ms
+from conftest import require_review_sheet
 
 AI = ms.dg.AI_USER_ID
 MLY = "1792391791667719"
@@ -131,7 +132,8 @@ def test_select_refuses_a_label_source_that_contradicts_the_account(tmp_path):
         ms.select_labels(str(d), ["laurens-ia"])
 
 
-def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
+def _crops_inputs(tmp_path):
+    """A two-panorama store and its labels.csv; the second label has no pose. Returns ``crops(out, *flags)``."""
     import cv2
     store = tmp_path / "store"
     (store / ms.dg.PANO_STORE_MARKER).parent.mkdir(parents=True)
@@ -146,19 +148,44 @@ def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
                            "label_class": "", "pano_x": 300, "pano_y": 320, "pano_width": 1024, "pano_height": 512,
                            "camera_pitch": [3.0, None], "camera_roll": [-2.5, None]})
     labels.to_csv(tmp_path / "labels.csv", index=False)
+
+    def crops(out, *flags):
+        ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(store), "--out", str(out),
+                 "--allow-cpu", "--fixed-crop-half-px", "512", *flags])
+        return pd.read_csv(out / "manifest.csv", dtype=str, keep_default_na=False).set_index("label_uid")
+    return crops
+
+
+def test_levelled_crops_render_and_skip_rows_without_a_pose(tmp_path):
+    crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
-    ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(store), "--out", str(out),
-             "--allow-cpu", "--fixed-crop-half-px", "512", "--level-with-pose"])
-    m = pd.read_csv(out / "manifest.csv", dtype=str, keep_default_na=False).set_index("label_uid")
+    m = crops(out, "--level-with-pose")
     assert m.loc["m:1", "status"] == "ok" and m.loc["m:1", "tilt_applied"] == "1" and m.loc["m:1", "tilt_beta"] == "1.0"
     assert m.loc["m:2", "status"] == "no_pose"
     assert json.load(open(out / "crops_run.json"))["level_with_pose"] is True
     # and the served (rig-frame) crop of a human Mapillary label is untilted
     out2 = tmp_path / "out2"
-    ae.main(["crops", "--labels", str(tmp_path / "labels.csv"), "--pano-store", str(store), "--out", str(out2),
-             "--allow-cpu", "--fixed-crop-half-px", "512"])
-    m2 = pd.read_csv(out2 / "manifest.csv", dtype=str, keep_default_na=False).set_index("label_uid")
+    m2 = crops(out2)
     assert (m2.status == "ok").all() and (m2.tilt_applied == "0").all()
+
+
+@pytest.mark.parametrize("finished", [True, False])
+@pytest.mark.parametrize("first,second", [((), ("--level-with-pose",)), (("--level-with-pose",), ())])
+def test_crops_refuses_to_resume_the_other_arm(tmp_path, first, second, finished):
+    """A resume keeps the crops it finds, so a folder of one arm must not be finished, and recorded, as the other. A run
+    that was stopped has no crops_run.json, only its manifest."""
+    crops = _crops_inputs(tmp_path)
+    out = tmp_path / "out"
+    before = crops(out, *first)
+    record = out / "crops_run.json"
+    if not finished:
+        record.unlink()
+    with pytest.raises(SystemExit, match="level-with-pose"):
+        crops(out, *second)
+    assert record.exists() == finished
+    if finished:
+        assert json.load(open(record))["level_with_pose"] is bool(first)
+    pd.testing.assert_frame_equal(crops(out, *first), before)   # the same arm still resumes
 
 
 @pytest.mark.parametrize("source", ["gsv", "panoramax"])
@@ -282,7 +309,7 @@ def test_packet_page_and_files_show_nothing_from_the_key_and_are_shuffled(tmp_pa
     """cmd_packet end to end: no vote, stratum, city, label id or score of the key in the page or the names of its files,
     cards of one type differ only in their number, id and panorama, the card order says nothing about the stratum, and
     the page names its key by hash."""
-    pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    require_review_sheet()
     import hashlib
     run, maps = _packet_run(tmp_path)
     out = tmp_path / "pk"
@@ -323,7 +350,7 @@ def test_packet_page_and_files_show_nothing_from_the_key_and_are_shuffled(tmp_pa
 
 def test_packet_page_is_masked_and_names_its_key():
     """The page is the shared review sheet, carries the key's hash, and shows no AI verdict, stratum or label id."""
-    pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    require_review_sheet()
     card = {"id": "m0123abcd", "label": "Card 1: crosswalk", "img": "items/a.jpg", "alt": "Card 1"}
     page = ms.packet_page([card], "rater1", "f" * 64)
     assert "f" * 64 in page and "m0123abcd" in page and "Is this label correct at the ringed spot?" in page
@@ -335,7 +362,7 @@ def test_packet_page_is_masked_and_names_its_key():
 
 def test_packet_score_joins_the_export_to_its_key(tmp_path):
     """The rated export is checked against its key and scored; the rater's own labels are counted, never named."""
-    rs = pytest.importorskip("sidewalk_panorama_tools.review_sheet", reason="needs sidewalk-panorama-tools >= 1.5.0")
+    rs = require_review_sheet()
     import hashlib
     ids = ["m1", "m2"]
     pd.DataFrame({"item_id": ids, "label_uid": ["richmond-va:1", "richmond-va:2"], "label_type": "CurbRamp",

@@ -86,7 +86,7 @@ From `metrics.json` (`evaluate.py`), on the best checkpoint. The verdict is the 
 |---|---|---|---|---|---|
 | test (cities seen in training) | 1,479 (812 / 667) | 0.915 | 0.914 | 0.968 | 0.914 |
 | test_heldout (held-out cities) | 546 (318 / 228) | 0.826 | 0.834 | 0.907 | 0.825 |
-| hard (test + test_heldout rows the deployed model got wrong) | 23 (22 / 1) | 0.478 | 0.250 | 0.091 | 0.324 |
+| hard (test + test_heldout rows an earlier deployed model got wrong) | 23 (22 / 1) | 0.478 | 0.250 | 0.091 | 0.324 |
 
 Per class:
 
@@ -99,7 +99,7 @@ Per class:
 | hard | correct | 0.917 | 0.500 | 0.647 | 22 |
 | hard | incorrect | 0.000 | 0.000 | 0.000 | 1 |
 
-Recall at precision on the test split (the score threshold that achieves it in brackets):
+Recall at precision on the test split (in brackets, the score threshold that achieves it, rounded; `metrics.json` has it in full):
 
 | class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |
 |---|---|---|---|---|

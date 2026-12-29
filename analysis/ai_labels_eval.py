@@ -496,11 +496,20 @@ def cmd_crops(args):
     if fixed is not None and not 0 < fixed <= dg.MAX_FIXED_CROP_HALF_PX:
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
-    if done and os.path.exists(crops_run_path):
-        with open(crops_run_path) as f:
-            before = json.load(f).get("fixed_crop_half_px")
-        if before != fixed:
-            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before}; this run asks for {fixed}")
+    if done:
+        # only a levelled run tilts a human Mapillary crop. The rows say so also when a stopped run left no crops_run.json
+        levelled = bool(((ok.author == "human") & (ok.pano_source.str.lower() == "mapillary")
+                         & (ok.tilt_applied == "1")).any())
+        if os.path.exists(crops_run_path):
+            with open(crops_run_path) as f:
+                before = json.load(f)
+            if before.get("fixed_crop_half_px") != fixed:
+                sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before.get('fixed_crop_half_px')}; this "
+                         f"run asks for {fixed}")
+            levelled = bool(before.get("level_with_pose"))
+        if levelled != bool(args.level_with_pose):
+            sys.exit(f"{args.out} holds crops cut {'with' if levelled else 'without'} --level-with-pose; use another "
+                     f"--out for this run")
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
     last = (None, None, None)
     # a stage that stopped early must not become a run of no_pano rows: stop after MAX_CONSECUTIVE_MISSING_PANOS

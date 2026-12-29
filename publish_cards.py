@@ -16,9 +16,9 @@ Three steps::
     python publish_cards.py push --label_type Crosswalk --what dataset --yes      # one commit per repo
 
 ``push`` refuses when a committed card differs from a fresh render or has a ``TODO:``, when the live repo is not at the
-revision the card describes, when a dataset's crops belong to another label type, when a file other than the two above
-would be sent, when a card holds a name from the list of names to keep out, and when that list is empty. It only adds or
-replaces those two files.
+revision the card describes, when a dataset's crops belong to another label type, when one of the five datasets cannot be
+listed (its crops could not be compared), when a file other than the two above would be sent, when a card holds a name
+from the list of names to keep out, and when that list is empty. It only adds or replaces those two files.
 Issues: https://github.com/ProjectSidewalk/sidewalk-validator-ai/issues/2 and /7.
 """
 import argparse
@@ -302,13 +302,15 @@ def dataset_readme(label_type, facts=None):
 def wrong_content_notice(label_type, facts):
     """The README of a dataset repo whose crops belong to another label type."""
     other = facts["holds_crops_of"]
+    other_rev = _read(CARDS, "sources", "datasets.json")[other]["revision"]
     meta = {"pretty_name": f"DO NOT USE: holds {other} crops, not {label_type}", "tags": ["project-sidewalk", "deprecated"]}
     return hf_cards.link_issues("\n".join([
         hf_cards.yaml_front_matter(meta), f"# {facts['repo'].split('/')[-1]}\n",
         f"> **Do not use this dataset for {label_type}.** Its {facts['n']:,} images are the **{other}** crops, uploaded here "
         f"by mistake on 2025-08-16. No {label_type} crops have been published.\n",
-        f"Every file matches [`{pub.dataset_repo_id(other)}`](https://huggingface.co/datasets/{pub.dataset_repo_id(other)}) "
-        f"by path and sha256 (content hash `{facts['content_hash']}`, revision `{facts['revision'][:7]}`). Use that repo "
+        f"Every crop matches [`{pub.dataset_repo_id(other)}`](https://huggingface.co/datasets/{pub.dataset_repo_id(other)}) "
+        f"by path and sha256 (content hash `{facts['content_hash']}`, comparing this repo's revision "
+        f"`{facts['revision'][:7]}` with that repo's `{other_rev[:7]}`). Use that repo "
         f"for {other} crops; its card describes them. A model trained or scored on this repo as {label_type} data "
         "learned or was tested on the wrong feature.\n",
         f"The [{label_type} model](https://huggingface.co/{pub.model_repo_id(label_type)}) was not trained on these files. "
@@ -487,15 +489,19 @@ def push(kinds, types, yes=False, lists=None, api=None, lister=None):
         api = pub._hf_api(required=True)
     lister = lister or ((lambda rt, r: pub.authenticated_listing(api, rt, r)) if api is not None
                         else pub.fetch_repo_listing)
-    hashes = {}
+    hashes, unlisted = {}, []
     if "dataset" in kinds:                    # all five, so a copy is seen even when one label type is asked for
         for t in pub.LABEL_TYPES:
             listing = lister("dataset", pub.dataset_repo_id(t))
             hashes[t] = {f["sha256"] for f in crops_in(listing["files"])} if listing else set()
+            if listing is None:
+                unlisted.append(f"{pub.dataset_repo_id(t)} cannot be listed, so the crops cannot be compared with its crops")
     plans, found = [], []
     for kind in kinds:
         for t in types:
             plan, problems = check_target(kind, t, lister, hashes, lists)
+            if kind == "dataset":
+                problems += unlisted
             pub.print_plan(plan, yes)
             for p in problems:
                 print(f"  REFUSED: {p}")
