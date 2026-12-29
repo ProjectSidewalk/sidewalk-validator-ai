@@ -271,24 +271,65 @@ def test_a_folder_without_a_record_is_refused_with_advice_from_its_rows(tmp_path
     assert (crops(out, *first, **right).status == "ok").all()
 
 
-def test_a_retry_that_fails_everywhere_keeps_the_finished_record(tmp_path, monkeypatch):
-    """A finished folder whose failed rows fail again has the same crops as before, so it is still finished."""
+def _finished_with_two_failed(tmp_path, monkeypatch):
+    """A finished folder: m:1 is ok, m:2 and m:3 cannot be saved. Returns ``crops``, the folder and the ids that fail."""
     crops = _crops_inputs(tmp_path, second_pose=(3.0, -2.5))
-    out = tmp_path / "out"
-    real = ae.dg.save_webp
+    labels = pd.read_csv(tmp_path / "labels.csv", dtype=str)
+    pd.concat([labels, labels.iloc[1:].assign(label_uid="m:3", label_id="3")]).to_csv(tmp_path / "labels.csv", index=False)
+    real, bad = ae.dg.save_webp, {"2": ValueError("cannot be written"), "3": ValueError("cannot be written")}
 
     def save(crop, path):
-        if path.endswith("_2.webp"):
-            raise ValueError("cannot be written")
+        label_id = os.path.basename(path).split("_")[1].split(".")[0]
+        if label_id in bad:
+            raise bad[label_id]
         real(crop, path)
-    with monkeypatch.context() as m:
-        m.setattr(ae.dg, "save_webp", save)
-        assert list(crops(out).status) == ["ok", "error:ValueError"]
-        kept = _files(out)
-        with pytest.raises(SystemExit, match="every label this run failed.*The earlier crops_run.json is kept"):
-            crops(out)
-    assert _files(out)["crops_run.json"] == kept["crops_run.json"]
-    assert list(pd.read_csv(out / "manifest.csv").status) == ["ok", "error:ValueError"]
+    monkeypatch.setattr(ae.dg, "save_webp", save)
+    out = tmp_path / "out"
+    assert list(crops(out).status) == ["ok", "error:ValueError", "error:ValueError"]
+    return crops, out, bad
+
+
+@pytest.mark.parametrize("how", ["all fail", "too many in a row", "killed", "--limit", "other labels"])
+def test_a_retry_without_a_new_crop_leaves_a_finished_folder_as_it_was(tmp_path, monkeypatch, how):
+    """crops_run.json stands for the manifest beside it, so a retry that stops keeps both or neither."""
+    crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
+    kept, flags, stop, match = _files(out), (), SystemExit, "every label this run failed.*The folder is as it was"
+    if how == "too many in a row":
+        monkeypatch.setattr(ae.dg, "MAX_CONSECUTIVE_ERRORS", 2)
+        match = "2 labels in a row failed"
+    elif how == "killed":
+        bad["3"], stop, match = KeyboardInterrupt(), KeyboardInterrupt, None
+    elif how == "--limit":
+        flags = ("--limit", "2")
+    elif how == "other labels":
+        labels = pd.read_csv(tmp_path / "labels.csv", dtype=str)
+        labels.iloc[1:].assign(label_uid=["m:4", "m:5"]).to_csv(tmp_path / "labels.csv", index=False)
+    with pytest.raises(stop, match=match):
+        crops(out, *flags)
+    assert _files(out) == kept
+
+
+def test_a_retry_with_a_new_crop_writes_every_row_and_a_new_record(tmp_path, monkeypatch):
+    crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
+    del bad["3"]                                                # m:2, tried first, still fails
+    assert crops(out).status.to_dict() == {"m:1": "ok", "m:2": "error:ValueError", "m:3": "ok"}
+    assert json.load(open(out / "crops_run.json"))["status_counts"] == {"ok": 2, "error:ValueError": 1}
+
+
+def test_a_retry_that_only_finds_other_statuses_still_finishes(tmp_path, monkeypatch):
+    crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
+    monkeypatch.setattr(ae.dg, "read_store_panorama", lambda *a: ("no_pano", {"pano_path": None}))
+    assert crops(out).status.to_dict() == {"m:1": "ok", "m:2": "no_pano", "m:3": "no_pano"}
+    assert json.load(open(out / "crops_run.json"))["status_counts"] == {"no_pano": 2, "ok": 1}
+
+
+def test_a_retry_that_must_redo_an_ok_crop_is_not_finished(tmp_path, monkeypatch):
+    crops, out, bad = _finished_with_two_failed(tmp_path, monkeypatch)
+    (out / "crops" / "m_1.webp").unlink()
+    bad["1"] = bad["2"]
+    with pytest.raises(SystemExit, match="every label this run failed.*No crops_run.json written"):
+        crops(out)
+    assert not (out / "crops_run.json").exists()
 
 
 @pytest.mark.parametrize("text", [
