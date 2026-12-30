@@ -56,8 +56,8 @@ def require_review_sheet():
     """
     try:
         from sidewalk_panorama_tools import review_sheet
-    except ImportError:
+    except ImportError as e:
         if os.environ.get(REQUIRE_REVIEW_SHEET_ENV) == "1":
-            pytest.fail(f"{REQUIRE_REVIEW_SHEET_ENV}=1 but sidewalk-panorama-tools has no review_sheet (needs >= 1.5.0)")
+            pytest.fail(f"{REQUIRE_REVIEW_SHEET_ENV}=1 but sidewalk-panorama-tools has no review_sheet (needs >= 1.5.0): {e}")
         pytest.skip("needs sidewalk-panorama-tools >= 1.5.0")
     return review_sheet

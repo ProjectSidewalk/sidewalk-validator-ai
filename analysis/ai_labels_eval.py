@@ -447,9 +447,14 @@ def _num_or_none(v):
     return None if np.isnan(f) else f
 
 
-def _recorded_crop_settings(out, settings_path, crops_run_path):
-    """The settings the crops in ``out`` were cut with: ``crops_settings.json``, or for a folder finished before that file
-    existed its ``crops_run.json``. Exits when there is neither, or when the first (which may be hand-written) is not exact."""
+# the way out for a folder with failed rows only: a run that tries every label again keeps none of them
+RETRY_ALL = "Run without --limit and --cities, to try every label again, or use another --out"
+
+
+def _recorded_crop_settings(out, settings_path, crops_run_path, has_crops=True):
+    """The settings the rows in ``out`` were made with: ``crops_settings.json``, or for a folder finished before that file
+    existed its ``crops_run.json``. Exits when neither can be read, or when the first (which may be hand-written) is not
+    exact. ``has_crops=False``: the folder has failed rows only, which do not say how to write the first by hand."""
     if os.path.exists(settings_path):
         try:
             with open(settings_path) as f:
@@ -463,13 +468,20 @@ def _recorded_crop_settings(out, settings_path, crops_run_path):
                      f"or false) and tilt_beta (a number)")
         return s
     if os.path.exists(crops_run_path):
-        with open(crops_run_path) as f:
-            run = json.load(f)
-        levelled = bool(run.get("level_with_pose"))
-        # an older levelled run recorded the --tilt-beta it did not use
-        return {"fixed_crop_half_px": run.get("fixed_crop_half_px"), "level_with_pose": levelled,
-                "tilt_beta": 1.0 if levelled else run["tilt_beta"]}
-    sys.exit(f"{out} holds crops but no record of how they were cut. Use another --out, or write crops_settings.json there "
+        try:
+            with open(crops_run_path) as f:
+                run = json.load(f)
+        except ValueError:
+            run = None
+        if isinstance(run, dict):
+            levelled = bool(run.get("level_with_pose"))
+            # an older levelled run recorded the --tilt-beta it did not use
+            return {"fixed_crop_half_px": run.get("fixed_crop_half_px"), "level_with_pose": levelled,
+                    "tilt_beta": 1.0 if levelled else run["tilt_beta"]}
+    unread = " (its crops_run.json cannot be read)" if os.path.exists(crops_run_path) else ""
+    if not has_crops:
+        sys.exit(f"{out} holds failed rows but no record of their settings{unread}. {RETRY_ALL}")
+    sys.exit(f"{out} holds crops but no record of how they were cut{unread}. Use another --out, or write crops_settings.json there "
              f"by hand, from the ok rows of its manifest.csv and not from this run's flags: "
              '{"fixed_crop_half_px": N, "level_with_pose": true or false, "tilt_beta": B}. '
              "N is null if the ok rows have a depth_m, else their crop_half_px; level_with_pose is true if human Mapillary "
@@ -522,27 +534,28 @@ def cmd_crops(args):
     if fixed is not None and not 0 < fixed <= dg.MAX_FIXED_CROP_HALF_PX:
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
-    # what a resume must share with the crops it keeps; written before the first crop, so a stopped run has it too
+    # what a resume must share with the rows it keeps; written before the first crop, so a stopped run has it too
     settings = {"fixed_crop_half_px": fixed, "level_with_pose": bool(args.level_with_pose),
                 "tilt_beta": 1.0 if args.level_with_pose else args.tilt_beta}  # as in the rows
     settings_path = os.path.join(args.out, "crops_settings.json")
-    if done:
-        before = _recorded_crop_settings(args.out, settings_path, crops_run_path)
-        if before["fixed_crop_half_px"] != fixed:
-            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before['fixed_crop_half_px']}; this "
-                     f"run asks for {fixed}")
-        if before["level_with_pose"] != settings["level_with_pose"]:
-            sys.exit(f"{args.out} holds crops cut {'without' if args.level_with_pose else 'with'} --level-with-pose; use "
-                     f"another --out for this run")
-        if before["tilt_beta"] != settings["tilt_beta"]:
-            sys.exit(f"{args.out} holds crops cut with --tilt-beta {before['tilt_beta']}; this run asks for "
-                     f"{settings['tilt_beta']}")
-    depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
-    # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
-    os.makedirs(crops_dir, exist_ok=True)
     # rows that are retried are dropped; a failed row of a label this run does not try (--limit, --cities) stays
     kept = (pd.DataFrame(columns=MANIFEST_COLUMNS) if old is None else
             old[old.label_uid.isin(done) | ((old.status != "ok") & ~old.label_uid.isin(todo.label_uid))])
+    if len(kept):  # failed rows alone count too: this run's crops_run.json will speak for every row
+        before = _recorded_crop_settings(args.out, settings_path, crops_run_path, has_crops=bool(done))
+        holds, way_out = ("crops cut", "") if done else ("failed rows made", f". {RETRY_ALL}")
+        if before["fixed_crop_half_px"] != fixed:
+            sys.exit(f"{args.out} holds {holds} with --fixed-crop-half-px {before['fixed_crop_half_px']}; this "
+                     f"run asks for {fixed}{way_out}")
+        if before["level_with_pose"] != settings["level_with_pose"]:
+            sys.exit(f"{args.out} holds {holds} {'without' if args.level_with_pose else 'with'} --level-with-pose; use "
+                     f"another --out for this run{way_out}")
+        if before["tilt_beta"] != settings["tilt_beta"]:
+            sys.exit(f"{args.out} holds {holds} with --tilt-beta {before['tilt_beta']}; this run asks for "
+                     f"{settings['tilt_beta']}{way_out}")
+    depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
+    # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
+    os.makedirs(crops_dir, exist_ok=True)
 
     def start():
         """Make --out the folder of this run: its settings, no crops_run.json (which means a finished run) and a

@@ -378,6 +378,56 @@ def test_a_restarted_run_removes_the_old_run_record(tmp_path, monkeypatch, crash
     assert json.load(open(out / "crops_run.json"))["level_with_pose"] is False
 
 
+def _folder_with_only_failed_rows(tmp_path):
+    """A finished levelled run in which no label has a pose. Returns ``crops`` and the folder."""
+    crops = _crops_inputs(tmp_path, (None, None))
+    out = tmp_path / "out"
+    assert (crops(out, "--level-with-pose").status == "no_pose").all()
+    return crops, out
+
+
+@pytest.mark.parametrize("flags,match", [
+    ((), "failed rows made with --level-with-pose"),
+    (("--level-with-pose", "--fixed-crop-half-px", "300"), "failed rows made with --fixed-crop-half-px 512; this run asks for 300")])
+def test_failed_rows_of_other_labels_are_not_kept_under_other_settings(tmp_path, flags, match):
+    """A run over some labels keeps the failed rows of the others, so without one ok crop too it must share their
+    settings: its crops_run.json speaks for them. A run that tries every label keeps none and is not held to them."""
+    crops, out = _folder_with_only_failed_rows(tmp_path)
+    kept = _files(out)
+    with pytest.raises(SystemExit, match=match + ".*without --limit and --cities"):
+        crops(out, "--limit", "1", *flags)
+    assert _files(out) == kept
+    assert list(crops(out, "--limit", "1", "--level-with-pose").status) == ["no_pose", "no_pose"]
+    assert (crops(out).status == "ok").all()
+    assert json.load(open(out / "crops_run.json"))["level_with_pose"] is False
+
+
+def test_failed_rows_without_a_record_are_only_retried_together(tmp_path):
+    """No ok row says how they were made, so the advice is not to write the settings by hand."""
+    crops, out = _folder_with_only_failed_rows(tmp_path)
+    (out / "crops_settings.json").unlink()
+    (out / "crops_run.json").unlink()
+    kept = _files(out)
+    with pytest.raises(SystemExit) as e:
+        crops(out, "--limit", "1", "--level-with-pose")
+    assert "holds failed rows but no record" in str(e.value) and "without --limit and --cities" in str(e.value)
+    assert "by hand" not in str(e.value) and _files(out) == kept
+    assert (crops(out).status == "ok").all()
+
+
+@pytest.mark.parametrize("text", ['{"tilt_beta": 0.9', "[]"])
+def test_a_run_record_that_cannot_be_read_is_no_record(tmp_path, text):
+    crops = _crops_inputs(tmp_path)
+    out = tmp_path / "out"
+    crops(out)
+    (out / "crops_settings.json").unlink()
+    (out / "crops_run.json").write_text(text)
+    kept = _files(out)
+    with pytest.raises(SystemExit, match="no record of how they were cut.*crops_run.json cannot be read"):
+        crops(out)
+    assert _files(out) == kept
+
+
 def test_a_crop_size_out_of_range_leaves_the_folder_as_it_was(tmp_path):
     crops = _crops_inputs(tmp_path)
     out = tmp_path / "out"
@@ -417,6 +467,7 @@ def test_review_sheet_guard_fails_in_ci_and_skips_elsewhere(monkeypatch):
             require_review_sheet()
         except BaseException as e:      # noqa: B036 (pytest's outcomes are BaseException subclasses)
             outcomes.append(type(e))
+            assert not value or "import of sidewalk_panorama_tools" in str(e)      # the import's own error is shown
     assert outcomes == [pytest.fail.Exception, pytest.skip.Exception]
 
 
