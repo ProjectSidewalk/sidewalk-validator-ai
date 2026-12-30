@@ -300,9 +300,14 @@ def dataset_readme(label_type, facts=None):
 
 
 def wrong_content_notice(label_type, facts):
-    """The README of a dataset repo whose crops belong to another label type."""
+    """The README of a dataset repo whose crops belong to another label type. Raises when the other repo's recorded crops
+    are not the same by path and sha256, which the notice says (``push`` compares the live ones by sha256 only)."""
     other = facts["holds_crops_of"]
-    other_rev = _read(CARDS, "sources", "datasets.json")[other]["revision"]
+    source = _read(CARDS, "sources", "datasets.json")[other]
+    other_rev = source["revision"]
+    if source["content_hash"] != facts["content_hash"]:
+        raise pub.PublishError(f"{facts['repo']} is recorded as holding {other} crops, but its content hash is not that of "
+                               f"{source['repo']} at {other_rev[:7]}: the notice cannot say that every crop matches")
     meta = {"pretty_name": f"DO NOT USE: holds {other} crops, not {label_type}", "tags": ["project-sidewalk", "deprecated"]}
     return hf_cards.link_issues("\n".join([
         hf_cards.yaml_front_matter(meta), f"# {facts['repo'].split('/')[-1]}\n",

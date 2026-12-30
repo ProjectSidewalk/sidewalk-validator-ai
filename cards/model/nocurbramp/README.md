@@ -99,7 +99,7 @@ Per class:
 | hard | correct | 0.742 | 0.479 | 0.582 | 48 |
 | hard | incorrect | 0.576 | 0.810 | 0.673 | 42 |
 
-Recall at precision on the test split (in brackets, the score threshold that achieves it, rounded; `metrics.json` has it in full):
+Recall at precision on the test split (in brackets, the score threshold that achieves it, rounded to nearest; `metrics.json` has it in full):
 
 | class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |
 |---|---|---|---|---|

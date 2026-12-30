@@ -385,7 +385,7 @@ def _metrics_section(metrics):
     rap = (metrics.get("test") or {}).get("recall_at_precision") or {}
     if rap:
         lines += ["", "Recall at precision on the test split (in brackets, the score threshold that achieves it, "
-                  "rounded; `metrics.json` has it in full):", "",
+                  "rounded to nearest; `metrics.json` has it in full):", "",
                   "| class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |", "|---|---|---|---|---|"]
         for cls, table in rap.items():
             cells = []
@@ -486,7 +486,7 @@ def sourced_value(spec, label_type, base=REPO_DIR):
         value = sum(int(r[spec["column"]]) for r in rows) if spec.get("sum") else rows[0][spec["column"]]
         if spec.get("right_of"):
             total = sum(int(r[spec["right_of"]]) for r in rows)
-            if not (spec.get("sum") and total):
+            if not (spec.get("sum") and total > 0):
                 raise ValueError(f"{spec['file']}: right_of needs \"sum\": true and a total above 0 for {label_type}")
             value = 1 - value / total
     else:

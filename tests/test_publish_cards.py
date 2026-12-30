@@ -194,9 +194,10 @@ def test_a_sum_adds_every_matching_row_and_needs_one(tmp_path):
         hf_cards.sourced_value(dict(spec, where={"label_type": "nope"}), "Obstacle")
     with pytest.raises(ValueError, match="right_of needs"):
         hf_cards.sourced_value(dict(spec, right_of="gated", sum=False, where=dict(spec["where"], city="tucson-az")), "Obstacle")
-    (tmp_path / "t.csv").write_text("n_wrong,gated\n0,0\n")
-    with pytest.raises(ValueError, match="total above 0"):
-        hf_cards.sourced_value(dict(spec, file="t.csv", where={}, right_of="gated"), "Obstacle", base=str(tmp_path))
+    for total in (0, -4):
+        (tmp_path / "t.csv").write_text(f"n_wrong,gated\n0,{total}\n")
+        with pytest.raises(ValueError, match="total above 0"):
+            hf_cards.sourced_value(dict(spec, file="t.csv", where={}, right_of="gated"), "Obstacle", base=str(tmp_path))
 
 
 # --- wording and thresholds of the model cards ------------------------------------------------------------------------
@@ -214,6 +215,7 @@ def test_recall_table_thresholds_can_be_told_apart(t):
     metrics = pc._read(SOURCES, t.lower(), "metrics.json")
     section = _text("model", t).split("Recall at precision on the test split")[1].split("## Calibration")[0]
     assert "1.0000" not in section
+    assert "achieves it, rounded to nearest;" in section        # so it can print just below the exact value
     for cls, table in metrics["test"]["recall_at_precision"].items():
         row = next(line for line in section.splitlines() if line.startswith(f"| {cls} |"))
         shown = re.findall(r"([\d.]+) \(≥ ([\d.]+|n/a)\)", row)
@@ -238,6 +240,19 @@ def test_the_warning_notice_names_both_revisions():
     assert own != other
     assert f"this repo's revision `{own}` with that repo's `{other}`" in text
     assert "Every crop matches" in text and "Every file matches" not in text
+
+
+def test_the_warning_notice_needs_equal_content_hashes(monkeypatch):
+    """The other dataset may be uploaded again with the same crops under other paths: the live crops then still match by
+    sha256, and only the content hash shows that "by path and sha256" is no longer true."""
+    changed = copy.deepcopy(DATASETS)
+    changed["Crosswalk"].update(content_hash="0" * 64, revision="1" * 40)
+    real = pc._read
+    monkeypatch.setattr(pc, "_read", lambda *p: changed if p[-1] == "datasets.json" else real(*p))
+    hashes = {t: {f"{DATASETS[t]['holds_crops_of']}{i}" for i in range(4)} for t in TYPES}
+    assert pc.content_problems("CurbRamp", changed, hashes, ["README.md"]) == []
+    with pytest.raises(pub.PublishError, match="content hash"):
+        pc.render_one("dataset", "CurbRamp")
 
 
 # --- calibration report -----------------------------------------------------------------------------------------------
