@@ -447,6 +447,48 @@ def _num_or_none(v):
     return None if np.isnan(f) else f
 
 
+# the way out for a folder with failed rows only: a run that tries every label again keeps none of them
+RETRY_ALL = "Run without --limit and --cities, to try every label again, or use another --out"
+
+
+def _recorded_crop_settings(out, settings_path, crops_run_path, has_crops=True):
+    """The settings the rows in ``out`` were made with: ``crops_settings.json``, or for a folder finished before that file
+    existed its ``crops_run.json``. Exits when neither can be read, or when the first (which may be hand-written) is not
+    exact. ``has_crops=False``: the folder has failed rows only, which do not say how to write the first by hand."""
+    if os.path.exists(settings_path):
+        try:
+            with open(settings_path) as f:
+                s = json.load(f)
+        except ValueError:
+            s = None
+        if not (isinstance(s, dict) and set(s) == {"fixed_crop_half_px", "level_with_pose", "tilt_beta"}
+                and (s["fixed_crop_half_px"] is None or type(s["fixed_crop_half_px"]) is int)
+                and type(s["level_with_pose"]) is bool and type(s["tilt_beta"]) in (int, float)):
+            sys.exit(f"{settings_path} must hold exactly fixed_crop_half_px (a whole number or null), level_with_pose (true "
+                     f"or false) and tilt_beta (a number)")
+        return s
+    if os.path.exists(crops_run_path):
+        try:
+            with open(crops_run_path) as f:
+                run = json.load(f)
+        except ValueError:
+            run = None
+        if isinstance(run, dict):
+            levelled = bool(run.get("level_with_pose"))
+            # an older levelled run recorded the --tilt-beta it did not use
+            return {"fixed_crop_half_px": run.get("fixed_crop_half_px"), "level_with_pose": levelled,
+                    "tilt_beta": 1.0 if levelled else run["tilt_beta"]}
+    unread = " (its crops_run.json cannot be read)" if os.path.exists(crops_run_path) else ""
+    if not has_crops:
+        sys.exit(f"{out} holds failed rows but no record of their settings{unread}. {RETRY_ALL}")
+    sys.exit(f"{out} holds crops but no record of how they were cut{unread}. Use another --out, or write crops_settings.json there "
+             f"by hand, from the ok rows of its manifest.csv and not from this run's flags: "
+             '{"fixed_crop_half_px": N, "level_with_pose": true or false, "tilt_beta": B}. '
+             "N is null if the ok rows have a depth_m, else their crop_half_px; level_with_pose is true if human Mapillary "
+             "rows have tilt_beta 1.0 and the run was not given --tilt-beta 1.0; B is the rows' tilt_beta; if unsure, use "
+             "another --out")
+
+
 def cmd_crops(args):
     """Cut one crop per label from the staged store copy, exactly as data_generation.py cuts a training crop
     (``read_store_panorama`` -> ``create_perspective_crop`` -> ``save_webp``), resumable on ``manifest.csv``."""
@@ -470,8 +512,7 @@ def cmd_crops(args):
               f"the consecutive-missing stop)")
     manifest_path = os.path.join(args.out, "manifest.csv")
     crops_dir = os.path.join(args.out, "crops")
-    os.makedirs(crops_dir, exist_ok=True)
-    done = set()
+    done, old = set(), None
     if os.path.exists(manifest_path):
         old = pd.read_csv(manifest_path, dtype=str, keep_default_na=False)
         ok = old[(old.status == "ok") & old.crop_path.map(lambda p: os.path.exists(os.path.join(args.out, p)))]
@@ -485,23 +526,53 @@ def cmd_crops(args):
         # puts all the failed rows back to back), as data_generation.py does
         gone = pd.concat([old[old.status.isin(dg.MISSING_STATUSES)], cut_rows])
         known_missing = set(zip(gone.city, gone.pano_id))
-        old[old.label_uid.isin(done)].to_csv(manifest_path, index=False)  # drop failed rows: they are retried
-        print(f"resuming: {len(done)} crops already ok, {len(old) - len(done)} rows retried")
     else:
         known_missing = set()
-        pd.DataFrame(columns=MANIFEST_COLUMNS).to_csv(manifest_path, index=False)
     todo = labels[~labels.label_uid.isin(done)].sort_values(["city", "pano_id"], kind="mergesort")
     device = dg.resolve_device(args.allow_cpu)
     fixed = args.fixed_crop_half_px
     if fixed is not None and not 0 < fixed <= dg.MAX_FIXED_CROP_HALF_PX:
         sys.exit(f"--fixed-crop-half-px must be 1 to {dg.MAX_FIXED_CROP_HALF_PX}, got {fixed}")
     crops_run_path = os.path.join(args.out, "crops_run.json")
-    if done and os.path.exists(crops_run_path):
-        with open(crops_run_path) as f:
-            before = json.load(f).get("fixed_crop_half_px")
-        if before != fixed:
-            sys.exit(f"{args.out} holds crops cut with --fixed-crop-half-px {before}; this run asks for {fixed}")
+    # what a resume must share with the rows it keeps; written before the first crop, so a stopped run has it too
+    settings = {"fixed_crop_half_px": fixed, "level_with_pose": bool(args.level_with_pose),
+                "tilt_beta": 1.0 if args.level_with_pose else args.tilt_beta}  # as in the rows
+    settings_path = os.path.join(args.out, "crops_settings.json")
+    # rows that are retried are dropped; a failed row of a label this run does not try (--limit, --cities) stays
+    kept = (pd.DataFrame(columns=MANIFEST_COLUMNS) if old is None else
+            old[old.label_uid.isin(done) | ((old.status != "ok") & ~old.label_uid.isin(todo.label_uid))])
+    if len(kept):  # failed rows alone count too: this run's crops_run.json will speak for every row
+        before = _recorded_crop_settings(args.out, settings_path, crops_run_path, has_crops=bool(done))
+        holds, way_out = ("crops cut", "") if done else ("failed rows made", f". {RETRY_ALL}")
+        if before["fixed_crop_half_px"] != fixed:
+            sys.exit(f"{args.out} holds {holds} with --fixed-crop-half-px {before['fixed_crop_half_px']}; this "
+                     f"run asks for {fixed}{way_out}")
+        if before["level_with_pose"] != settings["level_with_pose"]:
+            sys.exit(f"{args.out} holds {holds} {'without' if args.level_with_pose else 'with'} --level-with-pose; use "
+                     f"another --out for this run{way_out}")
+        if before["tilt_beta"] != settings["tilt_beta"]:
+            sys.exit(f"{args.out} holds {holds} with --tilt-beta {before['tilt_beta']}; this run asks for "
+                     f"{settings['tilt_beta']}{way_out}")
     depth_model = None if fixed is not None else dg.load_depth_model("vitb", device)  # fixed size: no depth
+    # nothing below refuses the run, and nothing above has written to --out: a refused folder stays as it was
+    os.makedirs(crops_dir, exist_ok=True)
+
+    def start():
+        """Make --out the folder of this run: its settings, no crops_run.json (which means a finished run) and a
+        manifest of the rows it keeps."""
+        with open(settings_path, "w") as f:
+            json.dump(settings, f)
+        if os.path.exists(crops_run_path):
+            os.remove(crops_run_path)
+        kept.to_csv(manifest_path, index=False)
+
+    # a finished folder stays as it was until this run has a crop to add or has finished too
+    finished = old is not None and os.path.exists(crops_run_path) and len(done) == (old.status == "ok").sum()
+    waiting = []  # the rows of this run until then
+    if not finished:
+        start()
+    if old is not None:
+        print(f"resuming: {len(done)} crops already ok, {len(old) - len(kept)} rows retried")
     last = (None, None, None)
     # a stage that stopped early must not become a run of no_pano rows: stop after MAX_CONSECUTIVE_MISSING_PANOS
     # panoramas in a row with a status in MISSING_STATUSES, ignoring panoramas known to be missing before this run
@@ -513,6 +584,17 @@ def cmd_crops(args):
     with open(manifest_path, "a", newline="") as f:
         import csv
         w = csv.DictWriter(f, fieldnames=MANIFEST_COLUMNS)
+
+        def write(rec):
+            nonlocal finished
+            waiting.append(rec)
+            if finished and rec["status"] == "ok":
+                start()
+                finished = False
+            if not finished:
+                w.writerows(waiting)
+                f.flush()
+                waiting.clear()
         for i, (_, row) in enumerate(todo.iterrows(), 1):
             crop_path = f"crops/{row.city}_{row.label_id}.webp"
             human_gsv = row.author == "human" and str(row.pano_source).lower() == "gsv"
@@ -529,8 +611,7 @@ def cmd_crops(args):
                 rec["tilt_beta"] = 1.0
                 if pose.camera_pitch is None and pose.camera_roll is None:
                     rec["status"] = "no_pose"
-                    w.writerow(rec)
-                    f.flush()
+                    write(rec)
                     status_counts[rec["status"]] += 1
                     continue
             try:
@@ -569,8 +650,7 @@ def cmd_crops(args):
                 import traceback
                 traceback.print_exc()
                 rec["status"] = f"error:{type(e).__name__}"
-            w.writerow(rec)
-            f.flush()
+            write(rec)
             status_counts[rec["status"]] += 1
             refused[row.city] += rec["status"] == dg.SIZE_MISMATCH_STATUS
             unverified += rec["status"] == "ok" and dg.size_unverified(last[2], row)
@@ -592,13 +672,16 @@ def cmd_crops(args):
                 el = time.time() - t0
                 print(f"{i}/{len(todo)} {rec['label_uid']} {rec['status']}; {el / i:.2f} s/label, "
                       f"~{el / i * (len(todo) - i) / 60:.0f} min left", flush=True)
-    # a run shorter than MAX_CONSECUTIVE_ERRORS (--limit 20, a small resume) never trips the stop above
-    if status_counts and all(s.startswith("error:") for s in status_counts):
-        sys.exit(f"STOP: every label this run failed ({dict(status_counts)}); the traceback above says why. "
-                 f"No crops_run.json written; the manifest is resumable once the cause is fixed")
+        # a run shorter than MAX_CONSECUTIVE_ERRORS (--limit 20, a small resume) never trips the stop above
+        if status_counts and all(s.startswith("error:") for s in status_counts):
+            sys.exit(f"STOP: every label this run failed ({dict(status_counts)}); the traceback above says why. "
+                     f"{'The folder is as it was' if finished else 'No crops_run.json written'}; the manifest is resumable once the cause is fixed")
+        if finished:
+            start()
+            w.writerows(waiting)
     run = {"labels": args.labels, "labels_sha256": sha256_file(args.labels), "pano_store": os.path.abspath(args.pano_store),
            "pano_store_marker": open(os.path.join(args.pano_store, dg.PANO_STORE_MARKER)).readline().strip(),
-           "tilt_beta": args.tilt_beta, "level_with_pose": bool(args.level_with_pose), "depth_encoder": None if fixed is not None else "vitb",
+           "tilt_beta": settings["tilt_beta"], "level_with_pose": settings["level_with_pose"], "depth_encoder": None if fixed is not None else "vitb",
            "fixed_crop_half_px": fixed, "renderer": "torch" if device else "numpy",
            "package_source": dg.package_source(), "status_counts_this_run": dict(status_counts),
            "size_unverified_this_run": unverified,
@@ -699,7 +782,12 @@ def cmd_report(args):
     import matplotlib.pyplot as plt
     from sklearn.metrics import roc_curve
 
+    if not os.path.exists(os.path.join(args.run, "crops_run.json")):
+        sys.exit(f"{args.run} has no crops_run.json: its crops run did not finish; run crops again with the same --out")
     df = load_run(args.run)
+    if df.status.isna().any():
+        sys.exit(f"{args.run}: {int(df.status.isna().sum())} label(s) of labels.csv have no row in manifest.csv (crops "
+                 f"ran with --limit or --cities?); run crops on all of them, with the same --out")
     n_unreferenced = int((df.true == "").sum())
     df = df[df.true != ""]  # an --all-ai run's unvoted labels have no human reference to score against
     api_map = json.load(open(args.map))

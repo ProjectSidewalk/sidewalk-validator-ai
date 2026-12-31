@@ -67,6 +67,7 @@ def test_carve_on_a_pool_without_ai_rows_holds_out_nothing():
     rest, held = h.carve(e, 42)
     assert len(held) == 0 and list(held.columns) == h.HOLDOUT_COLUMNS
     pd.testing.assert_frame_equal(rest, e)
+    assert held.tier.dtype == h.carve(pool(), 42)[1].tier.dtype  # text also when empty, with or without pyarrow
 
 
 # 3. pool stability ----------------------------------------------------------------------------------------------------

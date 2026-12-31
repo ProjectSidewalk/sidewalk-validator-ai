@@ -86,7 +86,7 @@ From `metrics.json` (`evaluate.py`), on the best checkpoint. The verdict is the 
 |---|---|---|---|---|---|
 | test (cities seen in training) | 2,255 (1,256 / 999) | 0.832 | 0.830 | 0.896 | 0.830 |
 | test_heldout (held-out cities) | 847 (371 / 476) | 0.658 | 0.653 | 0.710 | 0.653 |
-| hard (test + test_heldout rows the deployed model got wrong) | 40 (11 / 29) | 0.475 | 0.384 | 0.323 | 0.389 |
+| hard (test + test_heldout rows an earlier deployed model got wrong) | 40 (11 / 29) | 0.475 | 0.384 | 0.323 | 0.389 |
 
 Per class:
 
@@ -99,12 +99,12 @@ Per class:
 | hard | correct | 0.143 | 0.182 | 0.160 | 11 |
 | hard | incorrect | 0.654 | 0.586 | 0.618 | 29 |
 
-Recall at precision on the test split (the score threshold that achieves it in brackets):
+Recall at precision on the test split (in brackets, the score threshold that achieves it, rounded to nearest; `metrics.json` has it in full):
 
 | class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |
 |---|---|---|---|---|
-| correct | 0.756 (≥ 0.9996) | 0.697 (≥ 1.0000) | 0.000 (≥ n/a) | 0.000 (≥ n/a) |
-| incorrect | 0.505 (≥ 1.0000) | 0.402 (≥ 1.0000) | 0.000 (≥ n/a) | 0.000 (≥ n/a) |
+| correct | 0.756 (≥ 0.9996) | 0.697 (≥ 0.999978) | 0.000 (≥ n/a) | 0.000 (≥ n/a) |
+| incorrect | 0.505 (≥ 0.9999977) | 0.402 (≥ 0.99999988) | 0.000 (≥ n/a) | 0.000 (≥ n/a) |
 
 ## Calibration
 
@@ -142,7 +142,7 @@ The map is fitted on the validation split, which also selected the checkpoint, s
 - New places: AUC falls from 0.90 on `test` to 0.71 on the deployments held out of training (drop 0.185, 95% CI 0.147 to 0.225). Averaged within each held-out deployment it is 0.68, which is nearer to what one new deployment would see. This is one training run, not an average over seeds.
 - New countries: the only held-out deployment outside the US scored AUC 0.61 (n = 356, 142 correct / 214 incorrect). One deployment cannot tell a country effect from that deployment's own streets and imagery. Check a sample of the model's votes before using it in a new country.
 - `incorrect` verdicts are less reliable than the `test` table suggests: reweighted to the deployment prior, 72% of them are right. The published map keeps every `incorrect` verdict below the gate.
-- This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of 0.89 (178 votes), below the 0.92 gate. By deployment it is 0.62 (54 votes, 34 of them wrong), 0.80 (5 votes) and 0.97 (119 votes). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.
+- This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of 0.89 when reweighted to the deployment prior and 0.75 as counted (45 of 178 votes wrong), both below the 0.92 gate. By deployment it is 0.62 reweighted against 0.37 as counted (34 of 54 votes wrong), 0.80 against 0.60 (2 of 5 wrong) and 0.97 against 0.92 (9 of 119 wrong). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.
 - Paving and loose material, on the held-out deployments: AUC 0.54 for `brick/cobblestone` (n = 288, 93% from one deployment), 0.61 for `sand/gravel` (n = 80) and 0.46 for `utility panel` (n = 68). The model may read an unfamiliar but sound surface as a problem, or miss a real one.
 - Faulty source photos: of the 64,465 training and evaluation crops of all five types, 452 were cut from truncated panorama files, so those crops are off target. Another 166 came from files whose size disagrees with the label's record for a different reason; whether those are off target was not measured. The model can confidently confirm a wrong label on such a photo; check that the panorama file is whole before scoring.
 

@@ -189,7 +189,7 @@
   ],
   "Obstacle": [
    {
-    "text": "New places, by deployment: gated `correct` votes have an estimated precision of {p} over the three held-out deployments together, but {a} ({an} votes) and {b} ({bn} votes) in two of them, below the {g} gate.",
+    "text": "New places, by deployment: over the three held-out deployments together, gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior, but only {r} as counted ({w} of {n} votes wrong), which is below the {g} gate. In two of them it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong) and {b} against {br} ({bw} of {bn} wrong), below the {g} gate either way.",
     "values": {
      "p": {
       "file": "docs/retrain-2026-10/calibration.csv",
@@ -198,6 +198,40 @@
       },
       "column": "agree_heldout_precision",
       "format": ".2f"
+     },
+     "r": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "n_wrong",
+      "sum": true,
+      "format": ".2f",
+      "right_of": "gated"
+     },
+     "w": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "n_wrong",
+      "sum": true,
+      "format": ",d"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "gated",
+      "sum": true,
+      "format": ",d"
      },
      "a": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -209,6 +243,28 @@
       },
       "column": "precision_pooled",
       "format": ".2f"
+     },
+     "ar": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "precision_raw",
+      "format": ".2f"
+     },
+     "aw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "n_wrong",
+      "format": ",d"
      },
      "an": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -231,6 +287,28 @@
       },
       "column": "precision_pooled",
       "format": ".2f"
+     },
+     "br": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "precision_raw",
+      "format": ".2f"
+     },
+     "bw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "n_wrong",
+      "format": ",d"
      },
      "bn": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -323,7 +401,7 @@
   ],
   "SurfaceProblem": [
    {
-    "text": "This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of {p} ({n} votes), below the {g} gate. By deployment it is {a} ({an} votes, {aw} of them wrong), {b} ({bn} votes) and {c} ({cn} votes). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.",
+    "text": "This is the least transferable of the five models. On the held-out deployments its gated `correct` votes have an estimated precision of {p} when reweighted to the deployment prior and {r} as counted ({w} of {n} votes wrong), both below the {g} gate. By deployment it is {a} reweighted against {ar} as counted ({aw} of {an} votes wrong), {b} against {br} ({bw} of {bn} wrong) and {c} against {cr} ({cw} of {cn} wrong). The retrain report recommended recording this model's verdicts without letting them vote; Project Sidewalk does let its gated `correct` verdicts vote.",
     "values": {
      "p": {
       "file": "docs/retrain-2026-10/calibration.csv",
@@ -333,18 +411,44 @@
       "column": "agree_heldout_precision",
       "format": ".2f"
      },
-     "n": {
-      "file": "docs/retrain-2026-10/calibration.csv",
+     "r": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
       "where": {
-       "label_type": "$type"
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
       },
-      "column": "agree_heldout_n",
-      "format": ",d"
+      "column": "n_wrong",
+      "sum": true,
+      "format": ".2f",
+      "right_of": "gated"
      },
      "g": {
       "file": "cards/sources/constants.json",
       "path": "gate",
       "format": ".2f"
+     },
+     "w": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "n_wrong",
+      "sum": true,
+      "format": ",d"
+     },
+     "n": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout"
+      },
+      "column": "gated",
+      "sum": true,
+      "format": ",d"
      },
      "a": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -356,6 +460,28 @@
       },
       "column": "precision_pooled",
       "format": ".2f"
+     },
+     "ar": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "precision_raw",
+      "format": ".2f"
+     },
+     "aw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "tucson-az"
+      },
+      "column": "n_wrong",
+      "format": ",d"
      },
      "an": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
@@ -379,6 +505,28 @@
       "column": "precision_pooled",
       "format": ".2f"
      },
+     "br": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "precision_raw",
+      "format": ".2f"
+     },
+     "bw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city A (outside the US)"
+      },
+      "column": "n_wrong",
+      "format": ",d"
+     },
      "bn": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
       "where": {
@@ -401,6 +549,28 @@
       "column": "precision_pooled",
       "format": ".2f"
      },
+     "cr": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city B (US)"
+      },
+      "column": "precision_raw",
+      "format": ".2f"
+     },
+     "cw": {
+      "file": "docs/retrain-2026-10/gate_per_city.csv",
+      "where": {
+       "label_type": "$type",
+       "prior": "file",
+       "split": "test_heldout",
+       "city": "private city B (US)"
+      },
+      "column": "n_wrong",
+      "format": ",d"
+     },
      "cn": {
       "file": "docs/retrain-2026-10/gate_per_city.csv",
       "where": {
@@ -410,17 +580,6 @@
        "city": "private city B (US)"
       },
       "column": "gated",
-      "format": ",d"
-     },
-     "aw": {
-      "file": "docs/retrain-2026-10/gate_per_city.csv",
-      "where": {
-       "label_type": "$type",
-       "prior": "file",
-       "split": "test_heldout",
-       "city": "tucson-az"
-      },
-      "column": "n_wrong",
       "format": ",d"
      }
     }
@@ -542,7 +701,7 @@
     }
    },
    {
-    "text": "If the published cap on `incorrect` verdicts were lifted, those that reached the gate would be right {p} of the time on the held-out deployments ({k} votes), far below the gate.",
+    "text": "If the published cap on `incorrect` verdicts were lifted, those that reached the gate would be right {p} of the time on the held-out deployments ({k} votes, reweighted to the deployment prior), far below the gate.",
     "values": {
      "p": {
       "file": "docs/retrain-2026-10/calibration.csv",

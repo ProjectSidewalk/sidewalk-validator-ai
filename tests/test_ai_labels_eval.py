@@ -408,6 +408,14 @@ def test_report_leaves_out_labels_with_no_human_reference(tmp_path):
     md = (tmp_path / "rep" / "tables.md").read_text()
     assert "Labels with no human reference left out of every table: 3." in md
     assert "| unseen, all three | 2 | 1 |" in md  # the two voted AI labels only, not 5
+    manifest = pd.read_csv(run / "manifest.csv", dtype=str, keep_default_na=False)
+    manifest.iloc[1:].to_csv(run / "manifest.csv", index=False)  # as crops --limit or --cities leaves it
+    with pytest.raises(SystemExit, match="1 label.* no row in manifest.csv"):
+        ae.main(["report", "--run", str(run), "--map", str(m), "--out", str(tmp_path / "rep2"), "--n-boot", "10"])
+    (run / "crops_run.json").unlink()
+    with pytest.raises(SystemExit, match="has no crops_run.json: its crops run did not finish"):
+        ae.main(["report", "--run", str(run), "--map", str(m), "--out", str(tmp_path / "rep2"), "--n-boot", "10"])
+    assert not (tmp_path / "rep2").exists()
 
 
 # Issue #114: Mapillary pano_ids are all digits. Synthetic ids (the ones tests/test_generation_run.py uses).

@@ -86,7 +86,7 @@ From `metrics.json` (`evaluate.py`), on the best checkpoint. The verdict is the 
 |---|---|---|---|---|---|
 | test (cities seen in training) | 445 (247 / 198) | 0.957 | 0.954 | 0.980 | 0.957 |
 | test_heldout (held-out cities) | 138 (65 / 73) | 0.906 | 0.907 | 0.941 | 0.906 |
-| hard (test + test_heldout rows the deployed model got wrong) | 5 (4 / 1) | 0.600 | 0.750 | 0.750 | 0.583 |
+| hard (test + test_heldout rows an earlier deployed model got wrong) | 5 (4 / 1) | 0.600 | 0.750 | 0.750 | 0.583 |
 
 Per class:
 
@@ -99,11 +99,11 @@ Per class:
 | hard | correct | 1.000 | 0.500 | 0.667 | 4 |
 | hard | incorrect | 0.333 | 1.000 | 0.500 | 1 |
 
-Recall at precision on the test split (the score threshold that achieves it in brackets):
+Recall at precision on the test split (in brackets, the score threshold that achieves it, rounded to nearest; `metrics.json` has it in full):
 
 | class | P ≥ 0.90 | P ≥ 0.92 | P ≥ 0.95 | P ≥ 0.99 |
 |---|---|---|---|---|
-| correct | 1.000 (≥ 0.0045) | 0.992 (≥ 0.1248) | 0.955 (≥ 0.9987) | 0.057 (≥ 1.0000) |
+| correct | 1.000 (≥ 0.0045) | 0.992 (≥ 0.1248) | 0.955 (≥ 0.9987) | 0.057 (≥ 0.99999952) |
 | incorrect | 0.955 (≥ 0.0004) | 0.944 (≥ 0.0011) | 0.934 (≥ 0.0068) | 0.889 (≥ 0.9813) |
 
 ## Calibration
@@ -143,7 +143,7 @@ The map is fitted on the validation split, which also selected the checkpoint, s
 - New countries: the only held-out deployment outside the US scored AUC 0.89 (n = 45, 29 correct / 16 incorrect). One deployment cannot tell a country effect from that deployment's own streets and imagery. Check a sample of the model's votes before using it in a new country.
 - `incorrect` verdicts are less reliable than the `test` table suggests: reweighted to the deployment prior, 79% of them are right. The published map keeps every `incorrect` verdict below the gate.
 - Small evaluation: the held-out deployments give only 138 crosswalk crops, so the interval on that AUC is wide (0.90 to 0.98).
-- If the published cap on `incorrect` verdicts were lifted, those that reached the gate would be right 64% of the time on the held-out deployments (32 votes), far below the gate.
+- If the published cap on `incorrect` verdicts were lifted, those that reached the gate would be right 64% of the time on the held-out deployments (32 votes, reweighted to the deployment prior), far below the gate.
 - Faulty source photos: of the 64,465 training and evaluation crops of all five types, 452 were cut from truncated panorama files, so those crops are off target. Another 166 came from files whose size disagrees with the label's record for a different reason; whether those are off target was not measured. The model can confidently confirm a wrong label on such a photo; check that the panorama file is whole before scoring.
 
 ## Files
